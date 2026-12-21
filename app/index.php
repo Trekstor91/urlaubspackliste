@@ -24,6 +24,7 @@ page_head('Urlaube', 'page-app');
         <?= icon('ellipsis', 'icon icon--sm') ?>
       </button>
       <div class="menu" id="user-menu" role="menu" hidden>
+        <button role="menuitem" type="button" data-action="templates"><?= icon('bookmark') ?>Vorlagen verwalten</button>
         <button role="menuitem" type="button" data-action="password"><?= icon('key-round') ?>Passwort ändern</button>
         <?php if ($me['is_admin']): ?>
         <button role="menuitem" type="button" data-action="users"><?= icon('users') ?>Benutzer verwalten</button>

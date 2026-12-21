@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/route.php';
 require __DIR__ . '/inc/docs.php';
+require __DIR__ . '/inc/weather.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -74,6 +75,15 @@ function id_in(array $in, string $key = 'id'): int
 const THEMES = ['sea', 'sun', 'forest', 'snow', 'city', 'dusk'];
 const CAT_ICONS = ['user', 'baby', 'dog', 'gamepad-2', 'laptop', 'apple', 'utensils', 'shirt', 'pill', 'bath', 'book-open', 'camera', 'umbrella', 'sun', 'tent', 'car', 'key-round', 'package', 'heart', 'house', 'mountain-snow', 'palmtree', 'tag', 'sparkles'];
 
+/** Parses German or plain money input: "1.500", "1.500,50", "23,5", "61", "12.99". */
+function money_in($v): float
+{
+    $s = preg_replace('/[\s€]/u', '', (string) $v);
+    if (str_contains($s, ',')) $s = str_replace(['.', ','], ['', '.'], $s);
+    elseif (preg_match('/^\d{1,3}(\.\d{3})+$/', $s)) $s = str_replace('.', '', $s);
+    return is_numeric($s) ? (float) $s : 0.0;
+}
+
 // ---------- Loaders ----------
 
 function trips_list(): array
@@ -100,12 +110,13 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time,
+    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time, budget,
                    route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ?', [$id])->fetch();
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
     $t['id'] = (int) $t['id'];
+    $t['budget'] = $t['budget'] !== null ? (float) $t['budget'] : null;
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
     $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
     $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
@@ -125,6 +136,8 @@ function item_shape(array $i, array $details = []): array
         'extra' => (int) ($i['extra'] ?? 0),
         'notes' => $i['notes'],
         'packed' => (bool) $i['packed'],
+        'to_buy' => (bool) ($i['to_buy'] ?? false),
+        'forgotten' => (bool) ($i['forgotten'] ?? false),
         'details' => $details,
     ];
 }
@@ -160,7 +173,59 @@ function trip_full(int $id): array
         return $s;
     }, $cats);
     $trip['documents'] = docs_for_trip($id);
+    $trip['todos'] = todos_for($id);
+    $trip['expenses'] = expenses_for($id);
+    $trip['memory'] = memory_list();
+    $trip['fp'] = trip_fingerprint($id);
     return $trip;
+}
+
+function todos_for(int $tripId): array
+{
+    return array_map(fn($r) => [
+        'id' => (int) $r['id'], 'phase' => $r['phase'], 'text' => $r['text'],
+        'days_before' => $r['days_before'] !== null ? (int) $r['days_before'] : null, 'done' => (bool) $r['done'],
+    ], q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId])->fetchAll());
+}
+
+function expenses_for(int $tripId): array
+{
+    return array_map(fn($r) => [
+        'id' => (int) $r['id'], 'spent_on' => $r['spent_on'], 'amount' => (float) $r['amount'],
+        'category' => $r['category'], 'text' => $r['text'], 'paid_by' => $r['paid_by'],
+    ], q('SELECT * FROM {expenses} WHERE trip_id = ? ORDER BY spent_on DESC, id DESC', [$tripId])->fetchAll());
+}
+
+function memory_list(): array
+{
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'key' => $r['name_key'], 'category' => $r['category'], 'times' => (int) $r['times'], 'last_trip' => $r['last_trip']],
+        q('SELECT * FROM {forgot_memory} ORDER BY times DESC, updated_at DESC')->fetchAll());
+}
+
+function name_key(string $s): string
+{
+    return mb_substr(mb_strtolower(trim(preg_replace('/\s+/', ' ', $s))), 0, 150);
+}
+
+function memory_add(string $name, ?string $category, ?string $tripName): void
+{
+    q('INSERT INTO {forgot_memory} (name, name_key, category, last_trip) VALUES (?,?,?,?)
+       ON DUPLICATE KEY UPDATE times = times + 1, last_trip = VALUES(last_trip), category = COALESCE(VALUES(category), category)',
+        [mb_substr($name, 0, 150), name_key($name), $category, $tripName]);
+}
+
+function trip_fingerprint(int $id): string
+{
+    $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.budget,
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {todos} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(amount),0)) FROM {expenses} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE trip_id = t.id OR trip_id IS NULL),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory})
+    ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
+    return sha1((string) $row);
 }
 
 function item_full(int $id): array
@@ -180,6 +245,9 @@ function next_sort(string $table, string $col, int $parent): int
 
 function copy_trip_contents(int $from, int $to, bool $resetPacked): void
 {
+    foreach (q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY sort, id', [$from])->fetchAll() as $td) {
+        q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)', [$to, $td['phase'], $td['text'], $td['days_before'], $td['sort']]);
+    }
     $cats = q('SELECT * FROM {categories} WHERE trip_id = ? ORDER BY sort, id', [$from])->fetchAll();
     foreach ($cats as $c) {
         q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)', [$to, $c['name'], $c['kind'], $c['icon'], $c['sort']]);
@@ -324,6 +392,173 @@ try {
             out(['ok' => true]);
         }
 
+        case 'trip.sync':
+            out(['fp' => trip_fingerprint(id_in($in))]);
+
+        case 'trip.budget': {
+            $id = id_in($in);
+            trip_row($id);
+            $b = $in['budget'] ?? null;
+            $b = ($b === null || $b === '') ? null : round(max(0, money_in($b)), 2);
+            q('UPDATE {trips} SET budget = ? WHERE id = ?', [$b, $id]);
+            out(['budget' => $b]);
+        }
+
+        case 'weather.get': {
+            $id = id_in($in);
+            trip_row($id);
+            session_write_close();
+            $t = q('SELECT * FROM {trips} WHERE id = ?', [$id])->fetch();
+            out(['weather' => trip_weather($t)]);
+        }
+
+        // ----- templates
+        case 'template.list':
+            out(['templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'kind' => $r['kind'], 'icon' => $r['icon'], 'count' => count(json_decode($r['items_json'], true) ?: [])],
+                q('SELECT * FROM {templates} ORDER BY kind, name')->fetchAll())]);
+
+        case 'template.save': {
+            $catId = id_in($in, 'category_id');
+            $c = q('SELECT * FROM {categories} WHERE id = ?', [$catId])->fetch();
+            if (!$c) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            $name = str_in($in, 'name', 100, false, 'Der Name') ?? $c['name'];
+            $items = [];
+            foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$catId])->fetchAll() as $i) {
+                $items[] = [
+                    'name' => $i['name'], 'quantity' => $i['quantity'], 'per_day' => (int) $i['per_day'], 'extra' => (int) $i['extra'], 'notes' => $i['notes'],
+                    'details' => array_column(q('SELECT text FROM {item_details} WHERE item_id = ? ORDER BY sort, id', [$i['id']])->fetchAll(), 'text'),
+                ];
+            }
+            $existing = q('SELECT id FROM {templates} WHERE name = ?', [$name])->fetchColumn();
+            if ($existing && empty($in['overwrite'])) {
+                out(['exists' => true, 'name' => $name]);
+            }
+            if ($existing) {
+                q('UPDATE {templates} SET kind=?, icon=?, items_json=? WHERE id=?', [$c['kind'], $c['icon'], json_encode($items, JSON_UNESCAPED_UNICODE), $existing]);
+            } else {
+                q('INSERT INTO {templates} (name, kind, icon, items_json) VALUES (?,?,?,?)', [$name, $c['kind'], $c['icon'], json_encode($items, JSON_UNESCAPED_UNICODE)]);
+            }
+            out(['ok' => true, 'name' => $name, 'count' => count($items)]);
+        }
+
+        case 'template.delete':
+            q('DELETE FROM {templates} WHERE id = ?', [id_in($in)]);
+            out(['ok' => true]);
+
+        case 'template.apply': {
+            // Creates a new category from a template, or adds missing items to an existing category.
+            $tpl = q('SELECT * FROM {templates} WHERE id = ?', [id_in($in, 'template_id')])->fetch();
+            if (!$tpl) throw new ApiError('Diese Vorlage gibt es nicht (mehr).', 404);
+            $items = json_decode($tpl['items_json'], true) ?: [];
+            db()->beginTransaction();
+            if (!empty($in['category_id'])) {
+                $catId = id_in($in, 'category_id');
+                if (!q('SELECT 1 FROM {categories} WHERE id = ?', [$catId])->fetchColumn()) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            } else {
+                $tripId = id_in($in, 'trip_id');
+                trip_row($tripId);
+                $name = str_in($in, 'name', 100, false, 'Der Name') ?? $tpl['name'];
+                q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)', [$tripId, $name, $tpl['kind'], $tpl['icon'], next_sort('categories', 'trip_id', $tripId)]);
+                $catId = (int) db()->lastInsertId();
+            }
+            $have = array_map('name_key', array_column(q('SELECT name FROM {items} WHERE category_id = ?', [$catId])->fetchAll(), 'name'));
+            $added = 0;
+            foreach ($items as $it) {
+                if (in_array(name_key($it['name']), $have, true)) continue;
+                q('INSERT INTO {items} (category_id, name, quantity, per_day, extra, notes, sort) VALUES (?,?,?,?,?,?,?)',
+                    [$catId, $it['name'], $it['quantity'] ?? null, (int) ($it['per_day'] ?? 0), (int) ($it['extra'] ?? 0), $it['notes'] ?? null, next_sort('items', 'category_id', $catId)]);
+                $iid = (int) db()->lastInsertId();
+                foreach (($it['details'] ?? []) as $n => $text) {
+                    q('INSERT INTO {item_details} (item_id, text, sort) VALUES (?,?,?)', [$iid, $text, $n]);
+                }
+                $added++;
+            }
+            db()->commit();
+            $tripId = (int) q('SELECT trip_id FROM {categories} WHERE id = ?', [$catId])->fetchColumn();
+            out(['trip' => trip_full($tripId), 'added' => $added, 'category_id' => $catId]);
+        }
+
+        // ----- forgotten-things memory
+        case 'memory.add': {
+            $name = str_in($in, 'name', 150, true, 'Der Name');
+            memory_add($name, str_in($in, 'category', 100, false, 'Die Kategorie'), str_in($in, 'trip', 150, false, 'Der Urlaub'));
+            out(['memory' => memory_list()]);
+        }
+
+        case 'memory.delete':
+            q('DELETE FROM {forgot_memory} WHERE id = ?', [id_in($in)]);
+            out(['memory' => memory_list()]);
+
+        // ----- to-dos (before departure / return check)
+        case 'todo.create': {
+            $tripId = id_in($in, 'trip_id');
+            trip_row($tripId);
+            $phase = ($in['phase'] ?? '') === 'return' ? 'return' : 'before';
+            $db = isset($in['days_before']) && $in['days_before'] !== '' && $in['days_before'] !== null ? max(0, min(365, (int) $in['days_before'])) : null;
+            q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)',
+                [$tripId, $phase, str_in($in, 'text', 200, true, 'Die Aufgabe'), $phase === 'before' ? $db : null, next_sort('todos', 'trip_id', $tripId)]);
+            out(['todos' => todos_for($tripId)]);
+        }
+
+        case 'todo.defaults': {
+            $tripId = id_in($in, 'trip_id');
+            trip_row($tripId);
+            $phase = ($in['phase'] ?? '') === 'return' ? 'return' : 'before';
+            $defaults = $phase === 'before' ? [
+                ['Haustiere / Pflanzen: Betreuung organisieren', 14], ['Auslandskrankenversicherung prüfen', 14], ['Ausweise & Pässe auf Gültigkeit prüfen', 14],
+                ['Zeitung / Post pausieren oder Nachbarn fragen', 7], ['Rezepte & Medikamente besorgen', 7], ['Auto checken (Reifen, Öl, Wischwasser)', 5],
+                ['Wäsche waschen', 3], ['Kühlschrank leer essen, Verderbliches entsorgen', 1], ['Geräte & Powerbanks laden', 1], ['Navi / Offline-Karten laden', 1],
+                ['Mülltonnen rausstellen / Müll entsorgen', 0], ['Heizung runter, Fenster zu, Wasser ab', 0], ['Stecker ziehen (Herd, Kaffeemaschine, TV)', 0], ['Schlüssel beim Nachbarn abgeben', 0],
+            ] : [
+                ['Ladekabel aus allen Steckdosen', null], ['Kühlschrank & Gefrierfach leeren', null], ['Schränke, Schubladen, unter den Betten prüfen', null],
+                ['Bad: Zahnbürsten, Duschzeug, Handtücher', null], ['Kuscheltiere & Spielzeug eingesammelt?', null], ['Müll trennen & entsorgen', null],
+                ['Geschirr spülen / Spülmaschine ausräumen', null], ['Fenster schließen, Heizung/Klima aus', null], ['Zählerstände / Endreinigung laut Vermieter', null],
+                ['Fotos vom Zustand der Wohnung machen', null], ['Schlüssel abgeben', null], ['Tresor leer? Pässe & Wertsachen eingepackt', null],
+            ];
+            $have = array_map('name_key', array_column(q('SELECT text FROM {todos} WHERE trip_id = ? AND phase = ?', [$tripId, $phase])->fetchAll(), 'text'));
+            foreach ($defaults as $n => [$text, $days]) {
+                if (in_array(name_key($text), $have, true)) continue;
+                q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)', [$tripId, $phase, $text, $days, next_sort('todos', 'trip_id', $tripId)]);
+            }
+            out(['todos' => todos_for($tripId)]);
+        }
+
+        case 'todo.update': {
+            $id = id_in($in);
+            $td = q('SELECT * FROM {todos} WHERE id = ?', [$id])->fetch();
+            if (!$td) throw new ApiError('Diese Aufgabe gibt es nicht (mehr).', 404);
+            if (array_key_exists('text', $in)) q('UPDATE {todos} SET text = ? WHERE id = ?', [str_in($in, 'text', 200, true, 'Die Aufgabe'), $id]);
+            if (array_key_exists('done', $in)) q('UPDATE {todos} SET done = ? WHERE id = ?', [!empty($in['done']) ? 1 : 0, $id]);
+            if (array_key_exists('days_before', $in)) q('UPDATE {todos} SET days_before = ? WHERE id = ?', [$in['days_before'] === null || $in['days_before'] === '' ? null : max(0, min(365, (int) $in['days_before'])), $id]);
+            out(['todos' => todos_for((int) $td['trip_id'])]);
+        }
+
+        case 'todo.delete': {
+            $id = id_in($in);
+            $tripId = (int) q('SELECT trip_id FROM {todos} WHERE id = ?', [$id])->fetchColumn();
+            q('DELETE FROM {todos} WHERE id = ?', [$id]);
+            out(['todos' => $tripId ? todos_for($tripId) : []]);
+        }
+
+        // ----- holiday cash
+        case 'expense.create': {
+            $tripId = id_in($in, 'trip_id');
+            trip_row($tripId);
+            $amount = round(money_in($in['amount'] ?? ''), 2);
+            if ($amount <= 0 || $amount > 1000000) throw new ApiError('Bitte einen Betrag größer als 0 eingeben.');
+            $cat = in_array($in['category'] ?? '', ['food', 'groceries', 'trip', 'fuel', 'stay', 'shopping', 'other'], true) ? $in['category'] : 'other';
+            q('INSERT INTO {expenses} (trip_id, spent_on, amount, category, text, paid_by) VALUES (?,?,?,?,?,?)',
+                [$tripId, date_in($in, 'spent_on') ?? date('Y-m-d'), $amount, $cat, str_in($in, 'text', 150, false, 'Die Beschreibung'), str_in($in, 'paid_by', 100, false, 'Bezahlt von')]);
+            out(['expenses' => expenses_for($tripId)]);
+        }
+
+        case 'expense.delete': {
+            $id = id_in($in);
+            $tripId = (int) q('SELECT trip_id FROM {expenses} WHERE id = ?', [$id])->fetchColumn();
+            q('DELETE FROM {expenses} WHERE id = ?', [$id]);
+            out(['expenses' => $tripId ? expenses_for($tripId) : []]);
+        }
+
         case 'trip.reset': {
             $id = id_in($in);
             q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.packed = 0 WHERE c.trip_id = ?', [$id]);
@@ -384,6 +619,17 @@ try {
             if (array_key_exists('notes', $in)) { $fields[] = 'notes=?'; $params[] = str_in($in, 'notes', 5000, false, 'Die Notiz'); }
             if (array_key_exists('per_day', $in)) { $fields[] = 'per_day=?'; $params[] = !empty($in['per_day']) ? 1 : 0; }
             if (array_key_exists('extra', $in)) { $fields[] = 'extra=?'; $params[] = max(0, min(9, (int) $in['extra'])); }
+            if (array_key_exists('to_buy', $in)) { $fields[] = 'to_buy=?'; $params[] = !empty($in['to_buy']) ? 1 : 0; }
+            if (array_key_exists('forgotten', $in)) {
+                $fields[] = 'forgotten=?'; $params[] = !empty($in['forgotten']) ? 1 : 0;
+                if (!empty($in['forgotten']) && !$cur['forgotten']) {
+                    $meta = q('SELECT c.name AS cat, t.name AS trip FROM {categories} c JOIN {trips} t ON t.id = c.trip_id WHERE c.id = ?', [$cur['category_id']])->fetch();
+                    memory_add($cur['name'], $meta['cat'] ?? null, $meta['trip'] ?? null);
+                } elseif (empty($in['forgotten']) && $cur['forgotten']) {
+                    q('UPDATE {forgot_memory} SET times = times - 1 WHERE name_key = ?', [name_key($cur['name'])]);
+                    q('DELETE FROM {forgot_memory} WHERE times <= 0');
+                }
+            }
             if (array_key_exists('packed', $in)) { $fields[] = 'packed=?'; $params[] = !empty($in['packed']) ? 1 : 0; }
             if (array_key_exists('category_id', $in)) {
                 $newCat = id_in($in, 'category_id');

@@ -16,7 +16,7 @@
 
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
-    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, view: null, routeLoading: null,
+    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
   };
 
   // ---------------------------------------------------------------- scene illustrations (authored SVG)
@@ -215,6 +215,7 @@
     const t = state.trips.find((x) => x.id === state.trip.id);
     if (t) { t.total = s.total; t.packed = s.packed; }
     renderNav();
+    if (state.view === 'trip') refreshTabs();
   }
 
   // ---------------------------------------------------------------- nav
@@ -306,7 +307,63 @@
         <div class="pass__stub" id="stub"></div>
       </article>
 
-      <div class="toolbar">
+      <nav class="tabs" role="tablist" aria-label="Bereiche" id="tabs">${tabsHtml()}</nav>
+      <div id="tab-panel" class="tab-panel" role="tabpanel"></div>`;
+    renderStub(false);
+    renderTab(animate);
+    renderNav();
+    if (focused) $(`[data-add-cat="${focused}"] input`)?.focus();
+  }
+
+  const TABS = [
+    ['pack', 'Packliste', 'luggage'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
+    ['cash', 'Kasse', 'wallet'], ['docs', 'Unterlagen', 'folder-lock'],
+  ];
+  function tabCount(k) {
+    const t = state.trip;
+    if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
+    if (k === 'shop') return t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) || '';
+    if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
+    if (k === 'cash') return '';
+    if (k === 'docs') return (t.documents || []).length || '';
+    return '';
+  }
+  function tabsHtml() {
+    return TABS.map(([k, l, ic]) => {
+      const n = tabCount(k);
+      return `<a class="tab" role="tab" href="#/trip/${state.trip.id}${k === 'pack' ? '' : '/' + k}" aria-selected="${state.tab === k}" data-tab="${k}">${icon(ic)}${l}${n !== '' ? `<span class="tab__count">${n}</span>` : ''}</a>`;
+    }).join('') + `<span class="tabs__live${live.ok ? '' : ' is-off'}" id="live" title="Änderungen anderer Geräte werden automatisch übernommen"><i></i>${live.ok ? 'Live' : 'Offline'}</span>`;
+  }
+  function refreshTabs() { const el = $('#tabs'); if (el) el.innerHTML = tabsHtml(); }
+
+  function renderTab(animate = false) {
+    const panel = $('#tab-panel');
+    if (!panel) return;
+    const t = state.trip;
+    if (state.tab === 'shop') panel.innerHTML = shopHtml();
+    else if (state.tab === 'todo') panel.innerHTML = todoHtml();
+    else if (state.tab === 'cash') panel.innerHTML = cashHtml();
+    else if (state.tab === 'docs') panel.innerHTML = `
+      <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung – nur nach Anmeldung abrufbar</span></div>
+      <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
+        <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokument ablegen</span><small>PDF oder Foto, max. 15 MB</small></button>
+      </div>`;
+    else {
+      panel.innerHTML = packHtml(animate);
+      applyFilter();
+      loadWeather();
+    }
+    refreshTabs();
+  }
+
+  function packHtml(animate) {
+    const t = state.trip;
+    const persons = t.categories.filter((c) => c.kind === 'person');
+    const things = t.categories.filter((c) => c.kind !== 'person');
+    return `
+      <div id="weather">${weatherHtml()}</div>
+      ${memoryHtml()}
+      <div class="toolbar" style="margin-top:22px">
         <div class="search">${icon('search')}<input type="search" id="search" placeholder="Suchen, z. B. „Ladekabel“" value="${esc(state.search)}" aria-label="Einträge durchsuchen"></div>
         <div class="seg" role="group" aria-label="Filter">
           ${[['all', 'Alle'], ['open', 'Offen'], ['packed', 'Gepackt']].map(([k, l]) => `<button type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join('')}
@@ -329,14 +386,7 @@
         </button>
       </div>
 
-      <div class="section-head" id="docs"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung – auch offline im PDF gelistet</span></div>
-      <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
-        <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokument ablegen</span><small>PDF oder Foto, max. 15 MB</small></button>
-      </div>`;
-    renderStub(false);
-    applyFilter();
-    renderNav();
-    if (focused) $(`[data-add-cat="${focused}"] input`)?.focus();
+`;
   }
 
   function renderStub(celebrateIfDone) {
@@ -503,6 +553,8 @@
     const meta = [];
     if (i.details.length) meta.push(`<span class="badge${openD && !i.packed ? ' is-open' : ''}" title="${i.details.length} Details, ${openD} offen">${icon('list-checks')}${i.details.length - openD}/${i.details.length}</span>`);
     if (i.notes) meta.push(`<span class="badge" title="Hat eine Notiz">${icon('pencil')}</span>`);
+    if (i.to_buy) meta.push(`<span class="badge is-buy" title="Muss noch gekauft werden">${icon('shopping-cart')}</span>`);
+    if (i.forgotten) meta.push(`<span class="badge is-forgot" title="Hat im Urlaub gefehlt">${icon('history')}</span>`);
     return `
       <li class="item${i.packed ? ' is-packed' : ''}${state.itemId === i.id ? ' is-selected' : ''}" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="${i.packed}" aria-label="${esc(i.name)} gepackt" data-action="toggle"><span class="pack__box">${checkSvg}</span></button>
@@ -572,6 +624,272 @@
     }
   }
 
+  // ---------------------------------------------------------------- weather
+  const WMO = (c) => c === 0 ? ['sun', 'Sonnig'] : c <= 2 ? ['cloud-sun', 'Heiter'] : c === 3 || c === 45 || c === 48 ? ['cloud', 'Bewölkt']
+    : (c >= 71 && c <= 77) || c === 85 || c === 86 ? ['cloud-snow', 'Schnee'] : c >= 95 ? ['cloud-rain', 'Gewitter'] : ['cloud-rain', 'Regen'];
+  const nameKey = (s) => String(s || '').trim().replace(/\s+/g, ' ').toLowerCase();
+  const tripHasItem = (name) => state.trip.categories.some((c) => c.items.some((i) => nameKey(i.name) === nameKey(name)));
+
+  function weatherTips(days) {
+    const tips = [];
+    const add = (name, why, ic) => { if (!tips.some((x) => x.name === name)) tips.push({ name, why, ic }); };
+    for (const d of days) {
+      const snowy = (d.code >= 71 && d.code <= 77) || d.code === 85 || d.code === 86 || (d.tmax ?? 99) <= 2;
+      if (!snowy && ((d.rain_prob ?? 0) >= 50 || (d.rain_mm ?? 0) >= 3)) { add('Regenjacke', 'Regen angesagt', 'cloud-rain'); add('Regenschirm', 'Regen angesagt', 'umbrella'); }
+      if ((d.tmax ?? 0) >= 25) { add('Sonnencreme', `bis ${Math.round(d.tmax)} °C`, 'sun'); add('Sonnenhut', `bis ${Math.round(d.tmax)} °C`, 'sun'); }
+      if ((d.uv ?? 0) >= 6) add('Sonnencreme LSF 50', `UV-Index ${Math.round(d.uv)}`, 'sun');
+      if ((d.tmin ?? 99) <= 5) { add('Mütze', `nachts ${Math.round(d.tmin)} °C`, 'snowflake'); add('Handschuhe', `nachts ${Math.round(d.tmin)} °C`, 'snowflake'); }
+      if ((d.tmin ?? 99) <= 0 || (d.code >= 71 && d.code <= 86)) add('Winterjacke', 'Frost oder Schnee', 'snowflake');
+      if ((d.wind ?? 0) >= 40) add('Windjacke', `Wind bis ${Math.round(d.wind)} km/h`, 'cloud');
+    }
+    return tips;
+  }
+
+  function weatherHtml() {
+    const t = state.trip;
+    const w = state.weatherFor === t.id ? state.weather : null;
+    if (!t.start_date) return '';
+    if (!w) return `<div class="panel weather"><p class="weather__info">${icon('cloud-sun')}Wettervorhersage wird geladen …</p></div>`;
+    if (w.status === 'past' || w.status === 'nodate') return '';
+    if (w.status === 'later') return `<div class="panel weather"><p class="weather__info">${icon('cloud-sun')}Die Wettervorhersage für ${esc(t.destination || 'das Reiseziel')} gibt es ab dem ${esc(dFmtY.format(parseD(w.available_from)))} (höchstens 16 Tage im Voraus).</p></div>`;
+    if (w.status === 'noplace') return `<div class="panel weather"><p class="weather__info">${icon('cloud-sun')}Für die Wettervorhersage bitte Reiseziel oder Adresse der Unterkunft eintragen.</p></div>`;
+    if (w.status !== 'ok') return `<div class="panel weather"><p class="weather__info">${icon('triangle-alert')}${esc(w.error || 'Wetter nicht verfügbar.')} <button class="link-btn" type="button" data-action="weather-reload">Erneut laden</button></p></div>`;
+    const tips = weatherTips(w.days);
+    return `<div class="panel weather">
+      <div class="weather__head"><h3>${icon('cloud-sun')}Wetter am Zielort</h3><span class="panel__lead">${esc(shortAddr(w.place))}${w.partial ? ' · weitere Tage folgen, sobald verfügbar' : ''} · Open-Meteo</span></div>
+      <div class="weather__days">${w.days.map((d) => { const [ic, lbl] = WMO(d.code); const dt = parseD(d.date); return `<div class="wday" title="${lbl}">
+        <small>${esc(wdFmt.format(dt))} ${dt.getDate()}.</small>${icon(ic)}<strong>${Math.round(d.tmax)}°</strong><span>${Math.round(d.tmin)}°</span>
+        <span class="rain">${d.rain_prob != null ? d.rain_prob + ' %' : ''}</span></div>`; }).join('')}</div>
+      ${tips.length ? `<div class="tips">${tips.map((x) => tripHasItem(x.name)
+        ? `<span class="tip is-done">${icon('check')}${esc(x.name)}</span>`
+        : `<span class="tip">${icon(x.ic)}${esc(x.name)} <small style="color:var(--ink-3)">${esc(x.why)}</small><button type="button" data-action="tip-add" data-name="${esc(x.name)}">+ Aufnehmen</button></span>`).join('')}</div>` : ''}
+    </div>`;
+  }
+
+  async function loadWeather(force = false) {
+    const t = state.trip;
+    if (!t?.start_date) return;
+    if (!force && state.weatherFor === t.id && state.weather) return;
+    if (state.weatherLoading === t.id) return;
+    state.weatherLoading = t.id;
+    try {
+      const { weather } = await api('weather.get', { id: t.id });
+      state.weather = weather; state.weatherFor = t.id;
+    } catch (err) { state.weather = { status: 'error', error: err.message }; state.weatherFor = t.id; }
+    state.weatherLoading = null;
+    const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = weatherHtml();
+  }
+
+  /** Add an item by name into the best-matching category (creates "Kleidung" if there is none). */
+  async function addToBestCategory(name, preferCat = null, extra = {}) {
+    const t = state.trip;
+    let cat = (preferCat && t.categories.find((c) => nameKey(c.name) === nameKey(preferCat)))
+      || t.categories.find((c) => c.kind === 'thing' && nameKey(c.name) === 'kleidung')
+      || t.categories.find((c) => c.kind === 'thing') || t.categories[0];
+    if (!cat) {
+      const { category } = await api('category.create', { trip_id: t.id, name: preferCat || 'Kleidung', kind: 'thing', icon: 'shirt' });
+      t.categories.push(category); cat = category;
+    }
+    let { item } = await api('item.create', { category_id: cat.id, name });
+    if (Object.keys(extra).length) ({ item } = await api('item.update', { id: item.id, ...extra }));
+    cat.items.push(item);
+    return cat;
+  }
+
+  // ---------------------------------------------------------------- forgotten memory
+  function memoryHtml() {
+    const t = state.trip;
+    const here = (m) => m.times === 1 && m.last_trip === t.name;
+    const missing = (t.memory || []).filter((m) => !here(m) && !tripHasItem(m.name));
+    const noted = (t.memory || []).filter(here);
+    const started = t.start_date && parseD(t.start_date) <= today();
+    if (!missing.length && !started) return '';
+    return `<section class="panel memory">
+      <h3>${icon('history')}${missing.length ? 'Nicht vergessen!' : 'Etwas vergessen?'}</h3>
+      <p class="panel__lead">${missing.length ? 'Das hat bei früheren Urlauben gefehlt und steht noch nicht auf dieser Liste.' : 'Notiere, was gefehlt hat – beim nächsten Urlaub erinnert dich die App daran.'}</p>
+      ${missing.length ? `<div class="memory__list">${missing.map((m) => `<span class="mem">${esc(m.name)} <small>${m.times > 1 ? m.times + '× vergessen' : esc(m.last_trip || '')}</small>
+        <button type="button" data-action="mem-add" data-id="${m.id}">${icon('plus', 'icon icon--xs')}Aufnehmen</button>
+        <button type="button" class="mem__x" data-action="mem-del" data-id="${m.id}" aria-label="${esc(m.name)} aus dem Gedächtnis entfernen">${icon('x', 'icon icon--xs')}</button></span>`).join('')}</div>` : ''}
+      ${started && noted.length ? `<div class="memory__list">${noted.map((m) => `<span class="mem">${icon('check', 'icon icon--xs')}${esc(m.name)} <small>gemerkt</small>
+        <button type="button" class="mem__x" data-action="mem-del" data-id="${m.id}" aria-label="${esc(m.name)} aus dem Gedächtnis entfernen">${icon('x', 'icon icon--xs')}</button></span>`).join('')}</div>` : ''}
+      ${started ? `<form class="memory__add" data-form="memory"><input name="name" maxlength="150" placeholder="Was hat gefehlt? z. B. Taschenlampe" aria-label="Was hat gefehlt?"><button class="btn btn--sm" type="submit">Merken</button></form>` : ''}
+    </section>`;
+  }
+
+  // ---------------------------------------------------------------- shopping
+  function shopHtml() {
+    const t = state.trip;
+    const rows = [];
+    for (const c of t.categories) for (const i of c.items) if (i.to_buy) rows.push({ i, c });
+    const days = tripDays(t);
+    return `<div class="two-col"><section class="panel">
+      <h3>${icon('shopping-cart')}Einkaufsliste</h3>
+      <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
+      ${rows.length ? `<ul class="clist">${rows.map(({ i, c }) => `<li class="crow" data-item="${i.id}">
+        <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
+        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}</small></span>
+        <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`).join('')}</ul>`
+        : `<p class="empty-mini">Nichts zu kaufen. Markiere im Eintrag „Muss noch gekauft werden“ oder füge hier etwas hinzu.</p>`}
+      <form class="addbar" data-form="shop">
+        <input name="name" maxlength="150" placeholder="Was muss gekauft werden?" aria-label="Was muss gekauft werden?" required>
+        <select name="category_id" aria-label="Kategorie">${t.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+        <button class="btn btn--sm btn--primary" type="submit" ${t.categories.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
+      </form>
+      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping" target="_blank" rel="noopener">Einkaufsliste als PDF</a></div>
+    </section></div>`;
+  }
+
+  // ---------------------------------------------------------------- todos
+  function dueInfo(td) {
+    const t = state.trip;
+    if (td.days_before == null) return null;
+    if (!t.start_date) return { cls: '', text: td.days_before === 0 ? 'am Abreisetag' : `${td.days_before} Tage vorher` };
+    const due = parseD(t.start_date); due.setDate(due.getDate() - td.days_before);
+    const diff = daysBetween(today(), due);
+    if (td.done) return { cls: '', text: dFmt.format(due) };
+    if (diff < 0) return { cls: 'due--late', text: `überfällig seit ${dFmt.format(due)}` };
+    if (diff === 0) return { cls: 'due--today', text: 'heute' };
+    if (diff === 1) return { cls: 'due--today', text: 'morgen' };
+    return { cls: '', text: diff <= 14 ? `in ${diff} Tagen` : dFmt.format(due) };
+  }
+  function todoListHtml(phase) {
+    const list = (state.trip.todos || []).filter((x) => x.phase === phase);
+    const done = list.filter((x) => x.done).length;
+    const isBefore = phase === 'before';
+    return `<section class="panel">
+      <h3>${icon(isBefore ? 'list-todo' : 'door-open')}${isBefore ? 'Vor der Abreise' : 'Rückreise-Check'}</h3>
+      <p class="panel__lead">${isBefore ? 'Was zu Hause erledigt werden muss – mit Fälligkeit relativ zur Abreise.' : 'Bevor ihr das Ferienhaus verlasst: damit nichts liegen bleibt.'}</p>
+      ${list.length ? `<div class="progress-line"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div>` : ''}
+      ${list.length ? `<ul class="clist">${list.map((td) => { const di = dueInfo(td); return `<li class="crow${td.done ? ' is-done' : ''}" data-todo="${td.id}">
+        <button class="pack" type="button" role="checkbox" aria-checked="${td.done}" aria-label="${esc(td.text)} erledigt" data-action="todo-toggle"><span class="pack__box">${checkSvg}</span></button>
+        <span class="crow__text"><strong>${esc(td.text)}</strong></span>
+        <span class="crow__side">${di ? `<span class="due ${di.cls}">${esc(di.text)}</span>` : ''}<button class="icon-btn icon-btn--danger" type="button" data-action="todo-del" aria-label="${esc(td.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button></span></li>`; }).join('')}</ul>`
+        : `<p class="empty-mini">Noch keine Aufgaben.</p>`}
+      <form class="addbar" data-form="todo" data-phase="${phase}">
+        <input name="text" maxlength="200" placeholder="${isBefore ? 'z. B. Blumen gießen lassen' : 'z. B. Strandspielzeug aus dem Schuppen'}" aria-label="Neue Aufgabe" required>
+        ${isBefore ? `<select name="days_before" aria-label="Fällig"><option value="0">am Abreisetag</option><option value="1">1 Tag vorher</option><option value="2">2 Tage vorher</option><option value="3">3 Tage vorher</option><option value="7">1 Woche vorher</option><option value="14">2 Wochen vorher</option><option value="30">1 Monat vorher</option><option value="">ohne Termin</option></select>` : ''}
+        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button>
+      </form>
+      <div class="panel__foot"><button class="link-btn" type="button" data-action="todo-defaults" data-phase="${phase}">${list.length ? 'Fehlende Standard-Aufgaben ergänzen' : 'Standard-Aufgaben einfügen'}</button></div>
+    </section>`;
+  }
+  const todoHtml = () => `<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
+
+  // ---------------------------------------------------------------- cash
+  const EXP_CATS = { food: ['Essen & Trinken', 'utensils'], groceries: ['Lebensmittel', 'shopping-cart'], trip: ['Ausflüge & Eintritt', 'ticket'], fuel: ['Tanken & Fahrt', 'car-front'], stay: ['Unterkunft', 'house'], shopping: ['Shopping & Souvenirs', 'tag'], other: ['Sonstiges', 'receipt'] };
+  const money = (v) => { let x = String(v || '').replace(/[\s€]/g, ''); if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ''); return x; };
+  const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+  function cashHtml() {
+    const t = state.trip;
+    const ex = t.expenses || [];
+    const total = ex.reduce((n, e) => n + e.amount, 0);
+    const s = parseD(t.start_date);
+    let daysSoFar = tripDays(t) || 1;
+    if (s && today() >= s) daysSoFar = Math.max(1, Math.min(tripDays(t) || 999, daysBetween(s, today()) + 1));
+    const byCat = {};
+    for (const e of ex) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+    const maxCat = Math.max(1, ...Object.values(byCat));
+    const byDay = new Map();
+    for (const e of ex) { if (!byDay.has(e.spent_on)) byDay.set(e.spent_on, []); byDay.get(e.spent_on).push(e); }
+    const persons = t.categories.filter((c) => c.kind === 'person').map((c) => c.name);
+    const defDate = (() => { const e = parseD(t.end_date); const d = today(); if (s && d < s) return t.start_date; if (e && d > e) return t.end_date; const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); })();
+    const over = t.budget && total > t.budget;
+    return `
+      <div class="cash-top">
+        <div class="cash-stat"><small>Ausgegeben</small><strong>${eur.format(total)}</strong><span>${plural(ex.length, 'Ausgabe', 'Ausgaben')}</span></div>
+        <div class="cash-stat"><small>Pro Tag (Ø)</small><strong>${eur.format(total / daysSoFar)}</strong><span>bei ${plural(daysSoFar, 'Tag', 'Tagen')}</span></div>
+        <div class="cash-stat${over ? ' is-over' : ''}"><small>Budget</small><strong>${t.budget ? eur.format(t.budget - total) : '–'}</strong>
+          <span>${t.budget ? (over ? 'über dem Budget' : 'noch übrig') : 'Budget festlegen:'}</span>
+          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" value="${t.budget ?? ''}" placeholder="z. B. 1500" aria-label="Budget in Euro"> €<button class="btn btn--sm" type="submit">OK</button></form>
+          ${t.budget ? `<div class="progress-line"><i style="width:${Math.min(100, (total / t.budget) * 100)}%;${over ? 'background:var(--danger)' : ''}"></i></div>` : ''}</div>
+      </div>
+      <div class="two-col">
+        <section class="panel">
+          <h3>${icon('receipt')}Ausgabe erfassen</h3>
+          <form class="addbar" data-form="expense" style="margin-top:12px">
+            <input class="amount-in" name="amount" inputmode="decimal" placeholder="0,00 €" aria-label="Betrag in Euro" required>
+            <input name="text" maxlength="150" placeholder="Wofür? z. B. Fischbrötchen" aria-label="Wofür?">
+            <select name="category" aria-label="Kategorie">${Object.entries(EXP_CATS).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
+            <input name="spent_on" type="date" value="${defDate}" aria-label="Datum">
+            <input name="paid_by" list="payers" maxlength="100" placeholder="Bezahlt von" aria-label="Bezahlt von"><datalist id="payers">${persons.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+            <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Erfassen</button>
+          </form>
+          ${Object.keys(byCat).length ? `<div class="bars" style="margin-top:20px">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bar"><span>${esc(EXP_CATS[k]?.[0] || k)}</span><span class="bar__track"><i style="width:${(v / maxCat) * 100}%"></i></span><b>${eur.format(v)}</b></div>`).join('')}</div>` : ''}
+        </section>
+        <section class="panel">
+          <h3>${icon('wallet')}Verlauf</h3>
+          ${ex.length ? [...byDay.entries()].map(([day, list]) => `<div class="exp-day"><h4><span>${esc(wdFmt.format(parseD(day)))}, ${esc(dFmtY.format(parseD(day)))}</span><span class="num">${eur.format(list.reduce((n, e) => n + e.amount, 0))}</span></h4>
+            ${list.map((e) => `<div class="exp" data-exp="${e.id}"><span class="exp__ic">${icon(EXP_CATS[e.category]?.[1] || 'receipt')}</span>
+              <span style="min-width:0"><strong>${esc(e.text || EXP_CATS[e.category]?.[0] || 'Ausgabe')}</strong><small>${esc([EXP_CATS[e.category]?.[0], e.paid_by && 'bezahlt von ' + e.paid_by].filter(Boolean).join(' · '))}</small></span>
+              <b>${eur.format(e.amount)}</b><button class="icon-btn icon-btn--danger" type="button" data-action="exp-del" aria-label="Ausgabe löschen">${icon('trash-2', 'icon icon--sm')}</button></div>`).join('')}</div>`).join('')
+            : `<p class="empty-mini">Noch keine Ausgaben erfasst.</p>`}
+        </section>
+      </div>`;
+  }
+
+  // ---------------------------------------------------------------- templates
+  async function saveTemplate(cat) {
+    openDialog({
+      title: 'Als Vorlage speichern',
+      lead: `Speichert die ${plural(cat.items.length, 'Eintrag', 'Einträge')} von „${cat.name}“ inklusive Details, damit du sie in künftigen Urlauben per Klick übernehmen kannst.`,
+      submitLabel: 'Vorlage speichern',
+      body: `<div class="field"><label for="tpl-name">Name der Vorlage</label><input id="tpl-name" name="name" maxlength="100" value="${esc(cat.name)}" required></div>`,
+      onSubmit: async (fd) => {
+        let res = await api('template.save', { category_id: cat.id, name: fd.get('name') });
+        if (res.exists) {
+          if (!window.confirm(`Es gibt schon eine Vorlage „${res.name}“. Überschreiben?`)) return true;
+          res = await api('template.save', { category_id: cat.id, name: fd.get('name'), overwrite: true });
+        }
+        toast(`Vorlage „${res.name}“ gespeichert (${plural(res.count, 'Eintrag', 'Einträge')})`, { type: 'ok' });
+      },
+    });
+  }
+  const tplChips = (list, action) => `<div class="tpl-chips">${list.map((x) => `<button type="button" data-action="${action}" data-tpl="${x.id}">${icon(x.kind === 'person' ? 'user' : x.icon)}${esc(x.name)} <small>${x.count}</small></button>`).join('')}</div>`;
+  async function applyTemplateInto(cat) {
+    let templates;
+    try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
+    if (!templates.length) return toast('Noch keine Vorlagen. Speichere zuerst eine Kategorie über „Als Vorlage speichern“.');
+    openDialog({ title: `Vorlage in „${cat.name}“ einfügen`, lead: 'Fehlende Einträge werden ergänzt, vorhandene bleiben unverändert.', submitLabel: null, body: tplChips(templates, 'tpl-into'), });
+    dialog._tplTarget = cat.id;
+  }
+  async function manageTemplates() {
+    let templates;
+    try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
+    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.kind === 'person' ? 'user' : x.icon)}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
+      <button class="icon-btn icon-btn--danger" type="button" data-action="tpl-del" data-tpl="${x.id}" aria-label="Vorlage ${esc(x.name)} löschen">${icon('trash-2')}</button></li>`).join('')}</ul>`
+      : '<p class="empty-mini">Noch keine Vorlagen. Im Menü einer Kategorie (•••) findest du „Als Vorlage speichern“.</p>';
+    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen, z. B. „Felix immer“ oder „Kulturbeutel“.', submitLabel: null, body: `<div id="tpl-manage">${body()}</div>` });
+    dialog._tplRefresh = async () => { ({ templates } = await api('template.list')); $('#tpl-manage').innerHTML = body(); };
+  }
+
+  // ---------------------------------------------------------------- live sync
+  const live = { ok: true, busy: false };
+  const strip = (t) => JSON.stringify({ ...t, fp: null });
+  async function syncTick() {
+    if (live.busy || document.hidden || state.view !== 'trip' || !state.trip || dialog.open) return;
+    const ae = document.activeElement;
+    live.busy = true;
+    try {
+      const { fp } = await api('trip.sync', { id: state.trip.id });
+      const wasOk = live.ok; live.ok = true; if (!wasOk) refreshTabs();
+      if (fp === state.trip.fp) return;
+      if (ae && ae.matches?.('input, textarea, select') && (view.contains(ae) || drawer.contains(ae))) return; // don't disturb typing
+      const { trip } = await api('trip.get', { id: state.trip.id });
+      if (!state.trip || trip.id !== state.trip.id) return;
+      if (strip(trip) === strip(state.trip)) { state.trip.fp = trip.fp; return; }
+      state.trip = trip;
+      const y = window.scrollY;
+      renderTrip({ animate: false });
+      window.scrollTo({ top: y });
+      if (state.itemId) { if (findItem(state.itemId).item) renderDrawer(); else closeDrawer(); }
+      syncNavCounts();
+    } catch {
+      if (live.ok) { live.ok = false; refreshTabs(); }
+    } finally { live.busy = false; }
+  }
+  setInterval(syncTick, 8000);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTick(); });
+
   // ---------------------------------------------------------------- celebrate
   function celebrate() {
     toast('Alles gepackt – gute Reise!', { type: 'ok' });
@@ -595,7 +913,7 @@
 
   // ---------------------------------------------------------------- routing
   async function route() {
-    const m = location.hash.match(/^#\/trip\/(\d+)/);
+    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(shop|todo|cash|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
@@ -605,7 +923,12 @@
       return renderEmpty();
     }
     const id = Number(m[1]);
-    if (state.trip?.id === id) return;
+    const tab = m[2] || 'pack';
+    if (state.trip?.id === id && state.view === 'trip') {
+      if (state.tab !== tab) { state.tab = tab; closeDrawer(); renderTab(true); }
+      return;
+    }
+    state.tab = tab;
     closeDrawer();
     try {
       const { trip } = await api('trip.get', { id });
@@ -725,6 +1048,8 @@
           </div>
           <label class="switch"><input type="checkbox" id="d-perday" ${item.per_day ? 'checked' : ''}><i></i>Pro Tag rechnen</label>
           <label class="switch"><input type="checkbox" id="d-extra" ${item.extra ? 'checked' : ''}><i></i>+1 zur Sicherheit</label>
+          <label class="switch"><input type="checkbox" id="d-tobuy" ${item.to_buy ? 'checked' : ''}><i></i>Muss noch gekauft werden</label>
+          <label class="switch"><input type="checkbox" id="d-forgot" ${item.forgotten ? 'checked' : ''}><i></i>Hat im Urlaub gefehlt</label>
           ${item.per_day || item.extra ? `<p class="qty-mode__result">Einpacken: <strong>${esc(effQty(item, tripDays(state.trip)) || '–')}</strong> ${esc(qtyExplain(item, tripDays(state.trip)) ? '= ' + qtyExplain(item, tripDays(state.trip)) : '')}${item.per_day && !tripDays(state.trip) ? ' · Tage vor Ort im Urlaub eintragen' : ''}</p>` : ''}
         </div>
         <section>
@@ -803,6 +1128,8 @@
     if (t.id === 'd-qty') saveItem({ quantity: t.value }).then((i) => i && renderDrawer());
     if (t.id === 'd-perday') saveItem({ per_day: t.checked }).then((i) => i && renderDrawer());
     if (t.id === 'd-extra') saveItem({ extra: t.checked ? 1 : 0 }).then((i) => i && renderDrawer());
+    if (t.id === 'd-tobuy') saveItem({ to_buy: t.checked }).then((i) => { if (i) { renderDrawer(); refreshTabs(); } });
+    if (t.id === 'd-forgot') saveItem({ forgotten: t.checked }).then((i) => { if (i) { renderDrawer(); if (t.checked) toast('Gemerkt – beim nächsten Urlaub erinnert dich die App daran.', { type: 'ok' }); } });
     if (t.id === 'd-cat') saveItem({ category_id: Number(t.value) }).then((i) => i && renderDrawer());
     if (t.matches('[data-detail-text]')) {
       const id = Number(t.closest('[data-detail]').dataset.detail);
@@ -999,14 +1326,20 @@
         <div class="field"><span class="label">Einträge</span>
           <div class="radio-list">
             <label><input type="radio" name="filter" value="all" checked><span>Alle Einträge<small>Gepackte erscheinen abgehakt</small></span></label>
-            <label><input type="radio" name="filter" value="open"><span>Nur noch offene<small>Was noch fehlt – ideal als Einkaufs- oder Restliste</small></span></label>
+            <label><input type="radio" name="filter" value="open"><span>Nur noch offene<small>Was noch fehlt – ideal als Restliste</small></span></label>
+            <label><input type="radio" name="filter" value="shopping"><span>Einkaufsliste<small>Nur was noch gekauft werden muss</small></span></label>
           </div>
         </div>
+        <label class="check-row"><input type="checkbox" name="todos" value="1" ${(t.todos || []).length ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+          <span>Aufgaben vor der Abreise und Rückreise-Check anhängen</span></label>
         <label class="check-row"><input type="checkbox" name="docs" value="1" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
           <span>Übersicht der Reiseunterlagen anhängen (Titel, Person, Gültigkeit – ohne die Dateien selbst)</span></label>`,
       onSubmit: async (fd) => {
-        const q = new URLSearchParams({ trip: t.id, filter: fd.get('filter') });
+        const f = fd.get('filter');
+        const q = new URLSearchParams({ trip: t.id, filter: f === 'shopping' ? 'all' : f });
+        if (f === 'shopping') q.set('mode', 'shopping');
         if (fd.get('docs')) q.set('docs', '1');
+        if (fd.get('todos')) q.set('todos', '1');
         window.open(`pdf.php?${q}`, '_blank', 'noopener');
       },
     });
@@ -1140,8 +1473,14 @@
           <div class="icon-pick" role="radiogroup" aria-label="Symbol">
             ${state.icons.map((ic) => `<label title="${ic}"><input type="radio" name="icon" value="${ic}" ${ic === c.icon ? 'checked' : ''} aria-label="${ic}"><span>${icon(ic)}</span></label>`).join('')}
           </div>
-        </div>`,
+        </div>
+        ${cat ? '' : '<div class="field" data-tpl-field hidden><span class="label">Oder aus Vorlage übernehmen</span><div data-tpl-list></div></div>'}`,
       onOpen: (form) => {
+        if (!cat) api('template.list').then(({ templates }) => {
+          if (!templates.length || !$('[data-tpl-field]', form)) return;
+          $('[data-tpl-list]', form).innerHTML = tplChips(templates, 'tpl-new');
+          $('[data-tpl-field]', form).hidden = false;
+        }).catch(() => {});
         form.addEventListener('change', (e) => {
           if (e.target.name === 'kind') {
             const person = e.target.value === 'person';
@@ -1291,6 +1630,9 @@
       <button role="menuitem" type="button" data-cat-act="all" ${!st.total || st.packed === st.total ? 'hidden' : ''}>${icon('check')}Alle als gepackt markieren</button>
       <button role="menuitem" type="button" data-cat-act="none" ${!st.packed ? 'hidden' : ''}>${icon('list-checks')}Häkchen entfernen</button>
       <hr>
+      <button role="menuitem" type="button" data-cat-act="tpl-save" ${cat.items.length ? '' : 'hidden'}>${icon('bookmark-plus')}Als Vorlage speichern</button>
+      <button role="menuitem" type="button" data-cat-act="tpl-apply">${icon('bookmark')}Aus Vorlage ergänzen</button>
+      <hr>
       <button role="menuitem" type="button" class="is-danger" data-cat-act="delete">${icon('trash-2')}Löschen</button>`;
     btn.parentElement.append(menu);
     btn.setAttribute('aria-expanded', 'true');
@@ -1301,6 +1643,8 @@
       if (!act) return;
       closeMenu();
       if (act === 'edit') categoryDialog(cat);
+      if (act === 'tpl-save') saveTemplate(cat);
+      if (act === 'tpl-apply') applyTemplateInto(cat);
       if (act === 'delete') { categoryDialog(cat); dialog._dangerHandler(); }
       if (act === 'all' || act === 'none') {
         const target = act === 'all';
@@ -1402,7 +1746,143 @@
       case 'users': closeMenu(); usersDialog(); break;
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
+      case 'templates': closeMenu(); manageTemplates(); break;
+      case 'weather-reload': loadWeather(true); break;
+      case 'tip-add': {
+        t.disabled = true;
+        try { await addToBestCategory(t.dataset.name); renderTab(false); syncNavCounts(); toast(`„${t.dataset.name}“ aufgenommen`, { type: 'ok' }); }
+        catch (err) { fail(err); t.disabled = false; }
+        break;
+      }
+      case 'mem-add': {
+        const m = state.trip.memory.find((x) => x.id === Number(t.dataset.id));
+        if (!m) break;
+        t.disabled = true;
+        try { await addToBestCategory(m.name, m.category); renderTab(false); syncNavCounts(); toast(`„${m.name}“ steht jetzt auf der Liste`, { type: 'ok' }); }
+        catch (err) { fail(err); t.disabled = false; }
+        break;
+      }
+      case 'mem-del': {
+        try { const { memory } = await api('memory.delete', { id: Number(t.dataset.id) }); state.trip.memory = memory; renderTab(false); }
+        catch (err) { fail(err); }
+        break;
+      }
+      case 'shop-done': {
+        const id = Number(t.closest('[data-item]').dataset.item);
+        const { item } = findItem(id);
+        if (!item) break;
+        t.setAttribute('aria-checked', 'true');
+        const li = t.closest('li');
+        if (!reduceMotion) await li.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(12px)' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' }).finished;
+        try {
+          const { item: up } = await api('item.update', { id, to_buy: false });
+          Object.assign(item, up); renderTab(false);
+          toast(`„${item.name}“ gekauft`, { actionLabel: 'Rückgängig', onAction: async () => { try { const { item: re } = await api('item.update', { id, to_buy: true }); Object.assign(item, re); renderTab(false); } catch (err) { fail(err); } } });
+        } catch (err) { fail(err); renderTab(false); }
+        break;
+      }
+      case 'item-open-any': {
+        const id = Number(t.closest('[data-item]').dataset.item);
+        location.hash = `#/trip/${state.trip.id}`;
+        setTimeout(() => openDrawer(id), 60);
+        break;
+      }
+      case 'todo-toggle': {
+        const li = t.closest('[data-todo]');
+        const td = state.trip.todos.find((x) => x.id === Number(li.dataset.todo));
+        if (!td) break;
+        td.done = !td.done;
+        t.setAttribute('aria-checked', String(td.done)); li.classList.toggle('is-done', td.done);
+        try { const { todos } = await api('todo.update', { id: td.id, done: td.done }); state.trip.todos = todos; renderTab(false); }
+        catch (err) { td.done = !td.done; renderTab(false); fail(err); }
+        break;
+      }
+      case 'todo-del': {
+        const id = Number(t.closest('[data-todo]').dataset.todo);
+        try { const { todos } = await api('todo.delete', { id }); state.trip.todos = todos; renderTab(false); }
+        catch (err) { fail(err); }
+        break;
+      }
+      case 'todo-defaults': {
+        try {
+          const before = state.trip.todos.length;
+          const { todos } = await api('todo.defaults', { trip_id: state.trip.id, phase: t.dataset.phase });
+          state.trip.todos = todos; renderTab(false);
+          const n = todos.length - before;
+          toast(n ? `${plural(n, 'Aufgabe', 'Aufgaben')} ergänzt` : 'Alle Standard-Aufgaben sind schon da');
+        } catch (err) { fail(err); }
+        break;
+      }
+      case 'exp-del': {
+        const id = Number(t.closest('[data-exp]').dataset.exp);
+        try { const { expenses } = await api('expense.delete', { id }); state.trip.expenses = expenses; renderTab(false); }
+        catch (err) { fail(err); }
+        break;
+      }
+      case 'tpl-into': case 'tpl-new': {
+        const tplId = Number(t.dataset.tpl);
+        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id };
+        try {
+          const res = await api('template.apply', payload);
+          dialog.close();
+          state.trip = res.trip; renderTrip({ animate: false }); syncNavCounts();
+          toast(res.added ? `${plural(res.added, 'Eintrag', 'Einträge')} übernommen` : 'Alles aus der Vorlage war schon da', { type: res.added ? 'ok' : undefined });
+        } catch (err) { fail(err); }
+        break;
+      }
+      case 'tpl-del': {
+        try { await api('template.delete', { id: Number(t.dataset.tpl) }); await dialog._tplRefresh?.(); }
+        catch (err) { fail(err); }
+        break;
+      }
     }
+  });
+
+  view.addEventListener('submit', async (e) => {
+    const f = e.target.closest('form[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    const fd = new FormData(f);
+    const t = state.trip;
+    const btn = $('button[type=submit]', f);
+    btn?.setAttribute('aria-busy', 'true');
+    try {
+      switch (f.dataset.form) {
+        case 'memory': {
+          const name = String(fd.get('name') || '').trim(); if (!name) break;
+          const { memory } = await api('memory.add', { name, trip: t.name });
+          t.memory = memory; renderTab(false);
+          toast(`„${name}“ gemerkt – die App erinnert dich beim nächsten Urlaub.`, { type: 'ok' });
+          break;
+        }
+        case 'shop': {
+          const name = String(fd.get('name') || '').trim(); if (!name) break;
+          const cat = t.categories.find((c) => c.id === Number(fd.get('category_id')));
+          await addToBestCategory(name, cat?.name, { to_buy: true });
+          renderTab(false); syncNavCounts();
+          $('[data-form="shop"] input[name=name]')?.focus();
+          break;
+        }
+        case 'todo': {
+          const { todos } = await api('todo.create', { trip_id: t.id, phase: f.dataset.phase, text: fd.get('text'), days_before: fd.get('days_before') });
+          t.todos = todos; renderTab(false);
+          $(`[data-form="todo"][data-phase="${f.dataset.phase}"] input[name=text]`)?.focus();
+          break;
+        }
+        case 'expense': {
+          const { expenses } = await api('expense.create', { trip_id: t.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by') });
+          t.expenses = expenses; renderTab(false);
+          $('[data-form="expense"] input[name=amount]')?.focus();
+          break;
+        }
+        case 'budget': {
+          const { budget } = await api('trip.budget', { id: t.id, budget: money(fd.get('budget')) });
+          t.budget = budget; renderTab(false);
+          break;
+        }
+      }
+    } catch (err) { fail(err); }
+    btn?.removeAttribute('aria-busy');
   });
 
   view.addEventListener('keydown', (e) => {
@@ -1427,6 +1907,35 @@
   });
 
   window.addEventListener('hashchange', route);
+
+  // ---------------------------------------------------------------- home-screen app (PWA)
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+    window.addEventListener('load', () => navigator.serviceWorker.register('sw.php', { scope: './' }).catch(() => {}));
+  }
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone) document.documentElement.classList.add('is-standalone');
+
+  // Swipe the item sheet down to close it (phones)
+  (() => {
+    let y0 = null, dy = 0;
+    drawer.addEventListener('touchstart', (e) => {
+      if (!matchMedia('(max-width: 860px)').matches) return;
+      const inner = $('.drawer__inner', drawer);
+      if (!e.target.closest('.drawer__head') && inner && inner.scrollTop > 0) return;
+      y0 = e.touches[0].clientY; dy = 0;
+    }, { passive: true });
+    drawer.addEventListener('touchmove', (e) => {
+      if (y0 == null) return;
+      dy = Math.max(0, e.touches[0].clientY - y0);
+      if (dy > 4) { drawer.style.transition = 'none'; drawer.style.transform = `translateY(${dy}px)`; }
+    }, { passive: true });
+    drawer.addEventListener('touchend', () => {
+      if (y0 == null) return;
+      drawer.style.transition = ''; drawer.style.transform = '';
+      if (dy > 110) closeDrawer();
+      y0 = null; dy = 0;
+    });
+  })();
 
   // ---------------------------------------------------------------- boot
   (async () => {

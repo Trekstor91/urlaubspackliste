@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Offline · Packliste</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100dvh; display: grid; place-items: center; font: 16px/1.5 system-ui, -apple-system, sans-serif; background: #f6f1e7; color: #1d2a2e; text-align: center; padding: 24px; box-sizing: border-box; }
+  @media (prefers-color-scheme: dark) { body { background: #11181a; color: #e8eef0; } }
+  img { width: 88px; height: 88px; border-radius: 20px; }
+  h1 { font-size: 24px; margin: 18px 0 6px; }
+  p { margin: 0 auto 20px; max-width: 34ch; opacity: .75; }
+  button { font: inherit; font-weight: 600; padding: 12px 22px; border-radius: 12px; border: 0; background: #e0603f; color: #fff; }
+</style></head>
+<body><main>
+  <img src="assets/app-icons/icon-192.png" alt="">
+  <h1>Gerade keine Verbindung</h1>
+  <p>Die Packliste wird live mit allen Geräten abgeglichen und braucht dafür Internet. Sobald du wieder online bist, geht’s weiter.</p>
+  <button type="button" onclick="location.reload()">Erneut versuchen</button>
+</main></body></html>

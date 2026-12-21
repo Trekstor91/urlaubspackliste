@@ -7,7 +7,7 @@ require __DIR__ . '/lib/fpdf/fpdf.php';
 
 /*
  * PDF export of a packing list.
- *   pdf.php?trip=ID[&filter=open][&docs=1][&download=1]
+ *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&mode=shopping][&download=1]
  */
 
 require_login();
@@ -16,6 +16,8 @@ session_write_close();
 $tripId = (int) ($_GET['trip'] ?? 0);
 $onlyOpen = ($_GET['filter'] ?? '') === 'open';
 $withDocs = !empty($_GET['docs']);
+$withTodos = !empty($_GET['todos']);
+$shopping = ($_GET['mode'] ?? '') === 'shopping';
 
 $trip = q('SELECT * FROM {trips} WHERE id = ?', [$tripId])->fetch();
 if (!$trip) {
@@ -144,7 +146,7 @@ $pdf->SetAuthor('Packliste');
 $pdf->AliasNbPages();
 $pdf->SetMargins(14, 14, 14);
 $pdf->SetAutoPageBreak(false);
-$pdf->footerText = 'Packliste · ' . $trip['name'] . ' · erstellt am ' . date('d.m.Y H:i') . ($onlyOpen ? ' · nur offene Einträge' : '');
+$pdf->footerText = ($shopping ? 'Einkaufsliste · ' : 'Packliste · ') . $trip['name'] . ' · erstellt am ' . date('d.m.Y H:i') . ($onlyOpen && !$shopping ? ' · nur offene Einträge' : '');
 $pdf->AddPage();
 
 $M = 14.0;
@@ -163,7 +165,7 @@ for ($i = 0; $i < $steps; $i++) {
 $pdf->SetTextColor(255, 255, 255);
 $pdf->SetXY($M + 7, $M + 6);
 $pdf->SetFont('Helvetica', 'B', 22);
-$pdf->Cell($W - 14, 10, tx($trip['name']), 0, 2);
+$pdf->Cell($W - 14, 10, tx(($shopping ? 'Einkaufsliste: ' : '') . $trip['name']), 0, 2);
 $pdf->SetFont('Helvetica', '', 10.5);
 $sub = array_filter([
     $trip['destination'],
@@ -177,7 +179,9 @@ $total = 0; $packed = 0;
 foreach ($itemsByCat as $list) foreach ($list as $i) { $total++; $packed += (int) $i['packed']; }
 $pdf->SetFont('Helvetica', 'B', 10);
 $pdf->SetXY($M + 7, $M + $bandH - 9);
-$pdf->Cell($W - 14, 5, tx("$packed von $total gepackt"), 0, 0, 'R');
+$toBuy = 0;
+foreach ($itemsByCat as $list) foreach ($list as $i) $toBuy += (int) $i['to_buy'];
+$pdf->Cell($W - 14, 5, tx($shopping ? ($toBuy === 1 ? '1 Sache zu kaufen' : "$toBuy Sachen zu kaufen") : "$packed von $total gepackt"), 0, 0, 'R');
 
 $y = $M + $bandH + 5;
 
@@ -198,7 +202,7 @@ if ($trip['route_duration_s']) {
     }
 }
 if ($trip['checkin_time']) $info[] = ['Check-in ab', substr($trip['checkin_time'], 0, 5) . ' Uhr'];
-if ($info) {
+if ($info && !$shopping) {
     $pdf->SetFillColor(246, 243, 236);
     $rows = (int) ceil(count($info) / 2);
     $boxH = 4 + $rows * 6.2;
@@ -218,7 +222,7 @@ if ($info) {
     }
     $y += $boxH + 4;
 }
-if ($trip['notes']) {
+if ($trip['notes'] && !$shopping) {
     $pdf->SetFont('Helvetica', 'I', 9);
     $pdf->SetTextColor(80, 80, 80);
     foreach ($pdf->wrap(tx($trip['notes']), $W) as $line) {
@@ -246,8 +250,9 @@ $ensure = function (float $h) use (&$y, &$col, &$top, $bottom, $pdf, $M) {
 $lineH = 5.2;
 foreach ($cats as $c) {
     $items = $itemsByCat[(int) $c['id']] ?? [];
-    if ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['packed']));
-    if (!$items && $onlyOpen) continue;
+    if ($shopping) $items = array_values(array_filter($items, fn($i) => (int) $i['to_buy'] === 1));
+    elseif ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['packed']));
+    if (!$items && ($onlyOpen || $shopping)) continue;
     $cp = count(array_filter($itemsByCat[(int) $c['id']] ?? [], fn($i) => $i['packed']));
     $ct = count($itemsByCat[(int) $c['id']] ?? []);
 
@@ -338,8 +343,57 @@ foreach ($cats as $c) {
     $y += 4;
 }
 
+if ($shopping && !$toBuy) {
+    $pdf->SetXY($M, $y + 4);
+    $pdf->SetFont('Helvetica', 'I', 10);
+    $pdf->SetTextColor(110, 110, 110);
+    $pdf->Cell($W, 6, tx('Nichts zu kaufen – alles ist schon da.'));
+}
+
+// ---------- To-dos & return check ----------
+if ($withTodos && !$shopping) {
+    $todos = q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId])->fetchAll();
+    $pdf->AddPage();
+    $y = $M;
+    foreach (['before' => 'Vor der Abreise', 'return' => 'Rückreise-Check'] as $phase => $title) {
+        $list = array_values(array_filter($todos, fn($t) => $t['phase'] === $phase));
+        if ($y + 20 > $bottom) { $pdf->AddPage(); $y = $M; }
+        $pdf->SetFillColor(...$c1);
+        $pdf->RoundedRect($M, $y + 1.6, 2.2, 6, 0.6, 'F');
+        $pdf->SetXY($M + 5, $y);
+        $pdf->SetTextColor(25, 35, 45);
+        $pdf->SetFont('Helvetica', 'B', 15);
+        $pdf->Cell($W - 5, 9, tx($title));
+        $y += 12;
+        if (!$list) {
+            $pdf->SetXY($M + 5, $y);
+            $pdf->SetFont('Helvetica', 'I', 9.5);
+            $pdf->SetTextColor(110, 110, 110);
+            $pdf->Cell($W, 5, tx('Keine Aufgaben eingetragen.'));
+            $y += 12;
+            continue;
+        }
+        foreach ($list as $td) {
+            $due = '';
+            if ($td['days_before'] !== null && $trip['start_date']) {
+                $due = (new DateTimeImmutable($trip['start_date']))->modify('-' . (int) $td['days_before'] . ' days')->format('d.m.');
+            }
+            $lines = $pdf->wrap(tx($td['text']), $W - 40);
+            $h = count($lines) * 5 + 2.5;
+            if ($y + $h > $bottom) { $pdf->AddPage(); $y = $M; }
+            $pdf->checkbox($M + 1, $y + 0.6, 3.8, (bool) $td['done'], $c1);
+            $pdf->SetFont('Helvetica', '', 10.5);
+            $pdf->SetTextColor(...($td['done'] ? [140, 140, 140] : [30, 40, 50]));
+            foreach ($lines as $k => $ln) { $pdf->SetXY($M + 8, $y + $k * 5); $pdf->Cell($W - 40, 5, $ln); }
+            if ($due) { $pdf->SetFont('Helvetica', '', 9); $pdf->SetTextColor(110, 110, 110); $pdf->SetXY($M + $W - 30, $y); $pdf->Cell(30, 5, tx('bis ' . $due), 0, 0, 'R'); }
+            $y += $h;
+        }
+        $y += 8;
+    }
+}
+
 // ---------- Documents overview (no file contents) ----------
-if ($withDocs) {
+if ($withDocs && !$shopping) {
     $docs = docs_for_trip($tripId);
     $pdf->AddPage();
     $y = $M;
@@ -394,5 +448,5 @@ if ($withDocs) {
     }
 }
 
-$fname = preg_replace('/[^A-Za-z0-9_-]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT', 'Packliste-' . $trip['name']) ?: 'Packliste');
+$fname = preg_replace('/[^A-Za-z0-9_-]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT', ($shopping ? 'Einkaufsliste-' : 'Packliste-') . $trip['name']) ?: 'Packliste');
 $pdf->Output(!empty($_GET['download']) ? 'D' : 'I', trim($fname, '-') . '.pdf');
