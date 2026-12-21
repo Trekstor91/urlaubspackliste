@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -265,6 +265,11 @@ function migrations(string $prefix): array
         // Desired arrival: the departure is calculated backwards from it.
         7 => [
             "ALTER TABLE {$p('trips')} ADD COLUMN arrive_by TIME NULL AFTER checkin_time",
+        ],
+        // The cash feature (Kasse) was removed in 1.6.0: drop its data for good.
+        8 => [
+            "DROP TABLE IF EXISTS {$p('expenses')}",
+            "ALTER TABLE {$p('trips')} DROP COLUMN budget",
         ],
     ];
 }
