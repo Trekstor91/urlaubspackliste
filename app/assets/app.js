@@ -407,7 +407,8 @@
     const persons = t.categories.filter((c) => c.kind === 'person');
     const things = t.categories.filter((c) => c.kind !== 'person');
     return `
-      <div id="weather">${weatherHtml()}</div>
+      <div id="weather">${dayHubHtml()}</div>
+      <div id="season">${seasonHtml()}</div>
       ${memoryHtml()}
       <div class="toolbar" style="margin-top:22px">
         <div class="search">${icon('search')}<input type="search" id="search" placeholder="Suchen, z. B. „Ladekabel“" value="${esc(state.search)}" aria-label="Einträge durchsuchen"></div>
@@ -516,6 +517,14 @@
       : `${icon('route')}keine Route`;
     const facts = [];
     let note = '';
+    const sug = dur && !loading ? departureSuggestion(t) : null;
+    if (sug) {
+      const same = t.departure_time === sug.time;
+      const head = same
+        ? `Abfahrt passt – ihr seid ${sug.label} um <strong>${esc(sug.target)}</strong> da`
+        : `Vorschlag: Abfahrt <strong>${esc(wdFmt.format(sug.dep))} ${esc(sug.time)}</strong> – damit ihr ${sug.label} um <strong>${esc(sug.target)}</strong> da seid`;
+      facts.push(`<span class="travel__sug${same ? ' is-set' : ''}">${icon(same ? 'circle-check' : 'history')}<span>${head}<small>${esc(sug.explain)}</small></span>${same || sug.prevDay ? '' : `<button type="button" data-action="dep-take" data-time="${esc(sug.time)}">Übernehmen</button>`}</span>`);
+    }
     if (dur && !loading) {
       if (t.start_date && t.departure_time) {
         const dep = new Date(`${t.start_date}T${t.departure_time}:00`);
@@ -528,8 +537,8 @@
           const diff = Math.round((ci - arrB) / 60000);
           facts.push(`<span>${icon('key-round')}Check-in ab <strong>${esc(t.checkin_time)}</strong>${diff > 0 ? ` – ihr seid ca. ${fmtDur(diff * 60)} früher da` : diff < 0 ? ` – <strong style="color:var(--danger)">${fmtDur(-diff * 60)} nach</strong> Check-in-Beginn` : ''}</span>`);
         }
-      } else {
-        note = `Tipp: Abfahrtszeit eintragen, dann rechnet die App die Ankunft aus. <button type="button" data-action="trip-edit" data-focus="t-dep">Abfahrt eintragen</button>`;
+      } else if (!sug) {
+        note = `Tipp: Abfahrtszeit eintragen, dann rechnet die App die Ankunft aus – oder Check-in bzw. Wunsch-Ankunft eintragen, dann schlägt sie die Abfahrt vor. <button type="button" data-action="trip-edit" data-focus="t-arrive">Ankunft eintragen</button>`;
       }
       if (!note) note = `Schätzung ohne Verkehr und Baustellen; Pausen: 15 Min. je 2 Std. Fahrt. Daten: © OpenStreetMap.`;
     }
@@ -544,6 +553,26 @@
       ${!dur && !t.route_error && !loading ? `<p class="travel__note"><button type="button" data-action="route-calc">Fahrzeit berechnen</button></p>` : ''}
       ${note ? `<p class="travel__note">${note}${dur && t.route_from && t.route_to ? ` · <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(t.route_from)}%3B${encodeURIComponent(t.route_to)}" target="_blank" rel="noopener">Route ansehen</a>` : ''}</p>` : ''}
     </div>`;
+  }
+  /**
+   * Backwards calculation: when do we have to leave to arrive at the desired time (or check-in)?
+   * Driving time + breaks (15 min per 2 h) + reserve (10 % of the driving time, at least 15 min), rounded down to 5 minutes.
+   */
+  function departureSuggestion(t) {
+    const target = t.arrive_by || t.checkin_time;
+    const dur = t.route_duration_s;
+    if (!target || !dur || !t.start_date) return null;
+    const brk = breakMin(dur) * 60;
+    const reserve = Math.max(15 * 60, Math.round(dur * 0.1 / 60) * 60);
+    const arr = new Date(`${t.start_date}T${target}:00`);
+    const dep = new Date(arr.getTime() - (dur + brk + reserve) * 1000);
+    dep.setMinutes(dep.getMinutes() - (dep.getMinutes() % 5), 0, 0);
+    const prevDay = dep.getDate() !== arr.getDate();
+    return {
+      dep, time: tFmt(dep), target, label: t.arrive_by ? 'zur Wunsch-Ankunft' : 'zum Check-in',
+      explain: `${fmtDur(dur)} Fahrt${brk ? ` + ${fmtDur(brk)} Pausen` : ''} + ${fmtDur(reserve)} Reserve${prevDay ? ' · Abfahrt schon am Vortag!' : ''}`,
+      prevDay,
+    };
   }
   const shortAddr = (a) => { const parts = String(a || '').split(',').map((x) => x.trim()).filter(Boolean); return parts.length > 1 ? parts.slice(-2).join(', ').replace(/^\d{4,5}\s+/, '') : parts[0] || ''; };
 
@@ -612,6 +641,12 @@
     if (i.forgotten) meta.push(`<span class="badge is-forgot" title="Hat im Urlaub gefehlt">${icon('history')}</span>`);
     return `
       <li class="item${i.packed ? ' is-packed' : ''}${state.itemId === i.id ? ' is-selected' : ''}" data-item="${i.id}">
+        <span class="swipe-bg" aria-hidden="true"><span class="swipe-bg__pack">${icon('check')}<b></b></span></span>
+        <span class="swipe-tray" inert>
+          <button type="button" data-action="qty-dec" aria-label="Menge verringern">${icon('minus')}</button>
+          <button type="button" data-action="qty-inc" aria-label="Menge erhöhen">${icon('plus')}</button>
+          <button type="button" class="is-danger" data-action="swipe-del" aria-label="${esc(i.name)} löschen">${icon('trash-2')}</button>
+        </span>
         <button class="pack" type="button" role="checkbox" aria-checked="${i.packed}" aria-label="${esc(i.name)} gepackt" data-action="toggle"><span class="pack__box">${checkSvg}</span></button>
         <button class="item__open" type="button" data-action="item-open" aria-label="${esc(i.name)} – Details öffnen">
           <span class="item__name">${esc(i.name)}</span>
@@ -721,6 +756,59 @@
     </div>`;
   }
 
+  /**
+   * Day hub: one card per holiday day with weather, meals and activities – tap opens the day in the day plan.
+   * Without days (no dates) the plain weather panel is shown.
+   */
+  function dayHubHtml() {
+    const t = state.trip;
+    const n = planDayCount(t);
+    if (!n) return weatherHtml();
+    const w = state.weatherFor === t.id ? state.weather : null;
+    const p = plan();
+    const now = today();
+    let info = '';
+    if (t.start_date && !w) info = 'Wettervorhersage wird geladen …';
+    else if (w?.status === 'later') info = `Wetter ab ${dFmtY.format(parseD(w.available_from))} (höchstens 16 Tage im Voraus)`;
+    else if (w?.status === 'noplace') info = 'Für das Wetter Reiseziel oder Unterkunft eintragen';
+    else if (w?.status === 'ok') info = `Wetter: ${shortAddr(w.place)} · Open-Meteo${w.partial ? ' · weitere Tage folgen' : ''}`;
+    const errHtml = w && !['ok', 'later', 'noplace', 'past', 'nodate'].includes(w.status)
+      ? `<p class="weather__info">${icon('triangle-alert')}${esc(w.error || 'Wetter nicht verfügbar.')} <button class="link-btn" type="button" data-action="weather-reload">Erneut laden</button></p>` : '';
+    const cards = Array.from({ length: n }, (_, i) => {
+      const k = i + 1;
+      const d = dayDate(t, k);
+      const wd = dayWeather(t, k);
+      const meals = p.meals.filter((m) => m.day_no === k);
+      const acts = p.activities.filter((a) => a.day_no === k);
+      const isToday = d && daysBetween(now, d) === 0;
+      const past = d && d < now;
+      const wHtml = wd ? (() => { const [ic, lbl] = WMO(wd.code); return `<span class="dcard__w" title="${esc(lbl)}">${icon(ic)}<strong>${Math.round(wd.tmax)}°</strong><span>${Math.round(wd.tmin)}°</span>${wd.rain_prob != null ? `<em>${wd.rain_prob} %</em>` : ''}</span>`; })()
+        : `<span class="dcard__w is-none">${icon('cloud-sun')}<span>${past ? 'vorbei' : 'noch kein Wetter'}</span></span>`;
+      const mealLines = Object.entries(MEAL_SLOT).map(([slot, [lbl, ic]]) => {
+        const m = meals.find((x) => x.slot === slot);
+        return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}</span></li>` : '';
+      }).join('');
+      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon('compass', 'icon icon--xs')}<span>${esc(a.title)}</span></li>`).join('')
+        + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
+      const rainNote = rainy(wd) && !acts.some((a) => a.bad_weather) ? `<span class="dcard__hint">${icon('cloud-rain', 'icon icon--xs')}Regen – Schlechtwetter-Idee?</span>` : '';
+      return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
+        <span class="dcard__head"><span><small>${isToday ? 'Heute' : `Tag ${k}`}</small><strong>${esc(d ? `${wdFmt.format(d)} ${d.getDate()}.${d.getMonth() + 1}.` : `Tag ${k}`)}</strong></span>${wHtml}</span>
+        <span class="dcard__sec"><span class="dcard__label">${icon('utensils', 'icon icon--xs')}Essen</span>${mealLines ? `<ul>${mealLines}</ul>` : '<span class="dcard__empty">+ planen</span>'}</span>
+        <span class="dcard__sec"><span class="dcard__label">${icon('compass', 'icon icon--xs')}Unternehmungen</span>${actLines ? `<ul>${actLines}</ul>` : '<span class="dcard__empty">frei</span>'}</span>
+        ${rainNote}
+      </button>`;
+    }).join('');
+    const tips = w?.status === 'ok' ? weatherTips(w.days) : [];
+    return `<div class="panel weather dayhub">
+      <div class="weather__head"><h3>${icon('calendar-days')}Eure Urlaubstage</h3><span class="panel__lead">${esc(info || 'Essen, Unternehmungen und Wetter pro Tag – antippen zum Planen')}</span></div>
+      ${errHtml}
+      <div class="dayhub__cards">${cards}</div>
+      ${tips.length ? `<div class="tips">${tips.map((x) => tripHasItem(x.name)
+        ? `<span class="tip is-done">${icon('check')}${esc(x.name)}</span>`
+        : `<span class="tip">${icon(x.ic)}${esc(x.name)} <small style="color:var(--ink-3)">${esc(x.why)}</small><button type="button" data-action="tip-add" data-name="${esc(x.name)}">+ Aufnehmen</button></span>`).join('')}</div>` : ''}
+    </div>`;
+  }
+
   async function loadWeather(force = false) {
     const t = state.trip;
     if (!t?.start_date) return;
@@ -732,7 +820,8 @@
       state.weather = weather; state.weatherFor = t.id;
     } catch (err) { state.weather = { status: 'error', error: err.message }; state.weatherFor = t.id; }
     state.weatherLoading = null;
-    const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = weatherHtml();
+    const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = dayHubHtml();
+    const se = $('#season'); if (se && state.trip?.id === t.id) se.innerHTML = seasonHtml();
     if (state.tab === 'plan' && state.trip?.id === t.id && !dialog.open && !$('#tab-panel')?.contains(document.activeElement)) renderTab(false);
   }
 
@@ -750,6 +839,81 @@
     if (Object.keys(extra).length) ({ item } = await api('item.update', { id: item.id, ...extra }));
     cat.items.push(item);
     return cat;
+  }
+
+  // ---------------------------------------------------------------- seasonal suggestions
+  // p = per person (goes into every person's list), otherwise into the first matching category.
+  const SEASONS = {
+    winter: { name: 'Winter', ic: 'snowflake', items: [
+      ['Winterjacke', 1], ['Mütze', 1], ['Schal', 1], ['Handschuhe', 1], ['Thermounterwäsche', 1], ['Warme Socken', 1], ['Gefütterte Stiefel', 1],
+      ['Lippenpflege', 0, ['Reiseapotheke', 'Kulturbeutel']], ['Eiskratzer', 0, ['Autofahrt']], ['Wärmflasche', 0]] },
+    spring: { name: 'Frühling', ic: 'leaf', items: [
+      ['Übergangsjacke', 1], ['Regenjacke', 1], ['Pullover', 1], ['Regenschirm', 0], ['Sonnenbrille', 1],
+      ['Zeckenschutz', 0, ['Reiseapotheke']], ['Heuschnupfen-Tabletten', 0, ['Reiseapotheke']]] },
+    summer: { name: 'Sommer', ic: 'sun', items: [
+      ['Sonnencreme', 0, ['Strand & Baden', 'Reiseapotheke']], ['After-Sun', 0, ['Strand & Baden', 'Reiseapotheke']], ['Sonnenhut', 1], ['Sonnenbrille', 1],
+      ['Badesachen', 1], ['Sandalen', 1], ['Mückenschutz', 0, ['Reiseapotheke']], ['Trinkflasche', 1]] },
+    autumn: { name: 'Herbst', ic: 'leaf', items: [
+      ['Regenjacke', 1], ['Gummistiefel', 1], ['Pullover', 1], ['Schal', 1], ['Warme Socken', 1], ['Regenschirm', 0], ['Taschenlampe', 0, ['Technik']]] },
+  };
+  const monthSeason = (m) => (m === 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn');
+  /** Seasons of the trip (start and end month; southern hemisphere shifted by half a year, tropics count as summer). */
+  function tripSeasons(t) {
+    const s = parseD(t.start_date);
+    if (!s) return [];
+    const e = parseD(t.end_date) || s;
+    const lat = /^(-?[\d.]+),/.test(t.route_to || '') ? parseFloat(t.route_to) : null;
+    if (lat != null && Math.abs(lat) <= 23.5) return ['summer'];
+    const shift = lat != null && lat < 0 ? 6 : 0;
+    return [...new Set([s, e].map((d) => monthSeason((d.getMonth() + shift) % 12)))];
+  }
+  const hasLike = (name) => { const k = nameKey(name); return state.trip.categories.some((c) => c.items.some((i) => { const n = nameKey(i.name); return n === k || n.includes(k) || (n.length > 3 && k.includes(n)); })); };
+  const seasonHidden = (t) => { try { return JSON.parse(localStorage.getItem('pl-season-hide-' + t.id) || '[]'); } catch { return []; } };
+  function seasonList(t) {
+    const hidden = seasonHidden(t);
+    // Weather tips are more specific – don't suggest the same thing twice.
+    const w = state.weatherFor === t.id && state.weather?.status === 'ok' ? weatherTips(state.weather.days).map((x) => nameKey(x.name)) : [];
+    const out = [];
+    for (const key of tripSeasons(t)) for (const [name, perPerson, cats] of SEASONS[key].items) {
+      if (out.some((x) => x.name === name) || hidden.includes(name) || w.includes(nameKey(name))) continue;
+      out.push({ name, perPerson: !!perPerson, cats: cats || null, season: key, done: hasLike(name) });
+    }
+    return out;
+  }
+  function seasonHtml() {
+    const t = state.trip;
+    const e = parseD(t.end_date) || parseD(t.start_date);
+    if (!e || e < today()) return '';
+    const list = seasonList(t);
+    const open = list.filter((x) => !x.done);
+    if (!open.length) return '';
+    const seasons = tripSeasons(t).map((k) => SEASONS[k]);
+    const persons = t.categories.filter((c) => c.kind === 'person').length;
+    return `<section class="panel season">
+      <h3>${icon(seasons[0].ic)}Passend zur Jahreszeit</h3>
+      <p class="panel__lead">${esc(seasons.map((x) => x.name).join(' / '))}${t.destination ? ` in ${esc(t.destination)}` : ''} – ${persons ? 'Kleidung kommt in die Liste jeder Person, ' : ''}der Rest in die passende Kategorie.</p>
+      <div class="tips">${open.map((x) => `<span class="tip">${icon(x.perPerson && persons ? 'users' : SEASONS[x.season].ic)}${esc(x.name)}
+        <button type="button" data-action="season-add" data-name="${esc(x.name)}">+ Aufnehmen</button>
+        <button type="button" class="tip__x" data-action="season-hide" data-name="${esc(x.name)}" aria-label="${esc(x.name)} nicht mehr vorschlagen">${icon('x', 'icon icon--xs')}</button></span>`).join('')}</div>
+      ${open.length > 1 ? `<div class="panel__foot"><button class="link-btn" type="button" data-action="season-add-all">Alle ${open.length} aufnehmen</button></div>` : ''}
+    </section>`;
+  }
+  /** Adds a seasonal suggestion: per-person items into every person category, the rest into the best category. */
+  async function addSeasonal(x) {
+    const t = state.trip;
+    const persons = t.categories.filter((c) => c.kind === 'person');
+    if (x.perPerson && persons.length) {
+      let n = 0;
+      for (const c of persons) {
+        if (c.items.some((i) => nameKey(i.name) === nameKey(x.name))) continue;
+        const { item } = await api('item.create', { category_id: c.id, name: x.name });
+        c.items.push(item); n++;
+      }
+      return n;
+    }
+    const pref = (x.cats || []).find((cn) => t.categories.some((c) => nameKey(c.name) === nameKey(cn)));
+    await addToBestCategory(x.name, pref || null);
+    return 1;
   }
 
   // ---------------------------------------------------------------- forgotten memory
@@ -835,47 +999,179 @@
   const EXP_CATS = { food: ['Essen & Trinken', 'utensils'], groceries: ['Lebensmittel', 'shopping-cart'], trip: ['Ausflüge & Eintritt', 'ticket'], fuel: ['Tanken & Fahrt', 'car-front'], stay: ['Unterkunft', 'house'], shopping: ['Shopping & Souvenirs', 'tag'], other: ['Sonstiges', 'receipt'] };
   const money = (v) => { let x = String(v || '').replace(/[\s€]/g, ''); if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ''); return x; };
   const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+  const cents = (v) => Math.round(v * 100) / 100;
+  const personNames = (t) => t.categories.filter((c) => c.kind === 'person').map((c) => c.name);
+  /** Who shares the costs by default: the chosen group, otherwise all travellers. */
+  const cashGroup = (t) => (t.cash_people?.length ? t.cash_people : personNames(t));
+  const defExpDate = (t) => {
+    const s = parseD(t.start_date), e = parseD(t.end_date), d = today();
+    if (s && d < s) return t.start_date;
+    if (e && d > e) return t.end_date;
+    return isoD(d);
+  };
+
+  /** Balances (paid − share) and the fewest transfers to settle up. Expenses without "paid by" are not settled. */
+  function settlement(t) {
+    const group = cashGroup(t);
+    const paid = new Map(), share = new Map();
+    const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
+    let open = 0;
+    for (const e of t.expenses || []) {
+      if (!e.paid_by) { open += e.amount; continue; }
+      let who = e.split_with?.length ? e.split_with : group;
+      if (!who.length) who = [e.paid_by];
+      // Work in whole cents; leftover cents go to the first persons so the shares add up exactly.
+      const c = Math.round(e.amount * 100), base = Math.floor(c / who.length);
+      add(paid, e.paid_by, c);
+      who.forEach((n, k) => add(share, n, base + (k < c - base * who.length ? 1 : 0)));
+    }
+    const names = [...new Set([...group, ...paid.keys(), ...share.keys()])];
+    const rows = names.map((n) => ({ name: n, paid: (paid.get(n) || 0) / 100, share: (share.get(n) || 0) / 100 }))
+      .map((r) => ({ ...r, bal: cents(r.paid - r.share) }));
+    const debt = rows.filter((r) => r.bal < -0.004).map((r) => ({ n: r.name, v: -r.bal })).sort((a, b) => b.v - a.v);
+    const cred = rows.filter((r) => r.bal > 0.004).map((r) => ({ n: r.name, v: r.bal })).sort((a, b) => b.v - a.v);
+    const transfers = [];
+    while (debt.length && cred.length) {
+      const d = debt[0], c = cred[0], v = cents(Math.min(d.v, c.v));
+      if (v >= 0.01) transfers.push({ from: d.n, to: c.n, amount: v });
+      d.v = cents(d.v - v); c.v = cents(c.v - v);
+      if (d.v < 0.01) debt.shift();
+      if (c.v < 0.01) cred.shift();
+    }
+    return { rows: rows.filter((r) => r.paid || r.share), transfers, open, payers: paid.size };
+  }
+
+  const splitPick = (names, checked, id) => names.length ? `<fieldset class="split-pick"><legend>Für wen?</legend>${names.map((n, k) => `<label class="pchip"><input type="checkbox" name="split" value="${esc(n)}" ${checked.includes(n) ? 'checked' : ''} id="${id}-${k}">${avatar(n, 'avatar--xs')}<span>${esc(n)}</span></label>`).join('')}</fieldset>` : '';
+  /** Split list to send: null when it equals the default group. */
+  function splitValue(fd, group) {
+    const list = fd.getAll('split').map(String);
+    if (!list.length && group.length) throw new Error('Bitte mindestens eine Person auswählen, für die die Ausgabe war.');
+    const same = list.length === group.length && list.every((n) => group.includes(n));
+    return same ? null : list;
+  }
+
   function cashHtml() {
     const t = state.trip;
     const ex = t.expenses || [];
-    const total = ex.reduce((n, e) => n + e.amount, 0);
-    const s = parseD(t.start_date);
-    let daysSoFar = tripDays(t) || 1;
-    if (s && today() >= s) daysSoFar = Math.max(1, Math.min(tripDays(t) || 999, daysBetween(s, today()) + 1));
+    const total = cents(ex.reduce((n, e) => n + e.amount, 0));
+    const s = parseD(t.start_date), e = parseD(t.end_date);
+    const days = tripDays(t);
+    let daysSoFar = days || 1;
+    if (s && today() >= s) daysSoFar = Math.max(1, Math.min(days || 999, daysBetween(s, today()) + 1));
+    const daysLeft = !days ? null : !s || today() < s ? days : e && today() > e ? 0 : Math.max(0, days - daysSoFar + 1);
     const byCat = {};
-    for (const e of ex) byCat[e.category] = (byCat[e.category] || 0) + e.amount;
+    for (const x of ex) byCat[x.category] = (byCat[x.category] || 0) + x.amount;
     const maxCat = Math.max(1, ...Object.values(byCat));
+    const filter = state.cashCat && byCat[state.cashCat] ? state.cashCat : null;
+    const shown = filter ? ex.filter((x) => x.category === filter) : ex;
     const byDay = new Map();
-    for (const e of ex) { if (!byDay.has(e.spent_on)) byDay.set(e.spent_on, []); byDay.get(e.spent_on).push(e); }
-    const persons = t.categories.filter((c) => c.kind === 'person').map((c) => c.name);
-    const defDate = (() => { const e = parseD(t.end_date); const d = today(); if (s && d < s) return t.start_date; if (e && d > e) return t.end_date; const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); })();
+    for (const x of shown) { if (!byDay.has(x.spent_on)) byDay.set(x.spent_on, []); byDay.get(x.spent_on).push(x); }
+    const dayTotals = [...byDay.entries()].map(([d, l]) => [d, l.reduce((n, x) => n + x.amount, 0)]).sort((a, b) => a[0].localeCompare(b[0]));
+    const maxDay = Math.max(1, ...dayTotals.map((x) => x[1]));
+    const persons = personNames(t);
+    const group = cashGroup(t);
+    const payers = [...new Set([...persons, ...ex.map((x) => x.paid_by).filter(Boolean)])];
+    const budget = t.budget;
+    const left = budget != null ? cents(budget - total) : null;
+    const pct = budget ? Math.min(100, Math.round((total / budget) * 100)) : 0;
+    const st = settlement(t);
+
+    const budgetCard = budget != null
+      ? `<div class="cash-stat${left < 0 ? ' is-over' : ''}"><small>Budget ${eur.format(budget)}</small><strong>${eur.format(Math.abs(left))}</strong><span>${left < 0 ? 'über dem Budget' : 'übrig'}${daysLeft && left > 0 ? ` · ${eur.format(left / daysLeft)} pro Tag für ${plural(daysLeft, 'Tag', 'Tage')}` : ''}</span>
+          <div class="meter meter--cash${left < 0 ? ' is-over' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Budget verbraucht"><i style="width:${pct}%"></i></div>
+          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" value="${esc(String(budget).replace('.', ','))}" aria-label="Budget in Euro"><button class="btn btn--sm" type="submit">Ändern</button></form></div>`
+      : `<div class="cash-stat"><small>Budget</small><strong class="muted-strong">–</strong><span>Wie viel darf der Urlaub kosten?</span>
+          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" placeholder="z. B. 1.500" aria-label="Budget in Euro"><button class="btn btn--sm btn--primary" type="submit">Festlegen</button></form></div>`;
+
     return `
-      <div class="cash-top cash-top--2">
+      <div class="cash-top">
         <div class="cash-stat"><small>Ausgegeben</small><strong>${eur.format(total)}</strong><span>${plural(ex.length, 'Ausgabe', 'Ausgaben')}</span></div>
+        ${budgetCard}
         <div class="cash-stat"><small>Pro Tag (Ø)</small><strong>${eur.format(total / daysSoFar)}</strong><span>bei ${plural(daysSoFar, 'Tag', 'Tagen')}</span></div>
       </div>
       <div class="two-col">
         <section class="panel">
           <h3>${icon('receipt')}Ausgabe erfassen</h3>
-          <form class="addbar" data-form="expense" style="margin-top:12px">
+          <form class="addbar addbar--cash" data-form="expense" style="margin-top:12px">
             <input class="amount-in" name="amount" inputmode="decimal" placeholder="0,00 €" aria-label="Betrag in Euro" required>
             <input name="text" maxlength="150" placeholder="Wofür? z. B. Fischbrötchen" aria-label="Wofür?">
             <select name="category" aria-label="Kategorie">${Object.entries(EXP_CATS).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
-            <input name="spent_on" type="date" value="${defDate}" aria-label="Datum">
-            <input name="paid_by" list="payers" maxlength="100" placeholder="Bezahlt von" aria-label="Bezahlt von"><datalist id="payers">${persons.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+            <input name="spent_on" type="date" value="${defExpDate(t)}" aria-label="Datum">
+            <input name="paid_by" list="payers" maxlength="100" placeholder="Bezahlt von" aria-label="Bezahlt von" value="${esc(state.lastPayer && payers.includes(state.lastPayer) ? state.lastPayer : '')}"><datalist id="payers">${payers.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+            ${splitPick(persons, group, 'xs')}
             <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Erfassen</button>
           </form>
-          ${Object.keys(byCat).length ? `<div class="bars" style="margin-top:20px">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<div class="bar"><span>${esc(EXP_CATS[k]?.[0] || k)}</span><span class="bar__track"><i style="width:${(v / maxCat) * 100}%"></i></span><b>${eur.format(v)}</b></div>`).join('')}</div>` : ''}
+          ${Object.keys(byCat).length ? `<h4 class="plan__h">${icon('tag')}Nach Kategorie <span class="field__hint" style="font-weight:400">– antippen zum Filtern</span></h4>
+            <div class="bars">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<button type="button" class="bar bar--btn${filter === k ? ' is-on' : ''}" data-action="cash-filter" data-cat="${k}" aria-pressed="${filter === k}"><span>${esc(EXP_CATS[k]?.[0] || k)}</span><span class="bar__track"><i style="width:${(v / maxCat) * 100}%"></i></span><b>${eur.format(v)}</b></button>`).join('')}</div>` : ''}
+          ${dayTotals.length > 1 ? `<h4 class="plan__h">${icon('calendar-days')}Pro Tag${filter ? ` · ${esc(EXP_CATS[filter][0])}` : ''}</h4>
+            <div class="daybars">${dayTotals.map(([d, v]) => `<span class="daybar" title="${esc(dFmtY.format(parseD(d)))}: ${eur.format(v)}"><i style="height:${Math.max(4, (v / maxDay) * 100)}%"></i><small>${parseD(d).getDate()}.</small></span>`).join('')}</div>` : ''}
         </section>
         <section class="panel">
-          <h3>${icon('wallet')}Verlauf</h3>
-          ${ex.length ? [...byDay.entries()].map(([day, list]) => `<div class="exp-day"><h4><span>${esc(wdFmt.format(parseD(day)))}, ${esc(dFmtY.format(parseD(day)))}</span><span class="num">${eur.format(list.reduce((n, e) => n + e.amount, 0))}</span></h4>
-            ${list.map((e) => `<div class="exp" data-exp="${e.id}"><span class="exp__ic">${icon(EXP_CATS[e.category]?.[1] || 'receipt')}</span>
-              <span style="min-width:0"><strong>${esc(e.text || EXP_CATS[e.category]?.[0] || 'Ausgabe')}</strong><small>${esc([EXP_CATS[e.category]?.[0], e.paid_by && 'bezahlt von ' + e.paid_by].filter(Boolean).join(' · '))}</small></span>
-              <b>${eur.format(e.amount)}</b><button class="icon-btn icon-btn--danger" type="button" data-action="exp-del" aria-label="Ausgabe löschen">${icon('trash-2', 'icon icon--sm')}</button></div>`).join('')}</div>`).join('')
+          <div class="panel__headrow"><h3>${icon('wallet')}Verlauf</h3>${ex.length ? `<button class="link-btn" type="button" data-action="exp-csv">${icon('download', 'icon icon--xs')} CSV</button>` : ''}</div>
+          ${filter ? `<p class="cash-filter">${esc(EXP_CATS[filter][0])}: ${eur.format(byCat[filter])} <button class="link-btn" type="button" data-action="cash-filter" data-cat="">Filter aufheben</button></p>` : ''}
+          ${shown.length ? [...byDay.entries()].map(([day, list]) => `<div class="exp-day"><h4><span>${esc(wdFmt.format(parseD(day)))}, ${esc(dFmtY.format(parseD(day)))}</span><span class="num">${eur.format(list.reduce((n, x) => n + x.amount, 0))}</span></h4>
+            ${list.map((x) => `<div class="exp" data-exp="${x.id}"><span class="exp__ic">${icon(EXP_CATS[x.category]?.[1] || 'receipt')}</span>
+              <button type="button" class="exp__tap" data-action="exp-edit" aria-label="Ausgabe bearbeiten"><strong>${esc(x.text || EXP_CATS[x.category]?.[0] || 'Ausgabe')}</strong><small>${esc([EXP_CATS[x.category]?.[0], x.paid_by && 'bezahlt von ' + x.paid_by, x.split_with?.length ? 'für ' + x.split_with.join(', ') : ''].filter(Boolean).join(' · '))}</small></button>
+              <b>${eur.format(x.amount)}</b><button class="icon-btn icon-btn--danger" type="button" data-action="exp-del" aria-label="Ausgabe löschen">${icon('trash-2', 'icon icon--sm')}</button></div>`).join('')}</div>`).join('')
             : `<p class="empty-mini">Noch keine Ausgaben erfasst.</p>`}
         </section>
-      </div>`;
+      </div>
+      <section class="panel settle">
+        <h3>${icon('arrow-right-left')}Abrechnung</h3>
+        <p class="panel__lead">Wer hat wie viel bezahlt, und wer bekommt noch Geld? Ausgaben werden auf die gewählten Personen aufgeteilt – pro Ausgabe lässt sich das unter „Für wen?“ ändern.</p>
+        ${persons.length ? `<div class="settle__group"><span>Kosten teilen sich standardmäßig:</span>${persons.map((n) => `<label class="pchip"><input type="checkbox" data-change="cash-people" value="${esc(n)}" ${group.includes(n) ? 'checked' : ''}>${avatar(n, 'avatar--xs')}<span>${esc(n)}</span></label>`).join('')}</div>` : ''}
+        ${st.rows.length ? `<div class="settle__table"><table class="ovt"><thead><tr><th>Person</th><th class="num">Bezahlt</th><th class="num">Anteil</th><th class="num">Saldo</th></tr></thead><tbody>
+          ${st.rows.map((r) => `<tr><th>${avatar(r.name, 'avatar--xs')} ${esc(r.name)}</th><td class="num">${eur.format(r.paid)}</td><td class="num">${eur.format(r.share)}</td><td class="num ${r.bal > 0.004 ? 'is-plus' : r.bal < -0.004 ? 'is-minus' : ''}">${r.bal > 0 ? '+' : ''}${eur.format(r.bal)}</td></tr>`).join('')}
+          </tbody></table></div>` : `<p class="empty-mini">Trage bei Ausgaben „Bezahlt von“ ein, dann rechnet die App aus, wer wem noch etwas schuldet.</p>`}
+        ${st.transfers.length ? `<ul class="transfers">${st.transfers.map((x) => `<li>${avatar(x.from, 'avatar--xs')}<strong>${esc(x.from)}</strong>${icon('chevron-right', 'icon icon--sm')}${avatar(x.to, 'avatar--xs')}<strong>${esc(x.to)}</strong><b class="num">${eur.format(x.amount)}</b></li>`).join('')}</ul>`
+          : st.rows.length && st.payers ? `<p class="settle__ok">${icon('circle-check', 'icon icon--sm')}Alles ausgeglichen – niemand schuldet jemandem etwas.</p>` : ''}
+        ${st.open ? `<p class="field__hint">${eur.format(st.open)} ohne „Bezahlt von“ sind in der Abrechnung nicht enthalten.</p>` : ''}
+      </section>`;
+  }
+
+  function expenseDialog(x) {
+    const t = state.trip;
+    const persons = personNames(t);
+    const group = cashGroup(t);
+    const payers = [...new Set([...persons, ...(t.expenses || []).map((e) => e.paid_by).filter(Boolean)])];
+    openDialog({
+      title: 'Ausgabe bearbeiten',
+      submitLabel: 'Speichern',
+      danger: { label: 'Löschen' },
+      body: `
+        <div class="grid-2">
+          <div class="field"><label for="x-amount">Betrag</label><input id="x-amount" name="amount" inputmode="decimal" required value="${esc(String(x.amount.toFixed(2)).replace('.', ','))}"></div>
+          <div class="field"><label for="x-date">Datum</label><input id="x-date" name="spent_on" type="date" value="${esc(x.spent_on)}"></div>
+        </div>
+        <div class="field"><label for="x-text">Wofür?</label><input id="x-text" name="text" maxlength="150" value="${esc(x.text || '')}"></div>
+        <div class="grid-2">
+          <div class="field"><label for="x-cat">Kategorie</label><select id="x-cat" name="category">${Object.entries(EXP_CATS).map(([k, [l]]) => `<option value="${k}" ${k === x.category ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+          <div class="field"><label for="x-paid">Bezahlt von</label><input id="x-paid" name="paid_by" list="x-payers" maxlength="100" value="${esc(x.paid_by || '')}"><datalist id="x-payers">${payers.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
+        </div>
+        ${splitPick(persons, x.split_with?.length ? x.split_with : group, 'xd')}`,
+      onSubmit: async (fd) => {
+        const res = await api('expense.update', { id: x.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by'), split_with: persons.length ? splitValue(fd, group) : null });
+        t.expenses = res.expenses; renderTab(false);
+      },
+    });
+    dialog._dangerHandler = async () => {
+      try { const res = await api('expense.delete', { id: x.id }); t.expenses = res.expenses; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
+    };
+  }
+
+  function expensesCsv(t) {
+    const cell = (v) => { const s2 = String(v ?? ''); return /[;"\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2; };
+    const group = cashGroup(t);
+    const lines = [['Datum', 'Betrag (EUR)', 'Kategorie', 'Wofür', 'Bezahlt von', 'Für'].join(';')];
+    for (const x of [...(t.expenses || [])].sort((a, b) => a.spent_on.localeCompare(b.spent_on))) {
+      lines.push([x.spent_on, x.amount.toFixed(2).replace('.', ','), EXP_CATS[x.category]?.[0] || x.category, x.text || '', x.paid_by || '', (x.split_with?.length ? x.split_with : group).join(', ')].map(cell).join(';'));
+    }
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `Kasse ${t.name}.csv`.replace(/[\\/:*?"<>|]/g, '-');
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
@@ -961,6 +1257,7 @@
       const d = dayDate(t, k);
       return `<button type="button" class="dchip" role="tab" aria-selected="${k === day}" data-action="plan-day" data-day="${k}">
         <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? d.getDate() : k}</strong>
+        ${(() => { const wk = dayWeather(t, k); return wk ? `<span class="dchip__w">${icon(WMO(wk.code)[0])}${Math.round(wk.tmax)}°</span>` : ''; })()}
         <span class="dchip__dots">${'<i></i>'.repeat(Math.min(4, mc))}${ac ? '<i class="is-act"></i>' : ''}</span></button>`;
     }).join('');
     const wHtml = w ? (() => { const [ic, lbl] = WMO(w.code); return `<span class="dayhead__w" title="${lbl}">${icon(ic)}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>`; })() : '';
@@ -1255,6 +1552,128 @@
     input.focus();
   }
 
+  async function deleteItem(item, cat) {
+    try {
+      await api('item.delete', { id: item.id });
+      cat.items = cat.items.filter((x) => x.id !== item.id);
+      if (state.itemId === item.id) closeDrawer();
+      const li = $(`[data-item="${item.id}"]`);
+      if (li && !reduceMotion) await li.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(-24px)' }], { duration: 200, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' }).finished;
+      li?.remove();
+      refreshCatHead(cat); renderStub(false); syncNavCounts(); applyFilter();
+      toast(`„${item.name}“ gelöscht`, {
+        actionLabel: 'Rückgängig',
+        onAction: async () => {
+          try {
+            const { item: re } = await api('item.create', { category_id: cat.id, name: item.name, quantity: item.quantity, per_day: item.per_day });
+            let { item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed, extra: item.extra, to_buy: item.to_buy });
+            for (const d of item.details) ({ item: restored } = await api('detail.create', { item_id: re.id, text: d.text }));
+            cat.items.push(restored);
+            renderTrip({ animate: false });
+            syncNavCounts();
+          } catch (err) { fail(err); }
+        },
+      });
+    } catch (err) { fail(err); }
+  }
+
+  /** Quantity +/- (swipe tray): "3" → "4", "2 Paar" → "3 Paar", empty counts as 1. Sent to the server after a short pause. */
+  const qtyTimers = {};
+  function bumpQty(id, delta) {
+    const { item } = findItem(id);
+    if (!item) return;
+    const q = String(item.quantity ?? '').trim();
+    const m = q.match(/^(\d+(?:[.,]\d+)?)(.*)$/);
+    const cur = m ? parseFloat(m[1].replace(',', '.')) : 1;
+    let next = Math.round((cur + delta) * 10) / 10;
+    if (next < 1) { toast('Weniger geht nicht – zum Entfernen den Papierkorb nehmen.'); return; }
+    const rest = m ? m[2] : '';
+    let val = String(next).replace('.', ',') + rest;
+    if (!item.per_day && !rest && next === 1) val = '';
+    item.quantity = val || null;
+    refreshItem(item, { quiet: true });
+    const chip = $(`[data-item="${id}"] .qty`);
+    if (chip && !reduceMotion) chip.animate([{ transform: 'scale(1.25)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    if (state.itemId === id) renderDrawer();
+    clearTimeout(qtyTimers[id]);
+    qtyTimers[id] = setTimeout(async () => {
+      try { const { item: up } = await api('item.update', { id, quantity: item.quantity ?? '' }); Object.assign(item, up); refreshItem(item, { quiet: true }); }
+      catch (err) { fail(err); }
+    }, 450);
+  }
+
+  // ---------------------------------------------------------------- swipe in the packing list (touch)
+  // Right: pack / unpack. Left: reveals − / + / delete.
+  const TRAY_W = 156, PACK_AT = 84;
+  let swipeOpen = null, swipeJust = 0;
+  function closeSwipe(except = null) {
+    if (!swipeOpen || swipeOpen === except) return;
+    swipeOpen.style.setProperty('--sx', '0px');
+    swipeOpen.classList.remove('is-tray');
+    $('.swipe-tray', swipeOpen)?.setAttribute('inert', '');
+    swipeOpen = null;
+  }
+  (() => {
+    let s = null;
+    view.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'mouse' || !e.isPrimary) return;
+      const li = e.target.closest('.item[data-item]');
+      if (!li || e.target.closest('.swipe-tray')) return;
+      s = { li, x0: e.clientX, y0: e.clientY, base: li.classList.contains('is-tray') ? -TRAY_W : 0, dx: 0, mode: null, id: e.pointerId };
+    });
+    view.addEventListener('pointermove', (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
+      if (!s.mode) {
+        if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) { s = null; return; }
+        if (Math.abs(dx) < 10) return;
+        s.mode = 'swipe';
+        s.li.classList.add('is-swiping');
+        try { s.li.setPointerCapture(e.pointerId); } catch { /* ignore */ }
+      }
+      let x = s.base + dx;
+      if (x > 0) x = Math.min(x, 140) * (x > PACK_AT ? 0.85 : 1);
+      else x = Math.max(x, -TRAY_W - 40);
+      s.dx = x;
+      s.li.style.setProperty('--sx', `${x}px`);
+      s.li.classList.toggle('is-left', x < 0);
+      const armed = x >= PACK_AT;
+      if (armed !== s.li.classList.contains('is-armed') && navigator.vibrate) navigator.vibrate(8);
+      s.li.classList.toggle('is-armed', armed);
+      $('.swipe-bg__pack b', s.li).textContent = findItem(Number(s.li.dataset.item)).item?.packed ? 'Nicht gepackt' : 'Gepackt';
+    });
+    const end = (e) => {
+      if (!s || e.pointerId !== s.id) return;
+      const { li, mode, dx } = s;
+      s = null;
+      li.classList.remove('is-swiping', 'is-armed', 'is-left');
+      if (!mode) return;
+      swipeJust = Date.now();
+      const id = Number(li.dataset.item);
+      if (dx >= PACK_AT) {
+        li.style.setProperty('--sx', '0px'); li.classList.remove('is-tray'); if (swipeOpen === li) swipeOpen = null;
+        togglePacked(id);
+      } else if (dx <= -TRAY_W / 2) {
+        closeSwipe(li);
+        li.style.setProperty('--sx', `-${TRAY_W}px`); li.classList.add('is-tray'); $('.swipe-tray', li).removeAttribute('inert'); swipeOpen = li;
+      } else {
+        li.style.setProperty('--sx', '0px'); li.classList.remove('is-tray'); $('.swipe-tray', li)?.setAttribute('inert', '');
+        if (swipeOpen === li) swipeOpen = null;
+      }
+    };
+    view.addEventListener('pointerup', end);
+    view.addEventListener('pointercancel', end);
+    // A swipe must not also count as a tap on the item.
+    view.addEventListener('click', (e) => {
+      if (Date.now() - swipeJust < 350 && e.target.closest('.item') && !e.target.closest('.swipe-tray')) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+    document.addEventListener('pointerdown', (e) => {
+      if (!swipeOpen || swipeOpen.contains(e.target)) return;
+      closeSwipe();
+      if (e.target.closest('.item')) swipeJust = Date.now(); // first tap only closes the open tray
+    }, true);
+  })();
+
   // ---------------------------------------------------------------- drawer
   let saveTimer = null;
   function openDrawer(id) {
@@ -1499,7 +1918,7 @@
 
   function tripDialog(trip = null, focusId = null) {
     const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
-    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', key_pickup: '', key_pickup_note: '' };
+    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', arrive_by: '', key_pickup: '', key_pickup_note: '' };
     const copyOpts = state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('');
     let themeTouched = !!trip;
     openDialog({
@@ -1528,6 +1947,8 @@
           <div class="field"><label for="t-dep">Abfahrtszeit</label><input id="t-dep" name="departure_time" type="time" value="${esc(t.departure_time || '')}"></div>
           <div class="field"><label for="t-ci">Check-in ab</label><input id="t-ci" name="checkin_time" type="time" value="${esc(t.checkin_time || '')}"></div>
         </div>
+        <div class="field"><label for="t-arrive">Wunsch-Ankunft <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="t-arrive" name="arrive_by" type="time" value="${esc(t.arrive_by || '')}">
+          <p class="field__hint">Daraus (oder aus dem Check-in) rechnet die App rückwärts, wann ihr losfahren solltet – inkl. Pausen und Reserve.</p></div>
         <div class="field"><label for="t-key">Schlüssel abholen bei</label><input id="t-key" name="key_pickup" maxlength="255" value="${esc(t.key_pickup || '')}" placeholder="z. B. Vermietungsbüro, Hauptstraße 12, 17424 Heringsdorf" autocomplete="off"></div>
         <div class="field"><label for="t-keynote">Hinweis zur Schlüsselübergabe</label><input id="t-keynote" name="key_pickup_note" maxlength="255" value="${esc(t.key_pickup_note || '')}" placeholder="z. B. Mo–Sa 9–18 Uhr, Schlüsselbox Code im Postfach"></div>
         <h3 class="form-section">${icon('pencil')}Weiteres</h3>
@@ -2239,6 +2660,15 @@
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
       case 'route-calc': calcRoute(true); break;
+      case 'dep-take': {
+        const tr = state.trip, prev = tr.departure_time;
+        tr.departure_time = t.dataset.time;
+        $('#travel').innerHTML = travelHtml(tr);
+        try { const { trip } = await api('trip.departure', { id: tr.id, departure_time: t.dataset.time }); tr.departure_time = trip.departure_time; toast(`Abfahrt auf ${t.dataset.time} Uhr gesetzt`, { type: 'ok' }); }
+        catch (err) { tr.departure_time = prev; fail(err); }
+        $('#travel').innerHTML = travelHtml(tr);
+        break;
+      }
       case 'doc-new': docDialog(null); break;
       case 'vault-lock': try { await afterVaultChange((await api('vault.lock')).vault); toast('Notfallmappe gesperrt'); } catch (err) { fail(err); } break;
       case 'vault-change': vaultChangeDialog(); break;
@@ -2274,32 +2704,9 @@
         break;
       }
       case 'detail-delete': deleteDetail(Number(t.closest('[data-detail]').dataset.detail)); break;
-      case 'item-delete': {
-        const { item, cat } = findItem(state.itemId);
-        if (!item) break;
-        try {
-          await api('item.delete', { id: item.id });
-          cat.items = cat.items.filter((x) => x.id !== item.id);
-          closeDrawer();
-          $(`[data-item="${item.id}"]`)?.remove();
-          refreshCatHead(cat); renderStub(false); syncNavCounts(); applyFilter();
-          toast(`„${item.name}“ gelöscht`, {
-            actionLabel: 'Rückgängig',
-            onAction: async () => {
-              try {
-                const { item: re } = await api('item.create', { category_id: cat.id, name: item.name, quantity: item.quantity });
-                let restored = re;
-                if (item.notes || item.packed) ({ item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed }));
-                for (const d of item.details) ({ item: restored } = await api('detail.create', { item_id: re.id, text: d.text }));
-                cat.items.push(restored);
-                renderTrip({ animate: false });
-                syncNavCounts();
-              } catch (err) { fail(err); }
-            },
-          });
-        } catch (err) { fail(err); }
-        break;
-      }
+      case 'item-delete': { const f = findItem(state.itemId); if (f.item) deleteItem(f.item, f.cat); break; }
+      case 'swipe-del': { closeSwipe(); const f = findItem(itemId); if (f.item) deleteItem(f.item, f.cat); break; }
+      case 'qty-inc': case 'qty-dec': bumpQty(itemId, a === 'qty-inc' ? 1 : -1); break;
       case 'dialog-close': dialog.close(); break;
       case 'dialog-danger': dialog._dangerHandler?.(); break;
       case 'user-menu': toggleUserMenu(t); break;
@@ -2311,6 +2718,7 @@
       case 'templates': closeMenu(); manageTemplates(); break;
       case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); $('.dchip[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
       case 'meal-edit': mealDialog(t.dataset.slot); break;
+      case 'plan-open': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; break;
       case 'meal-open': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; setTimeout(() => mealDialog(t.dataset.slot), 80); break;
       case 'act-edit': { const a = plan().activities.find((x) => x.id === Number(t.closest('[data-act]').dataset.act)); if (a) activityDialog(a); break; }
       case 'act-toggle': {
@@ -2341,6 +2749,25 @@
         break;
       }
       case 'weather-reload': loadWeather(true); break;
+      case 'season-add': case 'season-add-all': {
+        const list = seasonList(state.trip).filter((x) => !x.done && (a === 'season-add-all' || x.name === t.dataset.name));
+        if (!list.length) break;
+        t.disabled = true;
+        try {
+          let n = 0;
+          for (const x of list) n += await addSeasonal(x);
+          renderTab(false); renderStub(false); syncNavCounts();
+          toast(list.length === 1 ? `„${list[0].name}“ aufgenommen${n > 1 ? ` (${n}×, für jede Person)` : ''}` : `${plural(n, 'Eintrag', 'Einträge')} aufgenommen`, { type: 'ok' });
+        } catch (err) { fail(err); t.disabled = false; }
+        break;
+      }
+      case 'season-hide': {
+        const tr = state.trip, h = seasonHidden(tr);
+        h.push(t.dataset.name);
+        try { localStorage.setItem('pl-season-hide-' + tr.id, JSON.stringify(h)); } catch { /* private mode */ }
+        renderTab(false);
+        break;
+      }
       case 'tip-add': {
         t.disabled = true;
         try { await addToBestCategory(t.dataset.name); renderTab(false); syncNavCounts(); toast(`„${t.dataset.name}“ aufgenommen`, { type: 'ok' }); }
@@ -2406,6 +2833,9 @@
         } catch (err) { fail(err); }
         break;
       }
+      case 'exp-edit': { const x = (state.trip.expenses || []).find((e) => e.id === Number(t.closest('[data-exp]').dataset.exp)); if (x) expenseDialog(x); break; }
+      case 'exp-csv': expensesCsv(state.trip); break;
+      case 'cash-filter': state.cashCat = t.dataset.cat && state.cashCat !== t.dataset.cat ? t.dataset.cat : null; renderTab(false); break;
       case 'exp-del': {
         const id = Number(t.closest('[data-exp]').dataset.exp);
         try { const { expenses } = await api('expense.delete', { id }); state.trip.expenses = expenses; renderTab(false); }
@@ -2483,8 +2913,17 @@
           $(`[data-form="todo"][data-phase="${f.dataset.phase}"] input[name=text]`)?.focus();
           break;
         }
+        case 'budget': {
+          const { budget } = await api('trip.budget', { id: t.id, budget: money(fd.get('budget')) });
+          t.budget = budget; renderTab(false);
+          toast(budget != null ? `Budget: ${eur.format(budget)}` : 'Budget entfernt', { type: 'ok' });
+          break;
+        }
         case 'expense': {
-          const { expenses } = await api('expense.create', { trip_id: t.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by') });
+          const persons = personNames(t);
+          const split = persons.length ? splitValue(fd, cashGroup(t)) : null;
+          state.lastPayer = String(fd.get('paid_by') || '').trim() || null;
+          const { expenses } = await api('expense.create', { trip_id: t.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by'), split_with: split });
           t.expenses = expenses; renderTab(false);
           $('[data-form="expense"] input[name=amount]')?.focus();
           break;
@@ -2520,6 +2959,18 @@
       t.persons_closed = closed; renderTab(false);
       try { await api('trip.persons_closed', { id: t.id, closed }); }
       catch (err) { t.persons_closed = !closed; renderTab(false); fail(err); }
+      return;
+    }
+    if (e.target.dataset.change === 'cash-people') {
+      const t = state.trip;
+      const picked = $$('[data-change="cash-people"]:checked').map((x) => x.value);
+      if (!picked.length) { e.target.checked = true; toast('Mindestens eine Person muss die Kosten tragen.', { type: 'error' }); return; }
+      const all = personNames(t);
+      const people = picked.length === all.length ? null : picked;
+      const prev = t.cash_people;
+      t.cash_people = people; renderTab(false);
+      try { await api('trip.cash_people', { id: t.id, people }); }
+      catch (err) { t.cash_people = prev; renderTab(false); fail(err); }
       return;
     }
     if (e.target.dataset.change !== 'act-day' || !e.target.value) return;

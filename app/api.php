@@ -85,6 +85,21 @@ function money_in($v): float
     return is_numeric($s) ? (float) $s : 0.0;
 }
 
+const EXP_CATS = ['food', 'groceries', 'trip', 'fuel', 'stay', 'shopping', 'other'];
+
+/** Persons an expense is shared between (JSON list of names) – null means "everybody on the trip". */
+function split_in(array $in, string $key = 'split_with'): ?string
+{
+    $list = $in[$key] ?? null;
+    if (!is_array($list)) return null;
+    $names = [];
+    foreach ($list as $n) {
+        $n = trim((string) $n);
+        if ($n !== '' && mb_strlen($n) <= 100 && !in_array($n, $names, true)) $names[] = $n;
+    }
+    return $names ? json_encode(array_slice($names, 0, 30), JSON_UNESCAPED_UNICODE) : null;
+}
+
 /** Clothing that is usually changed every day (socks, underwear, shirts …). */
 function is_daily_clothing(string $name): bool
 {
@@ -176,7 +191,7 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time,
+    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time, arrive_by, budget, cash_people,
                    key_pickup, key_pickup_note, persons_closed, route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
@@ -186,6 +201,9 @@ function trip_row(int $id): array
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
     $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
     $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
+    $t['arrive_by'] = $t['arrive_by'] ? substr($t['arrive_by'], 0, 5) : null;
+    $t['budget'] = $t['budget'] !== null ? (float) $t['budget'] : null;
+    $t['cash_people'] = $t['cash_people'] !== null ? (json_decode($t['cash_people'], true) ?: null) : null;
     $t['route_distance_m'] = $t['route_distance_m'] !== null ? (int) $t['route_distance_m'] : null;
     $t['route_duration_s'] = $t['route_duration_s'] !== null ? (int) $t['route_duration_s'] : null;
     return $t;
@@ -310,6 +328,7 @@ function expenses_for(int $tripId): array
     return array_map(fn($r) => [
         'id' => (int) $r['id'], 'spent_on' => $r['spent_on'], 'amount' => (float) $r['amount'],
         'category' => $r['category'], 'text' => $r['text'], 'paid_by' => $r['paid_by'],
+        'split_with' => $r['split_with'] !== null ? (json_decode($r['split_with'], true) ?: null) : null,
     ], q('SELECT * FROM {expenses} WHERE trip_id = ? ORDER BY spent_on DESC, id DESC', [$tripId])->fetchAll());
 }
 
@@ -338,7 +357,8 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {todos} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(amount),0)) FROM {expenses} WHERE trip_id = t.id),
+        COALESCE(t.budget, ''), COALESCE(t.cash_people, ''), COALESCE(t.departure_time, ''),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(amount),0),':',COALESCE(MAX(updated_at),'')) FROM {expenses} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {meals} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
@@ -461,10 +481,10 @@ try {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
             db()->beginTransaction();
-            q('INSERT INTO {trips} (family_id, name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, key_pickup, key_pickup_note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+            q('INSERT INTO {trips} (family_id, name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, arrive_by, key_pickup, key_pickup_note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 [fid(), $name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), time_in($in, 'arrive_by'),
                  str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $me['id']]);
             $id = (int) db()->lastInsertId();
             if (!empty($in['copy_from'])) {
@@ -485,10 +505,10 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
-            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, key_pickup=?, key_pickup_note=? WHERE id=?',
+            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, arrive_by=?, key_pickup=?, key_pickup_note=? WHERE id=?',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), time_in($in, 'arrive_by'),
                  str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $id]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
@@ -498,6 +518,33 @@ try {
             delete_trip_doc_files(id_in($in));
             q('DELETE FROM {trips} WHERE id = ?', [id_in($in)]);
             out(['trips' => trips_list()]);
+
+        case 'trip.departure': {
+            // Takes over the suggested departure time (calculated backwards from the desired arrival).
+            $id = id_in($in);
+            trip_row($id);
+            q('UPDATE {trips} SET departure_time = ? WHERE id = ?', [time_in($in, 'departure_time'), $id]);
+            out(['trip' => trip_row($id)]);
+        }
+
+        case 'trip.budget': {
+            $id = id_in($in);
+            trip_row($id);
+            $raw = trim((string) ($in['budget'] ?? ''));
+            $b = $raw === '' ? null : round(money_in($raw), 2);
+            if ($b !== null && ($b <= 0 || $b > 10000000)) throw new ApiError('Bitte ein Budget größer als 0 eingeben (oder leer lassen).');
+            q('UPDATE {trips} SET budget = ? WHERE id = ?', [$b, $id]);
+            out(['budget' => $b]);
+        }
+
+        case 'trip.cash_people': {
+            // Who shares the costs by default (e.g. only the adults); null = all travellers.
+            $id = id_in($in);
+            trip_row($id);
+            $v = split_in($in, 'people');
+            q('UPDATE {trips} SET cash_people = ? WHERE id = ?', [$v, $id]);
+            out(['cash_people' => $v !== null ? json_decode($v, true) : null]);
+        }
 
         case 'trip.days': {
             $id = id_in($in);
@@ -688,14 +735,21 @@ try {
         }
 
         // ----- holiday cash
-        case 'expense.create': {
-            $tripId = id_in($in, 'trip_id');
+        case 'expense.create':
+        case 'expense.update': {
+            $id = $action === 'expense.update' ? id_in($in) : null;
+            $tripId = $id ? child_trip('expenses', $id) : id_in($in, 'trip_id');
             trip_row($tripId);
             $amount = round(money_in($in['amount'] ?? ''), 2);
             if ($amount <= 0 || $amount > 1000000) throw new ApiError('Bitte einen Betrag größer als 0 eingeben.');
-            $cat = in_array($in['category'] ?? '', ['food', 'groceries', 'trip', 'fuel', 'stay', 'shopping', 'other'], true) ? $in['category'] : 'other';
-            q('INSERT INTO {expenses} (trip_id, spent_on, amount, category, text, paid_by) VALUES (?,?,?,?,?,?)',
-                [$tripId, date_in($in, 'spent_on') ?? date('Y-m-d'), $amount, $cat, str_in($in, 'text', 150, false, 'Die Beschreibung'), str_in($in, 'paid_by', 100, false, 'Bezahlt von')]);
+            $cat = in_array($in['category'] ?? '', EXP_CATS, true) ? $in['category'] : 'other';
+            $vals = [date_in($in, 'spent_on') ?? date('Y-m-d'), $amount, $cat, str_in($in, 'text', 150, false, 'Die Beschreibung'),
+                     str_in($in, 'paid_by', 100, false, 'Bezahlt von'), split_in($in)];
+            if ($id) {
+                q('UPDATE {expenses} SET spent_on = ?, amount = ?, category = ?, text = ?, paid_by = ?, split_with = ? WHERE id = ?', [...$vals, $id]);
+            } else {
+                q('INSERT INTO {expenses} (trip_id, spent_on, amount, category, text, paid_by, split_with) VALUES (?,?,?,?,?,?,?)', [$tripId, ...$vals]);
+            }
             out(['expenses' => expenses_for($tripId)]);
         }
 
