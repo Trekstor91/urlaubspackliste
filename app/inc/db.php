@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -187,7 +187,46 @@ function migrations(string $prefix): array
                 CONSTRAINT {$p('fk_act_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
+        5 => [
+            "ALTER TABLE {$p('trips')}
+                ADD COLUMN key_pickup VARCHAR(255) NULL AFTER checkin_time,
+                ADD COLUMN key_pickup_note VARCHAR(255) NULL AFTER key_pickup,
+                ADD COLUMN persons_closed TINYINT(1) NOT NULL DEFAULT 0 AFTER key_pickup_note",
+            "ALTER TABLE {$p('activities')}
+                ADD COLUMN start_time TIME NULL AFTER slot,
+                ADD COLUMN end_time TIME NULL AFTER start_time",
+            "ALTER TABLE {$p('meals')} ADD COLUMN meal_time TIME NULL AFTER slot",
+            "ALTER TABLE {$p('users')}
+                ADD COLUMN pin_hash VARCHAR(255) NULL AFTER password_hash,
+                ADD COLUMN login_fails SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER pin_hash,
+                ADD COLUMN locked_until DATETIME NULL AFTER login_fails",
+            "CREATE TABLE IF NOT EXISTS {$p('auth_tokens')} (
+                selector CHAR(24) PRIMARY KEY,
+                validator_hash CHAR(64) NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                expires_at DATETIME NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_token_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
     ];
+}
+
+/** Small key/value settings (stored in the meta table). */
+function setting(string $key): ?string
+{
+    $v = q('SELECT v FROM {meta} WHERE k = ?', [$key])->fetchColumn();
+    return $v === false ? null : (string) $v;
+}
+
+function set_setting(string $key, ?string $value): void
+{
+    if ($value === null) {
+        q('DELETE FROM {meta} WHERE k = ?', [$key]);
+    } else {
+        q('REPLACE INTO {meta} (k, v) VALUES (?, ?)', [$key, $value]);
+    }
 }
 
 function schema_version(PDO $pdo, string $prefix): int

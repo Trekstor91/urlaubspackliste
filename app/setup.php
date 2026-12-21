@@ -44,8 +44,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!preg_match('/^[A-Za-z0-9_]{0,20}$/', $v['db_prefix'])) $errors['db_prefix'] = 'Nur Buchstaben, Ziffern und _ (max. 20).';
     if (!preg_match('/^[A-Za-z0-9._\-]{3,60}$/', $v['admin_user'])) $errors['admin_user'] = '3–60 Zeichen: Buchstaben, Ziffern, . _ -';
     if ($v['admin_name'] === '') $errors['admin_name'] = 'Wie sollen wir dich nennen?';
-    if (mb_strlen($pw) < 8) $errors['admin_pass'] = 'Mindestens 8 Zeichen.';
-    elseif ($pw !== $pw2) $errors['admin_pass2'] = 'Die Passwörter stimmen nicht überein.';
+    $pw = preg_replace('/\D/', '', $pw);
+    $pw2 = preg_replace('/\D/', '', $pw2);
+    if ($pinErr = pin_problem($pw)) $errors['admin_pass'] = $pinErr;
+    elseif ($pw !== $pw2) $errors['admin_pass2'] = 'Die PINs stimmen nicht überein.';
     if (!$writable) $errors['form'] = 'Der Ordner „config“ ist nicht beschreibbar. Bitte Schreibrechte setzen (z. B. 755/775) und erneut versuchen.';
     if (!$hasPdo) $errors['form'] = 'Die PHP-Erweiterung pdo_mysql fehlt auf dem Server.';
 
@@ -84,8 +86,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $pdo->exec($sql);
                 }
                 migrate($pdo, $cfg['db_prefix']);
-                $st = $pdo->prepare('INSERT INTO `' . $cfg['db_prefix'] . 'users` (username, display_name, password_hash, is_admin) VALUES (?,?,?,1)');
-                $st->execute([$v['admin_user'], $v['admin_name'], password_hash($pw, PASSWORD_DEFAULT)]);
+                $st = $pdo->prepare('INSERT INTO `' . $cfg['db_prefix'] . 'users` (username, display_name, password_hash, pin_hash, is_admin) VALUES (?,?,?,?,1)');
+                $st->execute([$v['admin_user'], $v['admin_name'], password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), password_hash($pw, PASSWORD_DEFAULT)]);
                 $uid = (int) $pdo->lastInsertId();
 
                 if ($v['seed']) {
@@ -171,8 +173,8 @@ auth_shell_start('Willkommen an Bord', 'Zwei kurze Schritte: Datenbank verbinden
           <?php field('admin_user', 'Benutzername', $v, $errors, 'text', '', ['required' => 'required', 'autocomplete' => 'username', 'autocapitalize' => 'off']); ?>
         </div>
         <div class="grid-2">
-          <?php field('admin_pass', 'Passwort', $v, $errors, 'password', 'Mindestens 8 Zeichen.', ['required' => 'required', 'autocomplete' => 'new-password', 'minlength' => '8']); ?>
-          <?php field('admin_pass2', 'Passwort wiederholen', $v, $errors, 'password', '', ['required' => 'required', 'autocomplete' => 'new-password']); ?>
+          <?php field('admin_pass', 'PIN (6 Ziffern)', $v, $errors, 'password', 'Damit meldest du dich an.', ['required' => 'required', 'autocomplete' => 'new-password', 'inputmode' => 'numeric', 'maxlength' => '6', 'pattern' => '[0-9]{6}']); ?>
+          <?php field('admin_pass2', 'PIN wiederholen', $v, $errors, 'password', '', ['required' => 'required', 'autocomplete' => 'new-password', 'inputmode' => 'numeric', 'maxlength' => '6']); ?>
         </div>
         <p class="setup__note"><?= icon('shield', 'icon icon--sm') ?> Nur dieses Admin-Konto kann später weitere Benutzer anlegen.</p>
       </fieldset>

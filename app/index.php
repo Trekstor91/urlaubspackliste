@@ -4,10 +4,14 @@ require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/layout.php';
 
 $me = require_login();
+if (!$me['has_pin'] || !empty($_SESSION['must_set_pin'])) {
+    redirect('pin.php');
+}
 
 page_head('Urlaube', 'page-app');
 ?>
 <div class="app" data-csrf="<?= e(csrf_token()) ?>">
+  <div class="world-bg" id="world-bg" aria-hidden="true" hidden></div>
   <aside class="sidebar" id="sidebar" aria-label="Urlaube">
     <div class="sidebar__top">
       <a class="brand" href="index.php"><span class="brand-mark"><?= icon('luggage') ?></span><span>Packliste</span></a>
@@ -25,7 +29,7 @@ page_head('Urlaube', 'page-app');
       </button>
       <div class="menu" id="user-menu" role="menu" hidden>
         <button role="menuitem" type="button" data-action="templates"><?= icon('bookmark') ?>Vorlagen verwalten</button>
-        <button role="menuitem" type="button" data-action="password"><?= icon('key-round') ?>Passwort ändern</button>
+        <button role="menuitem" type="button" data-action="password"><?= icon('key-round') ?>PIN ändern</button>
         <?php if ($me['is_admin']): ?>
         <button role="menuitem" type="button" data-action="users"><?= icon('users') ?>Benutzer verwalten</button>
         <?php endif; ?>

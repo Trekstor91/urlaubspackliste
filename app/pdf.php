@@ -11,6 +11,7 @@ require __DIR__ . '/lib/fpdf/fpdf.php';
  */
 
 require_login();
+$vaultOpen = vault_unlocked();
 session_write_close();
 
 $tripId = (int) ($_GET['trip'] ?? 0);
@@ -37,6 +38,8 @@ foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id 
 $days = trip_days($trip);
 
 const THEME_RGB = [
+    'ocean' => [[10, 70, 130], [40, 170, 200]],
+    'winter' => [[45, 70, 130], [160, 190, 235]],
     'sea' => [[20, 110, 150], [120, 200, 210]],
     'snow' => [[70, 100, 150], [190, 210, 235]],
     'sun' => [[215, 100, 35], [250, 200, 90]],
@@ -203,6 +206,8 @@ if ($trip['route_duration_s']) {
     }
 }
 if ($trip['checkin_time']) $info[] = ['Check-in ab', substr($trip['checkin_time'], 0, 5) . ' Uhr'];
+if ($trip['key_pickup']) $info[] = ['Schlüssel abholen', $trip['key_pickup'] . ($trip['key_pickup_note'] ? ' – ' . $trip['key_pickup_note'] : '')];
+elseif ($trip['key_pickup_note']) $info[] = ['Schlüssel', $trip['key_pickup_note']];
 if ($info && !$shopping) {
     $pdf->SetFillColor(246, 243, 236);
     $rows = (int) ceil(count($info) / 2);
@@ -441,7 +446,8 @@ if ($withTodos && !$shopping) {
 // ---------- Day plan: meals & activities ----------
 if ($withPlan && !$shopping) {
     $meals = q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no', [$tripId])->fetchAll();
-    $acts = q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll();
+    $acts = q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll();
+    $actTime = fn(array $a) => $a['start_time'] ? substr($a['start_time'], 0, 5) . ($a['end_time'] ? '–' . substr($a['end_time'], 0, 5) : '') . ' ' : ($a['slot'] !== 'day' ? $slotName[$a['slot']] . ': ' : '');
     $nDays = max((int) ($days ?? 0), (int) max([0, ...array_map(fn($m) => (int) $m['day_no'], $meals), ...array_map(fn($a) => (int) $a['day_no'], $acts)]));
     $pdf->AddPage('L');
     $LW = 297 - 2 * $M;
@@ -463,9 +469,9 @@ if ($withPlan && !$shopping) {
         $cells = [$dayName($k)];
         foreach (['morning', 'noon', 'afternoon', 'evening'] as $sl) {
             $m = array_values(array_filter($meals, fn($x) => (int) $x['day_no'] === $k && $x['slot'] === $sl))[0] ?? null;
-            $cells[] = $m ? (($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')) : '';
+            $cells[] = $m ? (($m['meal_time'] ? substr($m['meal_time'], 0, 5) . ' ' : '') . ($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')) : '';
         }
-        $cells[] = implode("\n", array_map(fn($a) => ($a['slot'] !== 'day' ? $slotName[$a['slot']] . ': ' : '') . $a['title'], array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
+        $cells[] = implode("\n", array_map(fn($a) => $actTime($a) . $a['title'], array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
         $wrapped = []; $maxL = 1;
         $pdf->SetFont('Helvetica', '', 8.8);
         foreach ($cols as $c => [, $w]) {
@@ -503,7 +509,7 @@ if ($withPlan && !$shopping) {
 
 // ---------- Documents overview (no file contents) ----------
 if ($withDocs && !$shopping) {
-    $docs = docs_for_trip($tripId);
+    $docs = $vaultOpen ? docs_for_trip($tripId) : [];
     $pdf->AddPage();
     $y = $M;
     $pdf->SetXY($M, $y);
@@ -512,7 +518,7 @@ if ($withDocs && !$shopping) {
     $pdf->Cell($W, 9, tx('Reiseunterlagen & Notfallmappe'), 0, 2);
     $pdf->SetFont('Helvetica', '', 9);
     $pdf->SetTextColor(110, 110, 110);
-    $pdf->Cell($W, 5, tx('Übersicht der hinterlegten Dokumente. Die Dateien selbst liegen geschützt in der App.'), 0, 2);
+    $pdf->Cell($W, 5, tx($vaultOpen ? 'Übersicht der hinterlegten Dokumente. Die Dateien selbst liegen geschützt in der App.' : 'Die Notfallmappe ist gesperrt – zuerst in der App mit dem Passwort öffnen, dann das PDF erneut erstellen.'), 0, 2);
     $y += 18;
     $cols = [['Art', 34], ['Titel', 52], ['Person', 28], ['Gültig bis', 22], ['Notiz', $W - 136]];
     $pdf->SetFillColor(...$c1);

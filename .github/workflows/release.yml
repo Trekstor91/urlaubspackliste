@@ -96,7 +96,7 @@ jobs:
           protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
           port: ${{ vars.FTP_PORT || 21 }}
           local-dir: ./app/
-          server-dir: ${{ vars.FTP_SERVER_DIR || './' }}
+          server-dir: ${{ vars.FTP_SERVER_DIR || './packliste/' }}
           # config/config.php (Setup) und uploads/ (Notfallmappe) entstehen auf dem Server und dürfen nie überschrieben/gelöscht werden.
           exclude: |
             **/.git*

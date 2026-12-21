@@ -24,6 +24,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!$me) {
         redirect('login.php');
     }
+    if (!vault_unlocked()) {
+        http_response_code(423);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Die Notfallmappe ist gesperrt. Bitte in der App mit dem Passwort öffnen und die Datei erneut aufrufen.');
+    }
     $id = (int) ($_GET['id'] ?? 0);
     $d = q('SELECT * FROM {documents} WHERE id = ?', [$id])->fetch();
     if (!$d || !$d['stored_name'] || !preg_match('/^[a-f0-9]{64}$/', $d['stored_name'])) {
@@ -56,6 +61,9 @@ if (!$me) {
 }
 if (!check_csrf($_POST['csrf'] ?? null)) {
     fail_json('Sicherheits-Token ungültig. Bitte lade die Seite neu.', 419);
+}
+if (!vault_unlocked()) {
+    fail_json('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
 }
 session_write_close();
 

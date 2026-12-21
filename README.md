@@ -7,11 +7,14 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Einträge** mit Häkchen „gepackt“, Menge (`2x Bikini` beim Tippen wird automatisch zu Menge 2) und **Details**:
   Ein Klick auf den Eintrag öffnet ein Seitenpanel mit einer abhakbaren Detail-Liste (z. B. *Medikamente → Ibuprofen 400, Nasenspray*) und einer Notiz.
 - Fortschritt pro Urlaub und Kategorie, Suche, Filter (Alle / Offen / Gepackt), „Liste übernehmen von …“ beim Anlegen eines neuen Urlaubs, Häkchen zurücksetzen.
-- **Urlaubs-Looks**: See & Strand, Winter, Sommer, Wald & Camping, Städtetrip, Fernreise – jeweils eigene Farbwelt und Illustration (wird beim Anlegen anhand von Ziel/Datum vorgeschlagen).
+- **Urlaubs-Looks**: **Meer** und **Winter** (kräftige Looks mit animiertem Hintergrund über die ganze Seite – Wellen bzw. Schneefall), dazu See & Strand, Sommer, Schnee (dezent), Wald & Camping, Städtetrip, Fernreise – jeweils eigene Farbwelt und Illustration (wird beim Anlegen anhand von Ziel/Datum vorgeschlagen).
+- **Mitreisende abschließen**: Schalter „Keine weiteren Personen“ blendet die Kachel „Person hinzufügen“ aus.
 - **Tage vor Ort** (aus den Reisedaten oder per +/− einstellbar) – Einträge können **pro Tag** rechnen und **+1 zur Sicherheit** bekommen (z. B. 14 Tage → 15 Unterhosen).
 - **Anreise**: Startadresse + Adresse der Unterkunft → Fahrzeit und Entfernung, mit Abfahrtszeit auch **Ankunftszeit** (mit Pausenpuffer) und Abgleich mit dem Check-in.
   Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
+- **Schlüssel abholen**: Ort (mit Kartenlink) und Hinweis zur Schlüsselübergabe, sichtbar unter der Anreise und im PDF.
 - **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
+  Die ganze Notfallmappe ist zusätzlich mit einem **eigenen Passwort** geschützt (gilt für alle Benutzer, beim ersten Öffnen festlegen). Nach dem Öffnen bleibt sie 15 Minuten offen; nach 5 Fehlversuchen wird sie gesperrt (5 Min., dann 1 Std., dann 24 Std.).
 - **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
 - **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
 - **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
@@ -19,15 +22,17 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Vorlagen**: eine Kategorie als Vorlage speichern („Felix immer“, „Kulturbeutel“) und in anderen Urlauben übernehmen oder ergänzen.
 - **Aufgaben vor der Abreise** (mit Fälligkeit relativ zum Abreisetag) und **Rückreise-Check** fürs Ferienhaus – jeweils mit Standardliste.
 - **Einkaufsliste**: Einträge als „muss noch gekauft werden“ markieren; abgehakt = gekauft.
-- **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“) und **Unternehmungen**; dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.
+- **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“, mit optionaler Uhrzeit) und **Unternehmungen mit konkreter Uhrzeit** (von–bis, Bearbeiten per Antippen); dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.
 - **Einkauf am Urlaubsort**: Die Zutaten aus dem Essensplan landen automatisch – nach Tag sortiert – auf einer eigenen Einkaufsliste, plus freie Einträge.
 - **Kleidung pro Tag**: Neue Einträge wie Socken, Unterhosen oder T-Shirts (ohne Mengenangabe) rechnen automatisch pro Tag.
-- **Urlaubskasse**: Ausgaben mit Kategorie und „bezahlt von“, Summe, Schnitt pro Tag und Budget.
+- **Urlaubskasse**: Ausgaben mit Kategorie und „bezahlt von“, Summe und Schnitt pro Tag.
 - **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
-- **Handy & Desktop**: auf dem Handy untere Reiterleiste wie in einer App, Bottom-Sheets, große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
+- **Handy & Desktop**: auf dem Handy im **Liquid-Glass-Stil** (schwebende Glas-Leisten oben und unten, die untere Reiterleiste verkleinert sich beim Scrollen, Glas-Sheets; bei „Transparenz reduzieren“ bzw. „Kontrast erhöhen“ automatisch deckend), große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
 - **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
 - Hell/Dunkel automatisch nach System-Einstellung.
 - **Setup beim ersten Aufruf** (Datenbank + erster Benutzer = Admin). Nur der Admin kann weitere Benutzer anlegen. Alle Benutzer sehen dieselben Urlaube.
+- **Anmeldung mit 6-stelliger PIN** statt Passwort. Nach 5 Fehlversuchen wird das Konto 5 Minuten gesperrt, nach 10 eine Stunde, ab 15 einen Tag (der Admin kann per neuer PIN entsperren). Bestehende Konten melden sich einmalig mit dem alten Passwort an („Mit bisherigem Passwort anmelden“) und legen dann ihre PIN fest.
+- **Angemeldet bleiben**: auf Wunsch ein Jahr lang per Cookie (nur ein Hash des Tokens liegt in der Datenbank; Abmelden löscht ihn, PIN-Änderung meldet andere Geräte ab).
 
 ## Voraussetzungen (Webspace)
 
@@ -66,7 +71,7 @@ Datenbank-Änderungen neuer Versionen werden beim ersten Aufruf automatisch eing
 | `FTP_SERVER` | Secret | Hostname, z. B. `ftp.example.de` |
 | `FTP_USERNAME` | Secret | FTP-Benutzer |
 | `FTP_PASSWORD` | Secret | FTP-Passwort |
-| `FTP_SERVER_DIR` | Variable (optional) | Zielordner, **mit `/` am Ende**, z. B. `/packliste/` (Standard: `./`) |
+| `FTP_SERVER_DIR` | Variable (optional) | Zielordner, **mit `/` am Ende** (Standard: `./packliste/`, also der Ordner `packliste` eine Ebene unter dem FTP-Startverzeichnis) |
 | `FTP_PROTOCOL` | Variable (optional) | `ftps` (Standard), `ftp` oder `ftps-legacy` |
 | `FTP_PORT` | Variable (optional) | Standard `21` |
 

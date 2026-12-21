@@ -72,7 +72,7 @@ function id_in(array $in, string $key = 'id'): int
     return (int) $id;
 }
 
-const THEMES = ['sea', 'sun', 'forest', 'snow', 'city', 'dusk'];
+const THEMES = ['ocean', 'winter', 'sea', 'sun', 'forest', 'snow', 'city', 'dusk'];
 const CAT_ICONS = ['user', 'baby', 'dog', 'gamepad-2', 'laptop', 'apple', 'utensils', 'shirt', 'pill', 'bath', 'book-open', 'camera', 'umbrella', 'sun', 'tent', 'car', 'key-round', 'package', 'heart', 'house', 'mountain-snow', 'palmtree', 'tag', 'sparkles'];
 
 /** Parses German or plain money input: "1.500", "1.500,50", "23,5", "61", "12.99". */
@@ -116,13 +116,13 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time, budget,
-                   route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ?', [$id])->fetch();
+    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time,
+                   key_pickup, key_pickup_note, persons_closed, route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ?', [$id])->fetch();
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
     $t['id'] = (int) $t['id'];
-    $t['budget'] = $t['budget'] !== null ? (float) $t['budget'] : null;
+    $t['persons_closed'] = (bool) $t['persons_closed'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
     $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
     $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
@@ -178,7 +178,8 @@ function trip_full(int $id): array
         $s['items'] = $byCat[(int) $c['id']] ?? [];
         return $s;
     }, $cats);
-    $trip['documents'] = docs_for_trip($id);
+    $trip['docs_locked'] = !vault_unlocked();
+    $trip['documents'] = $trip['docs_locked'] ? [] : docs_for_trip($id);
     $trip['todos'] = todos_for($id);
     $trip['expenses'] = expenses_for($id);
     $trip['plan'] = plan_for($id);
@@ -196,7 +197,7 @@ function plan_for(int $tripId): array
     return [
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
-            'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'],
+            'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'], 'time' => hm($r['meal_time']),
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'text' => $r['text'], 'bought' => (bool) $r['bought'],
@@ -204,8 +205,21 @@ function plan_for(int $tripId): array
         'activities' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'title' => $r['title'],
             'notes' => $r['notes'], 'bad_weather' => (bool) $r['bad_weather'], 'done' => (bool) $r['done'],
-        ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
+            'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
+        ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
     ];
+}
+
+/** Part of the day for a clock time (keeps the PDF and older views meaningful). */
+function act_slot_for(string $time): string
+{
+    $h = (int) substr($time, 0, 2);
+    return $h < 11 ? 'morning' : ($h < 14 ? 'noon' : ($h < 18 ? 'afternoon' : 'evening'));
+}
+
+function hm(?string $t): ?string
+{
+    return $t ? substr($t, 0, 5) : null;
 }
 
 function plan_trip_of(string $table, int $id): int
@@ -263,7 +277,7 @@ function memory_add(string $name, ?string $category, ?string $tripName): void
 
 function trip_fingerprint(int $id): string
 {
-    $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.budget,
+    $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
@@ -273,6 +287,7 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE trip_id = t.id OR trip_id IS NULL),
+        " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory})
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
     return sha1((string) $row);
@@ -324,6 +339,18 @@ function users_list(): array
     ], q('SELECT id, username, display_name, is_admin, created_at FROM {users} ORDER BY is_admin DESC, display_name')->fetchAll());
 }
 
+function vault_state(): array
+{
+    return ['set' => vault_is_set(), 'unlocked' => vault_unlocked(), 'until' => vault_unlocked() ? (int) $_SESSION['vault_until'] : null, 'locked_for' => vault_lock_seconds()];
+}
+
+function require_vault(): void
+{
+    if (!vault_unlocked()) {
+        throw new ApiError('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
+    }
+}
+
 function require_admin(array $me): void
 {
     if (empty($me['is_admin'])) {
@@ -347,18 +374,19 @@ try {
     if (!check_csrf($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null)) {
         throw new ApiError('Sicherheits-Token ungültig. Bitte lade die Seite neu.', 419);
     }
-    session_write_close();
-
     $in = json_decode((string) file_get_contents('php://input'), true);
     if (!is_array($in)) {
         throw new ApiError('Ungültige Anfrage.');
     }
     $action = (string) ($in['action'] ?? '');
+    if (!str_starts_with($action, 'vault.')) {
+        session_write_close(); // only vault actions write to the session
+    }
 
     switch ($action) {
         case 'bootstrap':
             out(['me' => ['id' => (int) $me['id'], 'username' => $me['username'], 'display_name' => $me['display_name'], 'is_admin' => (bool) $me['is_admin']],
-                 'trips' => trips_list(), 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION]);
+                 'trips' => trips_list(), 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION, 'vault' => vault_state()]);
 
         case 'trips.list':
             out(['trips' => trips_list()]);
@@ -375,10 +403,11 @@ try {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
             db()->beginTransaction();
-            q('INSERT INTO {trips} (name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+            q('INSERT INTO {trips} (name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, key_pickup, key_pickup_note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $me['id']]);
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $me['id']]);
             $id = (int) db()->lastInsertId();
             if (!empty($in['copy_from'])) {
                 trip_row(id_in($in, 'copy_from'));
@@ -398,10 +427,11 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
-            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=? WHERE id=?',
+            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, key_pickup=?, key_pickup_note=? WHERE id=?',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $id]);
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $id]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
 
@@ -429,10 +459,12 @@ try {
         }
 
         case 'docs.list':
+            require_vault();
             out(['documents' => docs_for_trip(isset($in['trip_id']) && $in['trip_id'] ? id_in($in, 'trip_id') : null),
                  'trips' => array_map(fn($t) => ['id' => $t['id'], 'name' => $t['name']], trips_list())]);
 
         case 'doc.delete': {
+            require_vault();
             $id = id_in($in);
             $d = q('SELECT stored_name FROM {documents} WHERE id = ?', [$id])->fetch();
             if ($d) {
@@ -445,13 +477,11 @@ try {
         case 'trip.sync':
             out(['fp' => trip_fingerprint(id_in($in))]);
 
-        case 'trip.budget': {
+        case 'trip.persons_closed': {
             $id = id_in($in);
             trip_row($id);
-            $b = $in['budget'] ?? null;
-            $b = ($b === null || $b === '') ? null : round(max(0, money_in($b)), 2);
-            q('UPDATE {trips} SET budget = ? WHERE id = ?', [$b, $id]);
-            out(['budget' => $b]);
+            q('UPDATE {trips} SET persons_closed = ? WHERE id = ?', [!empty($in['closed']) ? 1 : 0, $id]);
+            out(['persons_closed' => !empty($in['closed'])]);
         }
 
         case 'weather.get': {
@@ -618,6 +648,7 @@ try {
             $title = str_in($in, 'title', 150, false, 'Das Gericht') ?? '';
             $notes = str_in($in, 'notes', 2000, false, 'Die Notiz');
             $eatOut = !empty($in['eat_out']) ? 1 : 0;
+            $mealTime = time_in($in, 'time');
             $lines = [];
             foreach (preg_split('/\R/u', (string) ($in['ingredients'] ?? '')) as $l) {
                 $l = trim(preg_replace('/^[-•*\s]+/u', '', $l));
@@ -625,15 +656,15 @@ try {
             }
             $lines = array_slice(array_values(array_unique($lines)), 0, 60);
             $meal = q('SELECT * FROM {meals} WHERE trip_id = ? AND day_no = ? AND slot = ?', [$tripId, $day, $slot])->fetch();
-            if ($title === '' && !$lines && !$eatOut && ($notes ?? '') === '') {
+            if ($title === '' && !$lines && !$eatOut && ($notes ?? '') === '' && $mealTime === null) {
                 if ($meal) q('DELETE FROM {meals} WHERE id = ?', [$meal['id']]);
                 out(['plan' => plan_for($tripId)]);
             }
             if ($meal) {
-                q('UPDATE {meals} SET title = ?, notes = ?, eat_out = ? WHERE id = ?', [$title, $notes, $eatOut, $meal['id']]);
+                q('UPDATE {meals} SET title = ?, notes = ?, eat_out = ?, meal_time = ? WHERE id = ?', [$title, $notes, $eatOut, $mealTime, $meal['id']]);
                 $mealId = (int) $meal['id'];
             } else {
-                q('INSERT INTO {meals} (trip_id, day_no, slot, title, notes, eat_out) VALUES (?,?,?,?,?,?)', [$tripId, $day, $slot, $title, $notes, $eatOut]);
+                q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, notes, eat_out) VALUES (?,?,?,?,?,?,?)', [$tripId, $day, $slot, $mealTime, $title, $notes, $eatOut]);
                 $mealId = (int) db()->lastInsertId();
             }
             // Sync ingredients into the shopping list; keep "bought" for lines that stay.
@@ -689,12 +720,16 @@ try {
             $tripId = $id ? plan_trip_of('activities', $id) : id_in($in, 'trip_id');
             trip_row($tripId);
             $slot = in_array($in['slot'] ?? 'day', ACT_SLOTS, true) ? ($in['slot'] ?? 'day') : 'day';
-            $vals = [day_in($in, true), $slot, str_in($in, 'title', 150, true, 'Die Unternehmung'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
+            $start = time_in($in, 'start_time');
+            $end = $start ? time_in($in, 'end_time') : null;
+            if ($start && $end && $end <= $start) throw new ApiError('Das Ende liegt vor dem Beginn.');
+            if ($start) $slot = act_slot_for($start);
+            $vals = [day_in($in, true), $slot, $start, $end, str_in($in, 'title', 150, true, 'Die Unternehmung'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
             if ($id) {
-                q('UPDATE {activities} SET day_no = ?, slot = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
+                q('UPDATE {activities} SET day_no = ?, slot = ?, start_time = ?, end_time = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
             } else {
                 $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activities} WHERE trip_id = ?', [$tripId])->fetchColumn();
-                q('INSERT INTO {activities} (trip_id, day_no, slot, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort]);
+                q('INSERT INTO {activities} (trip_id, day_no, slot, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort]);
             }
             out(['plan' => plan_for($tripId)]);
         }
@@ -830,15 +865,45 @@ try {
             out(['item' => $itemId ? item_full($itemId) : null]);
         }
 
-        case 'me.password': {
-            $row = q('SELECT password_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
-            if (!password_verify((string) ($in['current'] ?? ''), $row['password_hash'])) {
-                throw new ApiError('Das aktuelle Passwort stimmt nicht.');
+        case 'me.pin': {
+            $row = q('SELECT pin_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
+            if (!$row['pin_hash'] || !password_verify((string) ($in['current'] ?? ''), $row['pin_hash'])) {
+                throw new ApiError('Die aktuelle PIN stimmt nicht.');
             }
             $new = (string) ($in['new'] ?? '');
-            if (mb_strlen($new) < 8) throw new ApiError('Das neue Passwort braucht mindestens 8 Zeichen.');
-            q('UPDATE {users} SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
+            if ($p = pin_problem($new)) throw new ApiError($p);
+            q('UPDATE {users} SET pin_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
+            remember_revoke_others((int) $me['id']);
             out(['ok' => true]);
+        }
+
+        // ----- emergency folder password (vault)
+        case 'vault.status':
+            out(['vault' => vault_state()]);
+
+        case 'vault.unlock': {
+            $err = vault_unlock((string) ($in['password'] ?? ''));
+            if ($err) throw new ApiError($err, 403);
+            out(['vault' => vault_state()]);
+        }
+
+        case 'vault.lock':
+            unset($_SESSION['vault_until']);
+            out(['vault' => vault_state()]);
+
+        case 'vault.set': {
+            $new = (string) ($in['new'] ?? '');
+            if (mb_strlen($new) < 6) throw new ApiError('Das Passwort der Notfallmappe braucht mindestens 6 Zeichen.');
+            if (mb_strlen($new) > 200) throw new ApiError('Das Passwort ist zu lang.');
+            if (vault_is_set()) {
+                // Changing needs the current password (counts as an unlock attempt).
+                $err = vault_unlock((string) ($in['current'] ?? ''));
+                if ($err) throw new ApiError($err, 403);
+            }
+            set_setting('vault_hash', password_hash($new, PASSWORD_DEFAULT));
+            set_setting('vault_fails', '0');
+            $_SESSION['vault_until'] = time() + VAULT_MINUTES * 60;
+            out(['vault' => vault_state()]);
         }
 
         case 'users.list':
@@ -850,10 +915,11 @@ try {
             $username = str_in($in, 'username', 60, true, 'Der Benutzername');
             if (!preg_match('/^[A-Za-z0-9._\-]{3,60}$/', $username)) throw new ApiError('Benutzername: 3–60 Zeichen, nur Buchstaben, Ziffern, . _ -');
             $name = str_in($in, 'display_name', 100, true, 'Der Anzeigename');
-            $pw = (string) ($in['password'] ?? '');
-            if (mb_strlen($pw) < 8) throw new ApiError('Das Passwort braucht mindestens 8 Zeichen.');
+            $pin = (string) ($in['pin'] ?? '');
+            if ($p = pin_problem($pin)) throw new ApiError('Start-PIN: ' . $p);
             if (q('SELECT 1 FROM {users} WHERE username = ?', [$username])->fetchColumn()) throw new ApiError('Diesen Benutzernamen gibt es schon.');
-            q('INSERT INTO {users} (username, display_name, password_hash, is_admin) VALUES (?,?,?,0)', [$username, $name, password_hash($pw, PASSWORD_DEFAULT)]);
+            q('INSERT INTO {users} (username, display_name, password_hash, pin_hash, is_admin) VALUES (?,?,?,?,0)',
+                [$username, $name, password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), password_hash($pin, PASSWORD_DEFAULT)]);
             out(['users' => users_list()]);
         }
 
@@ -861,9 +927,11 @@ try {
             require_admin($me);
             $id = id_in($in);
             if (array_key_exists('display_name', $in)) q('UPDATE {users} SET display_name=? WHERE id=?', [str_in($in, 'display_name', 100, true, 'Der Anzeigename'), $id]);
-            if (!empty($in['password'])) {
-                if (mb_strlen((string) $in['password']) < 8) throw new ApiError('Das Passwort braucht mindestens 8 Zeichen.');
-                q('UPDATE {users} SET password_hash=? WHERE id=?', [password_hash((string) $in['password'], PASSWORD_DEFAULT), $id]);
+            if (!empty($in['pin'])) {
+                if ($p = pin_problem((string) $in['pin'])) throw new ApiError($p);
+                // A new PIN also unlocks the account and signs out all of that user's devices.
+                q('UPDATE {users} SET pin_hash=?, login_fails=0, locked_until=NULL WHERE id=?', [password_hash((string) $in['pin'], PASSWORD_DEFAULT), $id]);
+                if ($id !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$id]);
             }
             out(['users' => users_list()]);
         }
