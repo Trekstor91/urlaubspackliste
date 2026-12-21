@@ -1126,6 +1126,7 @@
     const ing = m ? plan().shop.filter((s) => s.meal_id === m.id).map((s) => s.text).join('\n') : '';
     openDialog({
       title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
+      returnTo: `[data-action="meal-edit"][data-slot="${slot}"]`,
       lead: 'Die Zutaten landen automatisch auf der Einkaufsliste am Urlaubsort.',
       submitLabel: 'Speichern',
       danger: m ? { label: 'Entfernen' } : null,
@@ -1152,6 +1153,7 @@
     const n = planDayCount(t);
     openDialog({
       title: a.title,
+      returnTo: `[data-act="${a.id}"] [data-action="act-edit"]`,
       submitLabel: 'Speichern',
       danger: { label: 'Löschen' },
       body: `
@@ -1287,6 +1289,7 @@
 
   // ---------------------------------------------------------------- routing
   async function route() {
+    if (!state.me) return; // still booting – boot calls route() itself
     if (!state.family) return renderNoFamily();
     const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|docs))?/);
     closeSidebar();
@@ -1667,7 +1670,8 @@
 
   // ---------------------------------------------------------------- dialogs
   let dialogSubmit = null;
-  function openDialog({ title, lead = '', body, submitLabel = 'Speichern', danger = null, extraFoot = '', onSubmit, onOpen }) {
+  function openDialog({ title, lead = '', body, submitLabel = 'Speichern', danger = null, extraFoot = '', onSubmit, onOpen, returnTo = null }) {
+    dialog._returnTo = returnTo;
     dialogForm.innerHTML = `
       <div class="dialog__head"><div style="flex:1"><h2>${esc(title)}</h2>${lead ? `<p>${esc(lead)}</p>` : ''}</div>
         <button class="icon-btn" type="button" data-action="dialog-close" aria-label="Schließen">${icon('x')}</button></div>
@@ -1680,7 +1684,8 @@
       </div>`;
     dialogSubmit = onSubmit;
     dialog._danger = danger;
-    dialog.showModal();
+    lockScroll();
+    if (!dialog.open) dialog.showModal();
     onOpen?.(dialogForm);
     const first = $('input:not([type=hidden]):not([type=radio]), textarea, select', dialogForm);
     first?.focus();
@@ -1705,7 +1710,48 @@
     }
     btn?.removeAttribute('aria-busy');
   });
-  dialog.addEventListener('close', () => { dialogSubmit = null; });
+  dialog.addEventListener('close', () => {
+    dialogSubmit = null;
+    unlockScroll();
+    // Back to where the dialog was opened from (the element may have been re-rendered in the meantime).
+    const sel = dialog._returnTo;
+    dialog._returnTo = null;
+    if (sel) setTimeout(() => { const el = $(sel); if (el && !dialog.open) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } }, 30);
+  });
+
+  // ---------------------------------------------------------------- on-screen keyboard (phones)
+  // Sheets sit above the keyboard: --kb = covered height at the bottom, --vvh = visible height.
+  let lockY = null;
+  function lockScroll() {
+    if (lockY !== null || !matchMedia('(max-width: 860px)').matches) return;
+    lockY = window.scrollY;
+    document.body.style.top = `-${lockY}px`;
+    document.body.classList.add('is-scroll-locked');
+  }
+  function unlockScroll() {
+    if (lockY === null) return;
+    document.body.classList.remove('is-scroll-locked');
+    document.body.style.top = '';
+    window.scrollTo(0, lockY);
+    lockY = null;
+  }
+  if (window.visualViewport) {
+    const vv = window.visualViewport;
+    const sync = () => {
+      const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--kb', kb > 40 ? `${kb}px` : '0px');
+      document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+    };
+    vv.addEventListener('resize', sync);
+    vv.addEventListener('scroll', sync);
+    sync();
+  }
+  // Keep the field being typed in visible inside the sheet.
+  document.addEventListener('focusin', (e) => {
+    if (!e.target.matches?.('input, textarea, select') || !e.target.closest('.dialog, .drawer')) return;
+    if (!matchMedia('(max-width: 860px)').matches) return;
+    setTimeout(() => e.target.scrollIntoView({ block: 'center' }), 320);
+  });
   dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
 
   function confirmDialog({ title, lead, confirmLabel = 'Löschen' }) {
