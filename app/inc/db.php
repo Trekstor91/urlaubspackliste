@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -261,6 +261,10 @@ function migrations(string $prefix): array
             "UPDATE {$p('documents')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
             "UPDATE {$p('forgot_memory')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
             "UPDATE {$p('meta')} SET k = CONCAT(k, ':1') WHERE k IN ('vault_hash', 'vault_fails', 'vault_locked_until')",
+        ],
+        // Desired arrival: the departure is calculated backwards from it.
+        7 => [
+            "ALTER TABLE {$p('trips')} ADD COLUMN arrive_by TIME NULL AFTER checkin_time",
         ],
     ];
 }

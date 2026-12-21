@@ -6,18 +6,21 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Kategorien** pro Urlaub: **Personen** (z. B. Laura, Julian, Felix) und **Sachen für alle** (z. B. Spielzeug, Technik, Lebensmittel).
 - **Einträge** mit Häkchen „gepackt“, Menge (`2x Bikini` beim Tippen wird automatisch zu Menge 2) und **Details**:
   Ein Klick auf den Eintrag öffnet ein Seitenpanel mit einer abhakbaren Detail-Liste (z. B. *Medikamente → Ibuprofen 400, Nasenspray*) und einer Notiz.
+- **Wischen (Handy)**: Eintrag nach rechts wischen = abhaken bzw. Haken entfernen; nach links wischen = Menge **−/+** und **Löschen** (mit „Rückgängig“).
 - Fortschritt pro Urlaub und Kategorie, Suche, Filter (Alle / Offen / Gepackt), „Liste übernehmen von …“ beim Anlegen eines neuen Urlaubs, Häkchen zurücksetzen.
 - **Urlaubs-Looks**: **Meer** und **Winter** (kräftige Looks mit animiertem Hintergrund über die ganze Seite – Wellen bzw. Schneefall), dazu See & Strand, Sommer, Schnee (dezent), Wald & Camping, Städtetrip, Fernreise – jeweils eigene Farbwelt und Illustration (wird beim Anlegen anhand von Ziel/Datum vorgeschlagen).
 - **Mitreisende abschließen**: Schalter „Keine weiteren Personen“ blendet die Kachel „Person hinzufügen“ aus.
 - **Tage vor Ort** (aus den Reisedaten oder per +/− einstellbar) – Einträge können **pro Tag** rechnen und **+1 zur Sicherheit** bekommen (z. B. 14 Tage → 15 Unterhosen).
 - **Anreise**: Startadresse + Adresse der Unterkunft → Fahrzeit und Entfernung, mit Abfahrtszeit auch **Ankunftszeit** (mit Pausenpuffer) und Abgleich mit dem Check-in.
+  **Rückwärtsrechnung**: Mit Check-in-Zeit oder optionaler **Wunsch-Ankunft** schlägt die App die Abfahrtszeit vor (Fahrzeit + 15 Min. Pause je 2 Std. + Reserve von 10 % der Fahrzeit, mind. 15 Min., auf 5 Min. abgerundet) – per „Übernehmen“ wird sie zur Abfahrtszeit.
   Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
 - **Schlüssel abholen**: Ort (mit Kartenlink) und Hinweis zur Schlüsselübergabe, sichtbar unter der Anreise und im PDF.
 - **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
   Die ganze Notfallmappe ist zusätzlich mit einem **eigenen Passwort** geschützt (eines pro Familie, beim ersten Öffnen festlegen). Nach dem Öffnen bleibt sie 15 Minuten offen; nach 5 Fehlversuchen wird sie gesperrt (5 Min., dann 1 Std., dann 24 Std.).
 - **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
-- **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
-- **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
+- **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Unterlagen (auch per Link, z. B. `#/trip/1/plan`).
+- **Eure Urlaubstage**: eine Karte pro Urlaubstag als Zentrale – **Wetter** (Open-Meteo, ab 16 Tage vor Abreise), geplantes **Essen** und **Unternehmungen** (mit Uhrzeit), Hinweis bei Regen ohne Schlechtwetter-Programm. Antippen öffnet den Tag im Tagesplan. Dazu Packvorschläge aus dem Wetter wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
+- **Vorschläge zur Jahreszeit** (Winter, Frühling, Sommer, Herbst – nach Reisedatum; auf der Südhalbkugel um ein halbes Jahr versetzt, in den Tropen „Sommer“): Kleidung landet per Klick in der Liste **jeder Person**, der Rest in der passenden Kategorie. Einzelne Vorschläge lassen sich ausblenden (pro Gerät).
 - **Vergessen-Gedächtnis**: Was im Urlaub gefehlt hat, merkt sich die App und erinnert beim nächsten Urlaub daran.
 - **Vorlagen**: eine Kategorie als Vorlage speichern („Felix immer“, „Kulturbeutel“) und in anderen Urlauben übernehmen oder ergänzen.
   Jede Familie bekommt fertige **Standardvorlagen**: *Mann*, *Frau*, *Kleinkind* sowie *Reiseapotheke*, *Dokumente & Geld*, *Technik*, *Strand & Baden*, *Autofahrt* und *Ferienwohnung* (definiert in `app/inc/templates_default.php`). Gelöschte Standardvorlagen lassen sich unter „Vorlagen verwalten“ wiederherstellen.
@@ -26,7 +29,6 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“, mit optionaler Uhrzeit) und **Unternehmungen mit konkreter Uhrzeit** (von–bis, Bearbeiten per Antippen); dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.
 - **Einkauf am Urlaubsort**: Die Zutaten aus dem Essensplan landen automatisch – nach Tag sortiert – auf einer eigenen Einkaufsliste, plus freie Einträge.
 - **Kleidung pro Tag**: Neue Einträge wie Socken, Unterhosen oder T-Shirts (ohne Mengenangabe) rechnen automatisch pro Tag.
-- **Urlaubskasse**: Ausgaben mit Kategorie und „bezahlt von“, Summe und Schnitt pro Tag.
 - **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
 - **Handy & Desktop**: auf dem Handy im **Liquid-Glass-Stil** (schwebende Glas-Leisten oben und unten, die untere Reiterleiste verkleinert sich beim Scrollen, Glas-Sheets; bei „Transparenz reduzieren“ bzw. „Kontrast erhöhen“ automatisch deckend), große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
 - **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
