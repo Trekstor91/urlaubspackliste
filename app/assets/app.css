@@ -1391,3 +1391,8 @@ body.is-scroll-locked { position: fixed; left: 0; right: 0; overflow: hidden; }
 .field input[type="time"], .field input[type="date"] { min-width: 0; max-width: 100%; width: 100%; display: block; -webkit-appearance: none; appearance: none; }
 .field input[type="time"]::-webkit-date-and-time-value, .field input[type="date"]::-webkit-date-and-time-value { text-align: left; }
 .dialog__head h2:focus { outline: none; }
+/* Long dish names ("Resteauflauf/Wraps/Burger") wrap instead of running out of the tile. */
+.meal strong, .meal small, .crow__text strong, .crow__text small { overflow-wrap: break-word; word-break: break-word; }
+.meal { min-width: 0; }
+/* Focus returned after closing a sheet: no ring on touch screens. */
+@media (hover: none) { .is-refocused:focus { outline: none; box-shadow: none; } }

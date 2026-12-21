@@ -103,6 +103,8 @@
   };
 
   // ---------------------------------------------------------------- helpers
+  // Umbruchstellen nach / damit lange Gerichtnamen sauber umbrechen
+  const escBreak = (s) => esc(s).replace(/\//g, '/<wbr>');
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const icon = (name, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
   const checkSvg = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>';
@@ -1091,7 +1093,7 @@
             const ing = m ? shopByMeal(m.id) : [];
             return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}">
               <span class="meal__slot">${icon(ic)}${lbl}${m?.time ? ` <b class="meal__time">${esc(m.time)} Uhr</b>` : ''}</span>
-              <strong>${m ? esc(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
+              <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
             </button>`;
           }).join('')}</div>
@@ -1719,7 +1721,14 @@
     // Back to where the dialog was opened from (the element may have been re-rendered in the meantime).
     const sel = dialog._returnTo;
     dialog._returnTo = null;
-    if (sel) setTimeout(() => { const el = $(sel); if (el && !dialog.open) { el.focus({ preventScroll: true }); el.scrollIntoView({ block: 'nearest' }); } }, 30);
+    if (sel) setTimeout(() => {
+      const el = $(sel);
+      if (!el || dialog.open) return;
+      el.classList.add('is-refocused');
+      el.addEventListener('blur', () => el.classList.remove('is-refocused'), { once: true });
+      el.focus({ preventScroll: true, focusVisible: false });
+      el.scrollIntoView({ block: 'nearest' });
+    }, 30);
   });
 
   // ---------------------------------------------------------------- on-screen keyboard (phones)
