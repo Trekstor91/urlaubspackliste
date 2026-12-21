@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0" stop-color="#f2895d"/>
+      <stop offset="0.55" stop-color="#e0603f"/>
+      <stop offset="1" stop-color="#b9432f"/>
+    </linearGradient>
+    <radialGradient id="sun" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#ffd58a" stop-opacity=".95"/>
+      <stop offset="1" stop-color="#ffd58a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="case" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#f6ece0"/>
+    </linearGradient>
+    <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feDropShadow dx="0" dy="22" stdDeviation="26" flood-color="#6e2414" flood-opacity=".35"/></filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <circle cx="770" cy="250" r="260" fill="url(#sun)"/>
+  <circle cx="770" cy="250" r="92" fill="#ffd58a"/>
+  <path d="M0 800 C180 760 330 830 512 800 S850 760 1024 790 V1024 H0Z" fill="#c94f36" opacity=".55"/>
+  <g filter="url(#sh)" transform="rotate(-6 512 560)">
+    <!-- handle -->
+    <path d="M420 360 V300 a42 42 0 0 1 42 -42 h100 a42 42 0 0 1 42 42 V360" fill="none" stroke="#fff" stroke-width="40" stroke-linecap="round"/>
+    <!-- body -->
+    <rect x="262" y="350" width="500" height="430" rx="72" fill="url(#case)"/>
+    <!-- stripes -->
+    <rect x="372" y="350" width="44" height="430" fill="#e0603f" opacity=".9"/>
+    <rect x="608" y="350" width="44" height="430" fill="#e0603f" opacity=".9"/>
+    <!-- wheels -->
+    <circle cx="350" cy="808" r="30" fill="#fff"/>
+    <circle cx="674" cy="808" r="30" fill="#fff"/>
+  </g>
+  <!-- luggage tag with check -->
+  <g transform="rotate(14 760 640)">
+    <path d="M640 600 C600 560 560 540 520 548" fill="none" stroke="#fff" stroke-width="12" stroke-linecap="round" opacity=".9"/>
+    <path d="M650 560 h170 a26 26 0 0 1 26 26 v150 a26 26 0 0 1 -26 26 h-170 l-58 -60 v-82z" fill="#1f5f6e"/>
+    <circle cx="628" cy="648" r="13" fill="#e0603f"/>
+    <path d="M690 652 l38 38 l72 -80" fill="none" stroke="#fff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+</svg>

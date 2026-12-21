@@ -1,0 +1,24 @@
+{
+  "name": "Urlaubspackliste",
+  "short_name": "Packliste",
+  "description": "Gemeinsame Packliste für den Familienurlaub – mit Einkaufsliste, Aufgaben, Urlaubskasse und Notfallmappe.",
+  "lang": "de",
+  "dir": "ltr",
+  "start_url": "./index.php?source=homescreen",
+  "scope": "./",
+  "id": "./index.php",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f6f1e7",
+  "theme_color": "#e0603f",
+  "categories": ["travel", "productivity", "lifestyle"],
+  "icons": [
+    { "src": "assets/app-icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app-icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "assets/app-icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "assets/app-icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "shortcuts": [
+    { "name": "Notfallmappe", "short_name": "Notfall", "url": "./index.php#/docs", "icons": [{ "src": "assets/app-icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

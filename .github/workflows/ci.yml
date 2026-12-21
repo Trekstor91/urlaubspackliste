@@ -1,0 +1,16 @@
+name: CI
+
+on:
+  pull_request:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: PHP-Syntax prüfen
+        run: find app -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: JavaScript-Syntax prüfen
+        run: for f in app/assets/*.js; do node --check "$f"; done
+      - name: Version vorhanden
+        run: grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' app/VERSION

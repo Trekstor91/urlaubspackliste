@@ -1,1 +1,102 @@
-# urlaubspackliste
+# Urlaubspackliste
+
+Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
+
+- **Urlaube** links in der Seitenleiste anlegen, bearbeiten, löschen – geplante und vergangene getrennt.
+- **Kategorien** pro Urlaub: **Personen** (z. B. Laura, Julian, Felix) und **Sachen für alle** (z. B. Spielzeug, Technik, Lebensmittel).
+- **Einträge** mit Häkchen „gepackt“, Menge (`2x Bikini` beim Tippen wird automatisch zu Menge 2) und **Details**:
+  Ein Klick auf den Eintrag öffnet ein Seitenpanel mit einer abhakbaren Detail-Liste (z. B. *Medikamente → Ibuprofen 400, Nasenspray*) und einer Notiz.
+- Fortschritt pro Urlaub und Kategorie, Suche, Filter (Alle / Offen / Gepackt), „Liste übernehmen von …“ beim Anlegen eines neuen Urlaubs, Häkchen zurücksetzen.
+- **Urlaubs-Looks**: See & Strand, Winter, Sommer, Wald & Camping, Städtetrip, Fernreise – jeweils eigene Farbwelt und Illustration (wird beim Anlegen anhand von Ziel/Datum vorgeschlagen).
+- **Tage vor Ort** (aus den Reisedaten oder per +/− einstellbar) – Einträge können **pro Tag** rechnen und **+1 zur Sicherheit** bekommen (z. B. 14 Tage → 15 Unterhosen).
+- **Anreise**: Startadresse + Adresse der Unterkunft → Fahrzeit und Entfernung, mit Abfahrtszeit auch **Ankunftszeit** (mit Pausenpuffer) und Abgleich mit dem Check-in.
+  Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
+- **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
+- **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
+- **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
+- **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
+- **Vergessen-Gedächtnis**: Was im Urlaub gefehlt hat, merkt sich die App und erinnert beim nächsten Urlaub daran.
+- **Vorlagen**: eine Kategorie als Vorlage speichern („Felix immer“, „Kulturbeutel“) und in anderen Urlauben übernehmen oder ergänzen.
+- **Aufgaben vor der Abreise** (mit Fälligkeit relativ zum Abreisetag) und **Rückreise-Check** fürs Ferienhaus – jeweils mit Standardliste.
+- **Einkaufsliste**: Einträge als „muss noch gekauft werden“ markieren; abgehakt = gekauft.
+- **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“) und **Unternehmungen**; dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.
+- **Einkauf am Urlaubsort**: Die Zutaten aus dem Essensplan landen automatisch – nach Tag sortiert – auf einer eigenen Einkaufsliste, plus freie Einträge.
+- **Kleidung pro Tag**: Neue Einträge wie Socken, Unterhosen oder T-Shirts (ohne Mengenangabe) rechnen automatisch pro Tag.
+- **Urlaubskasse**: Ausgaben mit Kategorie und „bezahlt von“, Summe, Schnitt pro Tag und Budget.
+- **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
+- **Handy & Desktop**: auf dem Handy untere Reiterleiste wie in einer App, Bottom-Sheets, große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
+- **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
+- Hell/Dunkel automatisch nach System-Einstellung.
+- **Setup beim ersten Aufruf** (Datenbank + erster Benutzer = Admin). Nur der Admin kann weitere Benutzer anlegen. Alle Benutzer sehen dieselben Urlaube.
+
+## Voraussetzungen (Webspace)
+
+- PHP **8.1 oder neuer** mit `pdo_mysql`
+- MySQL 5.7+ oder MariaDB 10.3+
+- Apache empfohlen (die `.htaccess`-Dateien sperren `inc/`, `config/` und `uploads/`). Bei nginx diese Ordner per Konfiguration sperren – sonst wären hochgeladene Pässe mit bekanntem Dateinamen direkt abrufbar.
+- Für Fahrzeit und Wetter: ausgehende HTTPS-Verbindungen (cURL oder `allow_url_fopen`)
+- Für „Als App installieren“: HTTPS (Service Worker laufen nur über HTTPS)
+
+## Installation
+
+1. Inhalt des Ordners `app/` auf den Webspace laden (oder automatisch per Workflow, siehe unten).
+2. Die Seite im Browser öffnen → das Setup startet automatisch.
+3. Datenbank-Zugang, Tabellen-Präfix und Admin-Konto eintragen. Das Setup legt die Tabellen an und schreibt `config/config.php`.
+   Der Ordner `config/` muss dafür für PHP beschreibbar sein.
+
+Neu einrichten: `config/config.php` auf dem Server löschen und die Tabellen entfernen (oder ein anderes Präfix wählen).
+
+## Automatischer Upload per FTP (GitHub Actions)
+
+Workflow: `.github/workflows/release.yml`
+
+| Auslöser | Was passiert |
+| --- | --- |
+| Push/Merge auf `main` mit **neuer Version** in `app/VERSION` | PHP-Syntaxprüfung → Git-Tag `vX.Y.Z` → GitHub-Release mit automatischen Release-Notes → FTP-Upload von `app/` |
+| Push auf `main` ohne neue Version | nur Prüfung, kein Tag, kein Upload |
+| *Actions → Release & FTP-Deploy → Run workflow* | aktuellen Stand erneut hochladen (ohne neues Release) |
+
+`config/config.php` und der Ordner `uploads/` auf dem Server werden beim Upload nie überschrieben oder gelöscht.
+Datenbank-Änderungen neuer Versionen werden beim ersten Aufruf automatisch eingespielt.
+
+**Einmalig in GitHub einrichten** (*Settings → Secrets and variables → Actions*):
+
+| Name | Art | Inhalt |
+| --- | --- | --- |
+| `FTP_SERVER` | Secret | Hostname, z. B. `ftp.example.de` |
+| `FTP_USERNAME` | Secret | FTP-Benutzer |
+| `FTP_PASSWORD` | Secret | FTP-Passwort |
+| `FTP_SERVER_DIR` | Variable (optional) | Zielordner, **mit `/` am Ende**, z. B. `/packliste/` (Standard: `./`) |
+| `FTP_PROTOCOL` | Variable (optional) | `ftps` (Standard), `ftp` oder `ftps-legacy` |
+| `FTP_PORT` | Variable (optional) | Standard `21` |
+
+## Release-Ablauf
+
+1. Version in `app/VERSION` erhöhen (SemVer: `1.0.0` → `1.0.1` Fix, `1.1.0` Feature, `2.0.0` größere Änderung).
+2. Commit → Pull Request → Merge nach `main`.
+3. Der Workflow legt Tag + Release an und lädt per FTP hoch.
+
+## Lokal entwickeln
+
+```bash
+php -S 127.0.0.1:8080 -t app
+```
+
+## Struktur
+
+```
+app/
+  index.php        App (Seitenleiste, Board, Detail-Panel)
+  api.php          JSON-API (CSRF-geschützt)
+  setup.php        Ersteinrichtung
+  login.php / logout.php
+  inc/             Bootstrap, DB, Auth, Layout, Beispieldaten (per .htaccess gesperrt)
+  config/          config.php wird vom Setup erzeugt (gesperrt, nicht im Repo)
+  pdf.php          PDF-Export (FPDF)
+  files.php        geschützter Up-/Download der Reiseunterlagen
+  manifest.webmanifest, sw.php, offline.html   Homescreen-App (PWA)
+  assets/          CSS, JS, Schriften (Bricolage Grotesque, Geist – OFL), Icons (Lucide – ISC)
+  assets/app-icons App-Logo (SVG + PNG für iOS/Android, icon-1024.png als Vorlage)
+  uploads/         hochgeladene Dokumente (gesperrt, nicht im Repo, wird beim Deploy nie überschrieben)
+  VERSION          aktuelle Version
+```

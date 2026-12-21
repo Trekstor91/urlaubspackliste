@@ -1,0 +1,277 @@
+<?php
+declare(strict_types=1);
+
+function db_connect(array $c): PDO
+{
+    $dsn = sprintf(
+        'mysql:host=%s;port=%d;dbname=%s;charset=utf8mb4',
+        $c['db_host'],
+        (int) ($c['db_port'] ?? 3306),
+        $c['db_name']
+    );
+    return new PDO($dsn, $c['db_user'], $c['db_pass'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+}
+
+function db(): PDO
+{
+    static $pdo = null;
+    if ($pdo === null) {
+        $pdo = db_connect(config());
+        migrate($pdo, config()['db_prefix'] ?? '');
+    }
+    return $pdo;
+}
+
+/** Table name with configured prefix. */
+function t(string $name): string
+{
+    $prefix = config()['db_prefix'] ?? '';
+    return '`' . $prefix . $name . '`';
+}
+
+function q(string $sql, array $params = []): PDOStatement
+{
+    $sql = preg_replace_callback('/\{(\w+)\}/', fn($m) => t($m[1]), $sql);
+    $st = db()->prepare($sql);
+    $st->execute($params);
+    return $st;
+}
+
+const SCHEMA_VERSION = 4;
+
+/**
+ * Incremental migrations. Key = target schema version.
+ * Fresh installs run schema_sql() (v1) and then every migration.
+ */
+function migrations(string $prefix): array
+{
+    $p = fn(string $n) => '`' . $prefix . $n . '`';
+    return [
+        2 => [
+            "ALTER TABLE {$p('trips')}
+                ADD COLUMN home_address VARCHAR(255) NULL AFTER notes,
+                ADD COLUMN house_address VARCHAR(255) NULL AFTER home_address,
+                ADD COLUMN departure_time TIME NULL AFTER house_address,
+                ADD COLUMN checkin_time TIME NULL AFTER departure_time,
+                ADD COLUMN route_distance_m INT UNSIGNED NULL AFTER checkin_time,
+                ADD COLUMN route_duration_s INT UNSIGNED NULL AFTER route_distance_m,
+                ADD COLUMN route_from VARCHAR(64) NULL AFTER route_duration_s,
+                ADD COLUMN route_to VARCHAR(64) NULL AFTER route_from,
+                ADD COLUMN route_error VARCHAR(255) NULL AFTER route_to,
+                ADD COLUMN route_key CHAR(40) NULL AFTER route_error,
+                ADD COLUMN stay_days SMALLINT UNSIGNED NULL AFTER end_date",
+            "ALTER TABLE {$p('items')}
+                ADD COLUMN per_day TINYINT(1) NOT NULL DEFAULT 0 AFTER quantity,
+                ADD COLUMN extra TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER per_day",
+            "CREATE TABLE IF NOT EXISTS {$p('geocache')} (
+                qhash CHAR(40) PRIMARY KEY,
+                query VARCHAR(255) NOT NULL,
+                lat DECIMAL(10,7) NULL,
+                lon DECIMAL(10,7) NULL,
+                label VARCHAR(255) NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('documents')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NULL,
+                kind VARCHAR(20) NOT NULL DEFAULT 'other',
+                title VARCHAR(150) NOT NULL,
+                person VARCHAR(100) NULL,
+                valid_until DATE NULL,
+                notes TEXT NULL,
+                file_name VARCHAR(255) NULL,
+                stored_name CHAR(64) NULL,
+                mime VARCHAR(100) NULL,
+                size INT UNSIGNED NULL,
+                uploaded_by INT UNSIGNED NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_doc_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_doc_user')} FOREIGN KEY (uploaded_by) REFERENCES {$p('users')}(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        3 => [
+            "ALTER TABLE {$p('items')}
+                ADD COLUMN to_buy TINYINT(1) NOT NULL DEFAULT 0 AFTER packed,
+                ADD COLUMN forgotten TINYINT(1) NOT NULL DEFAULT 0 AFTER to_buy",
+            "ALTER TABLE {$p('trips')} ADD COLUMN budget DECIMAL(10,2) NULL AFTER checkin_time",
+            "CREATE TABLE IF NOT EXISTS {$p('templates')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                kind ENUM('person','thing') NOT NULL DEFAULT 'thing',
+                icon VARCHAR(40) NOT NULL DEFAULT 'package',
+                items_json MEDIUMTEXT NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('forgot_memory')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(150) NOT NULL,
+                name_key VARCHAR(150) NOT NULL UNIQUE,
+                category VARCHAR(100) NULL,
+                times INT UNSIGNED NOT NULL DEFAULT 1,
+                last_trip VARCHAR(150) NULL,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('todos')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                phase ENUM('before','return') NOT NULL DEFAULT 'before',
+                text VARCHAR(200) NOT NULL,
+                days_before SMALLINT NULL,
+                done TINYINT(1) NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_todo_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('expenses')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                spent_on DATE NOT NULL,
+                amount DECIMAL(10,2) NOT NULL,
+                category VARCHAR(30) NOT NULL DEFAULT 'other',
+                text VARCHAR(150) NULL,
+                paid_by VARCHAR(100) NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_exp_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('weather_cache')} (
+                ckey CHAR(40) PRIMARY KEY,
+                payload MEDIUMTEXT NOT NULL,
+                fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        4 => [
+            "CREATE TABLE IF NOT EXISTS {$p('meals')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                day_no SMALLINT UNSIGNED NOT NULL,
+                slot ENUM('morning','noon','afternoon','evening') NOT NULL,
+                title VARCHAR(150) NOT NULL DEFAULT '',
+                notes TEXT NULL,
+                eat_out TINYINT(1) NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY {$p('uq_meal_slot')} (trip_id, day_no, slot),
+                CONSTRAINT {$p('fk_meal_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('local_shop')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                meal_id INT UNSIGNED NULL,
+                text VARCHAR(150) NOT NULL,
+                bought TINYINT(1) NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_lshop_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_lshop_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('activities')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                day_no SMALLINT UNSIGNED NULL,
+                slot ENUM('day','morning','noon','afternoon','evening') NOT NULL DEFAULT 'day',
+                title VARCHAR(150) NOT NULL,
+                notes TEXT NULL,
+                bad_weather TINYINT(1) NOT NULL DEFAULT 0,
+                done TINYINT(1) NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_act_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+    ];
+}
+
+function schema_version(PDO $pdo, string $prefix): int
+{
+    $pdo->exec('CREATE TABLE IF NOT EXISTS `' . $prefix . 'meta` (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    $v = $pdo->query('SELECT v FROM `' . $prefix . "meta` WHERE k = 'schema_version'")->fetchColumn();
+    return $v === false ? 1 : (int) $v;
+}
+
+/** Bring the database up to SCHEMA_VERSION. Cheap when nothing to do. */
+function migrate(PDO $pdo, string $prefix): void
+{
+    $current = schema_version($pdo, $prefix);
+    if ($current >= SCHEMA_VERSION) {
+        return;
+    }
+    foreach (migrations($prefix) as $version => $statements) {
+        if ($version <= $current) {
+            continue;
+        }
+        foreach ($statements as $sql) {
+            $pdo->exec($sql);
+        }
+        $pdo->prepare('REPLACE INTO `' . $prefix . "meta` (k, v) VALUES ('schema_version', ?)")->execute([(string) $version]);
+    }
+}
+
+function schema_sql(string $prefix): array
+{
+    $p = fn(string $n) => '`' . $prefix . $n . '`';
+    return [
+        "CREATE TABLE IF NOT EXISTS {$p('users')} (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            username VARCHAR(60) NOT NULL UNIQUE,
+            display_name VARCHAR(100) NOT NULL,
+            password_hash VARCHAR(255) NOT NULL,
+            is_admin TINYINT(1) NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS {$p('trips')} (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            name VARCHAR(150) NOT NULL,
+            destination VARCHAR(150) NULL,
+            start_date DATE NULL,
+            end_date DATE NULL,
+            notes TEXT NULL,
+            theme VARCHAR(20) NOT NULL DEFAULT 'sea',
+            created_by INT UNSIGNED NULL,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            CONSTRAINT {$p('fk_trips_user')} FOREIGN KEY (created_by) REFERENCES {$p('users')}(id) ON DELETE SET NULL
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS {$p('categories')} (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            trip_id INT UNSIGNED NOT NULL,
+            name VARCHAR(100) NOT NULL,
+            kind ENUM('person','thing') NOT NULL DEFAULT 'thing',
+            icon VARCHAR(40) NOT NULL DEFAULT 'package',
+            sort INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            INDEX (trip_id),
+            CONSTRAINT {$p('fk_cat_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS {$p('items')} (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            category_id INT UNSIGNED NOT NULL,
+            name VARCHAR(150) NOT NULL,
+            quantity VARCHAR(30) NULL,
+            notes TEXT NULL,
+            packed TINYINT(1) NOT NULL DEFAULT 0,
+            sort INT NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+            INDEX (category_id),
+            CONSTRAINT {$p('fk_item_cat')} FOREIGN KEY (category_id) REFERENCES {$p('categories')}(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        "CREATE TABLE IF NOT EXISTS {$p('item_details')} (
+            id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+            item_id INT UNSIGNED NOT NULL,
+            text VARCHAR(200) NOT NULL,
+            done TINYINT(1) NOT NULL DEFAULT 0,
+            sort INT NOT NULL DEFAULT 0,
+            INDEX (item_id),
+            CONSTRAINT {$p('fk_detail_item')} FOREIGN KEY (item_id) REFERENCES {$p('items')}(id) ON DELETE CASCADE
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    ];
+}
