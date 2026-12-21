@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -145,6 +145,46 @@ function migrations(string $prefix): array
                 ckey CHAR(40) PRIMARY KEY,
                 payload MEDIUMTEXT NOT NULL,
                 fetched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        4 => [
+            "CREATE TABLE IF NOT EXISTS {$p('meals')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                day_no SMALLINT UNSIGNED NOT NULL,
+                slot ENUM('morning','noon','afternoon','evening') NOT NULL,
+                title VARCHAR(150) NOT NULL DEFAULT '',
+                notes TEXT NULL,
+                eat_out TINYINT(1) NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY {$p('uq_meal_slot')} (trip_id, day_no, slot),
+                CONSTRAINT {$p('fk_meal_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('local_shop')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                meal_id INT UNSIGNED NULL,
+                text VARCHAR(150) NOT NULL,
+                bought TINYINT(1) NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_lshop_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_lshop_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('activities')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                day_no SMALLINT UNSIGNED NULL,
+                slot ENUM('day','morning','noon','afternoon','evening') NOT NULL DEFAULT 'day',
+                title VARCHAR(150) NOT NULL,
+                notes TEXT NULL,
+                bad_weather TINYINT(1) NOT NULL DEFAULT 0,
+                done TINYINT(1) NOT NULL DEFAULT 0,
+                sort INT NOT NULL DEFAULT 0,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_act_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];

@@ -12,13 +12,16 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Anreise**: Startadresse + Adresse der Unterkunft → Fahrzeit und Entfernung, mit Abfahrtszeit auch **Ankunftszeit** (mit Pausenpuffer) und Abgleich mit dem Check-in.
   Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
 - **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
-- **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufsliste**), Anreise-Infos, optional Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
-- **Reiter pro Urlaub**: Packliste · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
+- **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
+- **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
 - **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
 - **Vergessen-Gedächtnis**: Was im Urlaub gefehlt hat, merkt sich die App und erinnert beim nächsten Urlaub daran.
 - **Vorlagen**: eine Kategorie als Vorlage speichern („Felix immer“, „Kulturbeutel“) und in anderen Urlauben übernehmen oder ergänzen.
 - **Aufgaben vor der Abreise** (mit Fälligkeit relativ zum Abreisetag) und **Rückreise-Check** fürs Ferienhaus – jeweils mit Standardliste.
 - **Einkaufsliste**: Einträge als „muss noch gekauft werden“ markieren; abgehakt = gekauft.
+- **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“) und **Unternehmungen**; dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.
+- **Einkauf am Urlaubsort**: Die Zutaten aus dem Essensplan landen automatisch – nach Tag sortiert – auf einer eigenen Einkaufsliste, plus freie Einträge.
+- **Kleidung pro Tag**: Neue Einträge wie Socken, Unterhosen oder T-Shirts (ohne Mengenangabe) rechnen automatisch pro Tag.
 - **Urlaubskasse**: Ausgaben mit Kategorie und „bezahlt von“, Summe, Schnitt pro Tag und Budget.
 - **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
 - **Handy & Desktop**: auf dem Handy untere Reiterleiste wie in einer App, Bottom-Sheets, große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.

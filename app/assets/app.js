@@ -316,13 +316,13 @@
   }
 
   const TABS = [
-    ['pack', 'Packliste', 'luggage'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
+    ['pack', 'Packliste', 'luggage'], ['plan', 'Tagesplan', 'calendar-days'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
     ['cash', 'Kasse', 'wallet'], ['docs', 'Unterlagen', 'folder-lock'],
   ];
   function tabCount(k) {
     const t = state.trip;
     if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
-    if (k === 'shop') return t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) || '';
+    if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
     if (k === 'cash') return '';
     if (k === 'docs') return (t.documents || []).length || '';
@@ -340,7 +340,8 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
-    if (state.tab === 'shop') panel.innerHTML = shopHtml();
+    if (state.tab === 'plan') { panel.innerHTML = planHtml(); loadWeather(); }
+    else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
     else if (state.tab === 'cash') panel.innerHTML = cashHtml();
     else if (state.tab === 'docs') panel.innerHTML = `
@@ -678,6 +679,7 @@
     } catch (err) { state.weather = { status: 'error', error: err.message }; state.weatherFor = t.id; }
     state.weatherLoading = null;
     const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = weatherHtml();
+    if (state.tab === 'plan' && state.trip?.id === t.id && !dialog.open && !$('#tab-panel')?.contains(document.activeElement)) renderTab(false);
   }
 
   /** Add an item by name into the best-matching category (creates "Kleidung" if there is none). */
@@ -723,7 +725,7 @@
     for (const c of t.categories) for (const i of c.items) if (i.to_buy) rows.push({ i, c });
     const days = tripDays(t);
     return `<div class="two-col"><section class="panel">
-      <h3>${icon('shopping-cart')}Einkaufsliste</h3>
+      <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
       ${rows.length ? `<ul class="clist">${rows.map(({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
@@ -735,8 +737,8 @@
         <select name="category_id" aria-label="Kategorie">${t.categories.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
         <button class="btn btn--sm btn--primary" type="submit" ${t.categories.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
-      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping" target="_blank" rel="noopener">Einkaufsliste als PDF</a></div>
-    </section></div>`;
+      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
+    </section>${localShopHtml()}</div>`;
   }
 
   // ---------------------------------------------------------------- todos
@@ -827,6 +829,201 @@
       </div>`;
   }
 
+  // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
+  const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
+  const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
+  const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const plan = () => state.trip.plan || (state.trip.plan = { meals: [], shop: [], activities: [] });
+  function planDayCount(t) {
+    const p = t.plan || { meals: [], activities: [] };
+    const used = Math.max(0, ...p.meals.map((m) => m.day_no), ...p.activities.filter((a) => a.day_no).map((a) => a.day_no));
+    return Math.max(tripDays(t) || 0, used);
+  }
+  function dayDate(t, n) { const s = parseD(t.start_date); if (!s) return null; const d = new Date(s); d.setDate(d.getDate() + n - 1); return d; }
+  function dayLabel(t, n, long = false) {
+    const d = dayDate(t, n);
+    if (!d) return `Tag ${n}`;
+    return long ? `${wdFmt.format(d)}, ${dFmt.format(d)}` : `${wdFmt.format(d)} ${d.getDate()}.${d.getMonth() + 1}.`;
+  }
+  function currentPlanDay(t) {
+    const n = planDayCount(t);
+    if (state.planDay && state.planDay <= n && state.planFor === t.id) return state.planDay;
+    const s = parseD(t.start_date);
+    let d = 1;
+    if (s && today() >= s) d = Math.min(n || 1, daysBetween(s, today()) + 1);
+    state.planDay = d; state.planFor = t.id;
+    return d;
+  }
+  function dayWeather(t, n) {
+    const w = state.weatherFor === t.id ? state.weather : null;
+    const d = dayDate(t, n);
+    if (!w || w.status !== 'ok' || !d) return null;
+    return w.days.find((x) => x.date === isoD(d)) || null;
+  }
+  const rainy = (w) => w && ((w.rain_prob ?? 0) >= 60 || (w.rain_mm ?? 0) >= 3 || w.code >= 61);
+
+  function actRow(a, { idea = false } = {}) {
+    const t = state.trip;
+    const n = planDayCount(t);
+    return `<li class="crow${a.done ? ' is-done' : ''}" data-act="${a.id}">
+      ${idea ? `<span class="crow__ic">${icon(a.bad_weather ? 'cloud-rain' : 'lightbulb')}</span>`
+        : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
+      <span class="crow__text"><strong>${esc(a.title)}</strong><small>${[!idea ? ACT_SLOT[a.slot][0] : '', a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></span>
+      <span class="crow__side">
+        ${idea && n ? `<select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select>` : ''}
+        <button class="icon-btn" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">${icon('pencil', 'icon icon--sm')}</button>
+      </span></li>`;
+  }
+
+  function planHtml() {
+    const t = state.trip;
+    const p = plan();
+    const n = planDayCount(t);
+    const ideas = p.activities.filter((a) => !a.day_no);
+    const ideasPanel = `<section class="panel">
+      <h3>${icon('lightbulb')}Ideen-Sammlung</h3>
+      <p class="panel__lead">Was ihr unternehmen könntet – später einem Tag zuweisen. Schlechtwetter-Ideen schlägt die App vor, wenn Regen angesagt ist.</p>
+      ${ideas.length ? `<ul class="clist">${ideas.map((a) => actRow(a, { idea: true })).join('')}</ul>` : '<p class="empty-mini">Noch keine Ideen. Zum Beispiel: Strandtag, Schwimmbad, Fahrradtour, Museum.</p>'}
+      <form class="addbar" data-form="idea">
+        <input name="title" maxlength="150" placeholder="z. B. Ausflug zur Seebrücke" aria-label="Neue Idee" required>
+        <label class="switch"><input type="checkbox" name="bad_weather" value="1"><i></i>Auch bei Regen</label>
+        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Merken</button>
+      </form>
+    </section>`;
+    if (!n) {
+      return `<div class="two-col"><section class="panel">
+        <h3>${icon('calendar-days')}Tagesplan</h3>
+        <p class="panel__lead">Für den Essens- und Tagesplan braucht die App die Reisedaten oder die Anzahl der Tage vor Ort.</p>
+        <div class="panel__foot"><button class="btn btn--sm btn--primary" type="button" data-action="trip-edit">Reisedaten eintragen</button></div>
+      </section>${ideasPanel}</div>`;
+    }
+    const day = currentPlanDay(t);
+    const meals = p.meals.filter((m) => m.day_no === day);
+    const acts = p.activities.filter((a) => a.day_no === day);
+    const w = dayWeather(t, day);
+    const rainIdeas = rainy(w) ? ideas.filter((a) => a.bad_weather) : [];
+    const shopByMeal = (id) => p.shop.filter((s) => s.meal_id === id);
+    const strip = Array.from({ length: n }, (_, i) => {
+      const k = i + 1;
+      const mc = p.meals.filter((m) => m.day_no === k).length, ac = p.activities.filter((a) => a.day_no === k).length;
+      const d = dayDate(t, k);
+      return `<button type="button" class="dchip" role="tab" aria-selected="${k === day}" data-action="plan-day" data-day="${k}">
+        <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? d.getDate() : k}</strong>
+        <span class="dchip__dots">${'<i></i>'.repeat(Math.min(4, mc))}${ac ? '<i class="is-act"></i>' : ''}</span></button>`;
+    }).join('');
+    const wHtml = w ? (() => { const [ic, lbl] = WMO(w.code); return `<span class="dayhead__w" title="${lbl}">${icon(ic)}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>`; })() : '';
+    return `
+      <div class="daystrip" role="tablist" aria-label="Urlaubstage">${strip}</div>
+      <div class="two-col">
+        <section class="panel">
+          <div class="dayhead"><div><small>Tag ${day} von ${n}</small><h3>${esc(dayLabel(t, day, true))}</h3></div>${wHtml}</div>
+          <h4 class="plan__h">${icon('utensils')}Essen</h4>
+          <div class="meals">${Object.entries(MEAL_SLOT).map(([k, [lbl, ic]]) => {
+            const m = meals.find((x) => x.slot === k);
+            const ing = m ? shopByMeal(m.id) : [];
+            return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}">
+              <span class="meal__slot">${icon(ic)}${lbl}</span>
+              <strong>${m ? esc(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
+              <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
+            </button>`;
+          }).join('')}</div>
+          <h4 class="plan__h">${icon('compass')}Unternehmungen</h4>
+          ${rainIdeas.length ? `<div class="rain-hint">${icon('cloud-rain')}<span>Regen angesagt – passende Ideen:</span>${rainIdeas.map((a) => `<button type="button" data-action="act-assign" data-id="${a.id}">+ ${esc(a.title)}</button>`).join('')}</div>` : ''}
+          ${acts.length ? `<ul class="clist">${acts.map((a) => actRow(a)).join('')}</ul>` : '<p class="empty-mini">Noch nichts geplant – ein Ruhetag ist auch schön.</p>'}
+          <form class="addbar" data-form="activity">
+            <input name="title" maxlength="150" placeholder="z. B. Strandtag, Radtour" aria-label="Neue Unternehmung" required>
+            <select name="slot" aria-label="Tageszeit">${Object.entries(ACT_SLOT).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
+            <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Planen</button>
+          </form>
+          <div class="panel__foot"><button class="link-btn" type="button" data-action="plan-day" data-day="${day > 1 ? day - 1 : n}">← ${esc(dayLabel(t, day > 1 ? day - 1 : n))}</button>
+            <button class="link-btn" type="button" data-action="plan-day" data-day="${day < n ? day + 1 : 1}">${esc(dayLabel(t, day < n ? day + 1 : 1))} →</button></div>
+        </section>
+        ${ideasPanel}
+      </div>
+      <section class="panel overview">
+        <h3>${icon('calendar-days')}Überblick</h3>
+        <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Unternehmungen</th></tr></thead><tbody>
+        ${Array.from({ length: n }, (_, i) => { const k = i + 1; return `<tr${k === day ? ' class="is-cur"' : ''}><th><button type="button" class="link-btn" data-action="plan-day" data-day="${k}">${esc(dayLabel(t, k))}</button></th>
+          ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? esc(m.title || (m.eat_out ? 'auswärts' : '–')) : '<span class="muted">–</span>'}</td>`; }).join('')}
+          <td>${p.activities.filter((a) => a.day_no === k).map((a) => esc(a.title)).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
+        </tbody></table></div>
+      </section>`;
+  }
+
+  function mealDialog(slot) {
+    const t = state.trip;
+    const day = currentPlanDay(t);
+    const m = plan().meals.find((x) => x.day_no === day && x.slot === slot);
+    const ing = m ? plan().shop.filter((s) => s.meal_id === m.id).map((s) => s.text).join('\n') : '';
+    openDialog({
+      title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
+      lead: 'Die Zutaten landen automatisch auf der Einkaufsliste am Urlaubsort.',
+      submitLabel: 'Speichern',
+      danger: m ? { label: 'Entfernen' } : null,
+      body: `
+        <div class="field"><label for="m-title">Gericht</label><input id="m-title" name="title" maxlength="150" value="${esc(m?.title || '')}" placeholder="${{ morning: 'z. B. Brötchen & Rührei', noon: 'z. B. Nudeln mit Tomatensoße', afternoon: 'z. B. Kuchen, Obst', evening: 'z. B. Grillen' }[slot]}" autocomplete="off"></div>
+        <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
+        <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ing)}</textarea></div>
+        <div class="field"><label for="m-notes">Notiz</label><input id="m-notes" name="notes" maxlength="2000" value="${esc(m?.notes || '')}" placeholder="z. B. Felix ohne Zwiebeln"></div>`,
+      onSubmit: async (fd) => {
+        const res = await api('meal.save', { trip_id: t.id, day_no: day, slot, title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients') });
+        t.plan = res.plan; renderTab(false);
+      },
+    });
+    dialog._dangerHandler = async () => {
+      try { const res = await api('meal.delete', { id: m.id }); t.plan = res.plan; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
+    };
+  }
+
+  function activityDialog(a) {
+    const t = state.trip;
+    const n = planDayCount(t);
+    openDialog({
+      title: 'Unternehmung bearbeiten',
+      submitLabel: 'Speichern',
+      danger: { label: 'Löschen' },
+      body: `
+        <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" maxlength="150" value="${esc(a.title)}" required></div>
+        <div class="grid-2">
+          <div class="field"><label for="a-day">Wann?</label><select id="a-day" name="day_no"><option value="">Ideen-Sammlung (noch kein Tag)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${a.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
+          <div class="field"><label for="a-slot">Tageszeit</label><select id="a-slot" name="slot">${Object.entries(ACT_SLOT).map(([k, [l]]) => `<option value="${k}" ${a.slot === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        </div>
+        <label class="check-row"><input type="checkbox" name="bad_weather" value="1" ${a.bad_weather ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Geht auch bei Regen (Schlechtwetter-Idee)</span></label>
+        <div class="field" style="margin-top:14px"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="3" maxlength="2000" placeholder="Öffnungszeiten, Preise, Adresse …">${esc(a.notes || '')}</textarea></div>`,
+      onSubmit: async (fd) => {
+        const res = await api('activity.save', { id: a.id, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('slot'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes') });
+        t.plan = res.plan; renderTab(false);
+      },
+    });
+    dialog._dangerHandler = async () => {
+      try { const res = await api('activity.delete', { id: a.id }); t.plan = res.plan; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
+    };
+  }
+
+  function localShopHtml() {
+    const t = state.trip;
+    const p = plan();
+    const open = p.shop.filter((s) => !s.bought).length;
+    const row = (s) => `<li class="crow${s.bought ? ' is-done' : ''}" data-lshop="${s.id}">
+      <button class="pack" type="button" role="checkbox" aria-checked="${s.bought}" aria-label="${esc(s.text)} gekauft" data-action="lshop-toggle"><span class="pack__box">${checkSvg}</span></button>
+      <span class="crow__text"><strong>${esc(s.text)}</strong></span>
+      ${s.meal_id ? '' : `<span class="crow__side"><button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(s.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button></span>`}</li>`;
+    const groups = p.meals.filter((m) => p.shop.some((s) => s.meal_id === m.id)).map((m) => `
+      <div class="lgroup"><h4><span>${esc(dayLabel(t, m.day_no))} · ${MEAL_SLOT[m.slot][0]}</span><button type="button" class="link-btn" data-action="meal-open" data-day="${m.day_no}" data-slot="${m.slot}">${esc(m.title || 'Mahlzeit')}</button></h4>
+        <ul class="clist">${p.shop.filter((s) => s.meal_id === m.id).map(row).join('')}</ul></div>`).join('');
+    const extra = p.shop.filter((s) => !s.meal_id);
+    return `<section class="panel">
+      <h3>${icon('utensils')}Am Urlaubsort einkaufen</h3>
+      <p class="panel__lead">Aus dem Essensplan im Reiter „Tagesplan“ – sortiert nach Tag. ${p.shop.length ? `${open} von ${p.shop.length} noch offen.` : ''}</p>
+      ${groups}
+      ${extra.length ? `<div class="lgroup"><h4><span>Außerdem</span></h4><ul class="clist">${extra.map(row).join('')}</ul></div>` : ''}
+      ${!p.shop.length ? '<p class="empty-mini">Noch leer. Trage im Tagesplan Gerichte mit Zutaten ein oder füge hier etwas hinzu.</p>' : ''}
+      <form class="addbar" data-form="lshop"><input name="text" maxlength="150" placeholder="z. B. Wasser, Kaffee, Brötchen" aria-label="Für den Einkauf vor Ort" required>
+        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button></form>
+      ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alle Häkchen zurücksetzen</button></div>' : ''}
+    </section>`;
+  }
+
   // ---------------------------------------------------------------- templates
   async function saveTemplate(cat) {
     openDialog({
@@ -913,7 +1110,7 @@
 
   // ---------------------------------------------------------------- routing
   async function route() {
-    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(shop|todo|cash|docs))?/);
+    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|cash|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
@@ -1327,11 +1524,13 @@
           <div class="radio-list">
             <label><input type="radio" name="filter" value="all" checked><span>Alle Einträge<small>Gepackte erscheinen abgehakt</small></span></label>
             <label><input type="radio" name="filter" value="open"><span>Nur noch offene<small>Was noch fehlt – ideal als Restliste</small></span></label>
-            <label><input type="radio" name="filter" value="shopping"><span>Einkaufsliste<small>Nur was noch gekauft werden muss</small></span></label>
+            <label><input type="radio" name="filter" value="shopping"><span>Einkaufslisten<small>Vor der Reise besorgen und am Urlaubsort einkaufen</small></span></label>
           </div>
         </div>
         <label class="check-row"><input type="checkbox" name="todos" value="1" ${(t.todos || []).length ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
           <span>Aufgaben vor der Abreise und Rückreise-Check anhängen</span></label>
+        <label class="check-row"><input type="checkbox" name="plan" value="1" ${(t.plan?.meals.length || t.plan?.activities.length) ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+          <span>Tagesplan anhängen (Essen und Unternehmungen je Tag)</span></label>
         <label class="check-row"><input type="checkbox" name="docs" value="1" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
           <span>Übersicht der Reiseunterlagen anhängen (Titel, Person, Gültigkeit – ohne die Dateien selbst)</span></label>`,
       onSubmit: async (fd) => {
@@ -1340,6 +1539,7 @@
         if (f === 'shopping') q.set('mode', 'shopping');
         if (fd.get('docs')) q.set('docs', '1');
         if (fd.get('todos')) q.set('todos', '1');
+        if (fd.get('plan')) q.set('plan', '1');
         window.open(`pdf.php?${q}`, '_blank', 'noopener');
       },
     });
@@ -1747,6 +1947,37 @@
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
+      case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); $('.dchip[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
+      case 'meal-edit': mealDialog(t.dataset.slot); break;
+      case 'meal-open': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; setTimeout(() => mealDialog(t.dataset.slot), 80); break;
+      case 'act-edit': { const a = plan().activities.find((x) => x.id === Number(t.closest('[data-act]').dataset.act)); if (a) activityDialog(a); break; }
+      case 'act-toggle': {
+        const a = plan().activities.find((x) => x.id === Number(t.closest('[data-act]').dataset.act));
+        if (!a) break;
+        a.done = !a.done; t.setAttribute('aria-checked', String(a.done)); t.closest('li').classList.toggle('is-done', a.done);
+        try { state.trip.plan = (await api('activity.update', { id: a.id, done: a.done })).plan; } catch (err) { a.done = !a.done; fail(err); renderTab(false); }
+        break;
+      }
+      case 'act-assign': {
+        try { state.trip.plan = (await api('activity.update', { id: Number(t.dataset.id), day_no: currentPlanDay(state.trip) })).plan; renderTab(false); } catch (err) { fail(err); }
+        break;
+      }
+      case 'lshop-toggle': {
+        const li = t.closest('[data-lshop]');
+        const it = plan().shop.find((x) => x.id === Number(li.dataset.lshop));
+        if (!it) break;
+        it.bought = !it.bought; t.setAttribute('aria-checked', String(it.bought)); li.classList.toggle('is-done', it.bought);
+        try { state.trip.plan = (await api('lshop.update', { id: it.id, bought: it.bought })).plan; refreshTabs(); } catch (err) { it.bought = !it.bought; fail(err); renderTab(false); }
+        break;
+      }
+      case 'lshop-del': {
+        try { state.trip.plan = (await api('lshop.delete', { id: Number(t.closest('[data-lshop]').dataset.lshop) })).plan; renderTab(false); } catch (err) { fail(err); }
+        break;
+      }
+      case 'lshop-reset': {
+        try { state.trip.plan = (await api('lshop.reset', { trip_id: state.trip.id })).plan; renderTab(false); } catch (err) { fail(err); }
+        break;
+      }
       case 'weather-reload': loadWeather(true); break;
       case 'tip-add': {
         t.disabled = true;
@@ -1875,6 +2106,21 @@
           $('[data-form="expense"] input[name=amount]')?.focus();
           break;
         }
+        case 'idea': {
+          t.plan = (await api('activity.save', { trip_id: t.id, title: fd.get('title'), bad_weather: !!fd.get('bad_weather') })).plan;
+          renderTab(false); $('[data-form="idea"] input[name=title]')?.focus();
+          break;
+        }
+        case 'activity': {
+          t.plan = (await api('activity.save', { trip_id: t.id, title: fd.get('title'), slot: fd.get('slot'), day_no: currentPlanDay(t) })).plan;
+          renderTab(false); $('[data-form="activity"] input[name=title]')?.focus();
+          break;
+        }
+        case 'lshop': {
+          t.plan = (await api('lshop.add', { trip_id: t.id, text: fd.get('text') })).plan;
+          renderTab(false); $('[data-form="lshop"] input[name=text]')?.focus();
+          break;
+        }
         case 'budget': {
           const { budget } = await api('trip.budget', { id: t.id, budget: money(fd.get('budget')) });
           t.budget = budget; renderTab(false);
@@ -1889,6 +2135,15 @@
     const row = e.target.closest('[data-add-cat]');
     if (row && e.key === 'Enter') { e.preventDefault(); addItem(Number(row.dataset.addCat), e.target); }
     if (row && e.key === 'Escape') { e.target.value = ''; e.target.blur(); }
+  });
+  view.addEventListener('change', async (e) => {
+    if (e.target.dataset.change !== 'act-day' || !e.target.value) return;
+    const id = Number(e.target.closest('[data-act]').dataset.act);
+    try {
+      state.trip.plan = (await api('activity.update', { id, day_no: Number(e.target.value) })).plan;
+      toast(`Eingeplant für ${dayLabel(state.trip, Number(e.target.value), true)}`, { type: 'ok' });
+      renderTab(false);
+    } catch (err) { fail(err); }
   });
   view.addEventListener('input', (e) => {
     if (e.target.id === 'search') { state.search = e.target.value; applyFilter(); }

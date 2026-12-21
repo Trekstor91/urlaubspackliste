@@ -7,7 +7,7 @@ require __DIR__ . '/lib/fpdf/fpdf.php';
 
 /*
  * PDF export of a packing list.
- *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&mode=shopping][&download=1]
+ *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&plan=1][&mode=shopping][&download=1]
  */
 
 require_login();
@@ -17,6 +17,7 @@ $tripId = (int) ($_GET['trip'] ?? 0);
 $onlyOpen = ($_GET['filter'] ?? '') === 'open';
 $withDocs = !empty($_GET['docs']);
 $withTodos = !empty($_GET['todos']);
+$withPlan = !empty($_GET['plan']);
 $shopping = ($_GET['mode'] ?? '') === 'shopping';
 
 $trip = q('SELECT * FROM {trips} WHERE id = ?', [$tripId])->fetch();
@@ -266,7 +267,7 @@ foreach ($cats as $c) {
     $pdf->Cell($colW - 25, 7.4, tx($c['name'] . ($c['kind'] === 'person' ? '' : '')), 0, 0);
     $pdf->SetFont('Helvetica', '', 8.5);
     $pdf->SetTextColor(120, 120, 120);
-    $pdf->Cell(20.5, 7.4, tx("$cp/$ct"), 0, 0, 'R');
+    $pdf->Cell(20.5, 7.4, $shopping ? '' : tx("$cp/$ct"), 0, 0, 'R');
     $y += 8;
     $pdf->SetDrawColor(220, 215, 205);
     $pdf->SetLineWidth(0.2);
@@ -343,7 +344,52 @@ foreach ($cats as $c) {
     $y += 4;
 }
 
-if ($shopping && !$toBuy) {
+// ---------- Shopping at the destination (from the meal plan) ----------
+$slotName = ['morning' => 'Morgens', 'noon' => 'Mittags', 'afternoon' => 'Nachmittags', 'evening' => 'Abends', 'day' => 'Ganztags'];
+$dayName = function (int $n) use ($trip, $wd): string {
+    if (!$trip['start_date']) return "Tag $n";
+    $d = (new DateTimeImmutable($trip['start_date']))->modify('+' . ($n - 1) . ' days');
+    return $wd[(int) $d->format('w')] . ' ' . $d->format('j.n.');
+};
+$localShop = [];
+if ($shopping) {
+    $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
+                    WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.sort, s.id', [$tripId])->fetchAll();
+    if ($localShop) {
+        $ensure(9 + $lineH);
+        $x = $colX();
+        $pdf->SetFillColor(...$c1);
+        $pdf->RoundedRect($x, $y + 1.2, 2.2, 5, 0.6, 'F');
+        $pdf->SetXY($x + 4.5, $y);
+        $pdf->SetTextColor(25, 35, 45);
+        $pdf->SetFont('Helvetica', 'B', 12);
+        $pdf->Cell($colW - 5, 7.4, tx('Am Urlaubsort einkaufen'));
+        $y += 9.2;
+        $group = null;
+        foreach ($localShop as $ls) {
+            $g = $ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem';
+            if ($g !== $group) {
+                $group = $g;
+                $ensure(6 + $lineH);
+                $pdf->SetXY($colX(), $y + 1);
+                $pdf->SetFont('Helvetica', 'B', 8);
+                $pdf->SetTextColor(120, 120, 120);
+                $pdf->Cell($colW, 4.5, tx(mb_strtoupper($g)));
+                $y += 6;
+            }
+            $pdf->SetFont('Helvetica', '', 10);
+            $lines = $pdf->wrap(tx($ls['text']), $colW - 7);
+            $ensure(count($lines) * $lineH);
+            $x = $colX();
+            $pdf->checkbox($x, $y + 1, 3.4, (bool) $ls['bought'], $c1);
+            $pdf->SetTextColor(...($ls['bought'] ? [140, 140, 140] : [25, 35, 45]));
+            foreach ($lines as $k => $ln) { $pdf->SetXY($x + 6, $y + $k * $lineH); $pdf->Cell($colW - 6, $lineH, $ln); }
+            $y += count($lines) * $lineH + 0.6;
+        }
+    }
+}
+
+if ($shopping && !$toBuy && !$localShop) {
     $pdf->SetXY($M, $y + 4);
     $pdf->SetFont('Helvetica', 'I', 10);
     $pdf->SetTextColor(110, 110, 110);
@@ -389,6 +435,69 @@ if ($withTodos && !$shopping) {
             $y += $h;
         }
         $y += 8;
+    }
+}
+
+// ---------- Day plan: meals & activities ----------
+if ($withPlan && !$shopping) {
+    $meals = q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no', [$tripId])->fetchAll();
+    $acts = q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll();
+    $nDays = max((int) ($days ?? 0), (int) max([0, ...array_map(fn($m) => (int) $m['day_no'], $meals), ...array_map(fn($a) => (int) $a['day_no'], $acts)]));
+    $pdf->AddPage('L');
+    $LW = 297 - 2 * $M;
+    $y = $M;
+    $pdf->SetXY($M, $y);
+    $pdf->SetTextColor(25, 35, 45);
+    $pdf->SetFont('Helvetica', 'B', 17);
+    $pdf->Cell($LW, 9, tx('Tagesplan · ' . $trip['name']), 0, 2);
+    $y += 13;
+    $cols = [['Tag', 24], ['Morgens', 40], ['Mittags', 40], ['Nachmittags', 40], ['Abends', 40], ['Unternehmungen', $LW - 184]];
+    $pdf->SetFillColor(...$c1);
+    $pdf->SetTextColor(255, 255, 255);
+    $pdf->SetFont('Helvetica', 'B', 8.5);
+    $pdf->SetXY($M, $y);
+    foreach ($cols as [$h, $w]) $pdf->Cell($w, 7, tx($h), 0, 0, 'L', true);
+    $y += 7;
+    $bottomL = 210 - 18;
+    for ($k = 1; $k <= $nDays; $k++) {
+        $cells = [$dayName($k)];
+        foreach (['morning', 'noon', 'afternoon', 'evening'] as $sl) {
+            $m = array_values(array_filter($meals, fn($x) => (int) $x['day_no'] === $k && $x['slot'] === $sl))[0] ?? null;
+            $cells[] = $m ? (($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')) : '';
+        }
+        $cells[] = implode("\n", array_map(fn($a) => ($a['slot'] !== 'day' ? $slotName[$a['slot']] . ': ' : '') . $a['title'], array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
+        $wrapped = []; $maxL = 1;
+        $pdf->SetFont('Helvetica', '', 8.8);
+        foreach ($cols as $c => [, $w]) {
+            $wrapped[$c] = [];
+            foreach (explode("\n", tx($cells[$c])) as $part) $wrapped[$c] = [...$wrapped[$c], ...$pdf->wrap($part, $w - 3)];
+            $maxL = max($maxL, count($wrapped[$c]));
+        }
+        $rowH = $maxL * 4.4 + 3;
+        if ($y + $rowH > $bottomL) { $pdf->AddPage('L'); $y = $M; }
+        if ($k % 2 === 0) { $pdf->SetFillColor(246, 243, 236); $pdf->Rect($M, $y, $LW, $rowH, 'F'); }
+        $x = $M;
+        foreach ($cols as $c => [, $w]) {
+            $pdf->SetFont('Helvetica', $c === 0 ? 'B' : '', 8.8);
+            $pdf->SetTextColor(30, 40, 50);
+            foreach ($wrapped[$c] as $li => $ln) { $pdf->SetXY($x + 1.5, $y + 1.5 + $li * 4.4); $pdf->Cell($w - 3, 4.4, $ln); }
+            $x += $w;
+        }
+        $y += $rowH;
+    }
+    $ideas = array_filter($acts, fn($a) => $a['day_no'] === null);
+    if ($ideas) {
+        $y += 6;
+        if ($y + 14 > $bottomL) { $pdf->AddPage('L'); $y = $M; }
+        $pdf->SetXY($M, $y);
+        $pdf->SetFont('Helvetica', 'B', 11);
+        $pdf->SetTextColor(25, 35, 45);
+        $pdf->Cell($LW, 6, tx('Ideen ohne festen Tag'));
+        $y += 7;
+        $pdf->SetFont('Helvetica', '', 9.5);
+        foreach ($pdf->wrap(tx(implode('  ·  ', array_map(fn($a) => $a['title'] . ($a['bad_weather'] ? ' (auch bei Regen)' : ''), $ideas))), $LW) as $ln) {
+            $pdf->SetXY($M, $y); $pdf->Cell($LW, 4.8, $ln); $y += 4.8;
+        }
     }
 }
 
