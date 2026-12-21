@@ -20,6 +20,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
 - **Vergessen-Gedächtnis**: Was im Urlaub gefehlt hat, merkt sich die App und erinnert beim nächsten Urlaub daran.
 - **Vorlagen**: eine Kategorie als Vorlage speichern („Felix immer“, „Kulturbeutel“) und in anderen Urlauben übernehmen oder ergänzen.
+  Jede Familie bekommt fertige **Standardvorlagen**: *Mann*, *Frau*, *Kleinkind* sowie *Reiseapotheke*, *Dokumente & Geld*, *Technik*, *Strand & Baden*, *Autofahrt* und *Ferienwohnung* (definiert in `app/inc/templates_default.php`). Gelöschte Standardvorlagen lassen sich unter „Vorlagen verwalten“ wiederherstellen.
 - **Aufgaben vor der Abreise** (mit Fälligkeit relativ zum Abreisetag) und **Rückreise-Check** fürs Ferienhaus – jeweils mit Standardliste.
 - **Einkaufsliste**: Einträge als „muss noch gekauft werden“ markieren; abgehakt = gekauft.
 - **Tagesplan**: pro Urlaubstag ein **Essensplan** (morgens, mittags, nachmittags, abends – auch „auswärts essen“, mit optionaler Uhrzeit) und **Unternehmungen mit konkreter Uhrzeit** (von–bis, Bearbeiten per Antippen); dazu eine **Ideen-Sammlung** ohne festen Tag (Schlechtwetter-Ideen werden bei Regenvorhersage vorgeschlagen) und ein Überblick über alle Tage.

@@ -1100,7 +1100,7 @@
       },
     });
   }
-  const tplChips = (list, action) => `<div class="tpl-chips">${list.map((x) => `<button type="button" data-action="${action}" data-tpl="${x.id}">${icon(x.kind === 'person' ? 'user' : x.icon)}${esc(x.name)} <small>${x.count}</small></button>`).join('')}</div>`;
+  const tplChips = (list, action) => `<div class="tpl-chips">${list.map((x) => `<button type="button" data-action="${action}" data-tpl="${x.id}">${icon(x.icon || 'user')}${esc(x.name)} <small>${x.count}</small></button>`).join('')}</div>`;
   async function applyTemplateInto(cat) {
     let templates;
     try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
@@ -1111,10 +1111,12 @@
   async function manageTemplates() {
     let templates;
     try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
-    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.kind === 'person' ? 'user' : x.icon)}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
+    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.icon || 'user')}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
       <button class="icon-btn icon-btn--danger" type="button" data-action="tpl-del" data-tpl="${x.id}" aria-label="Vorlage ${esc(x.name)} löschen">${icon('trash-2')}</button></li>`).join('')}</ul>`
       : '<p class="empty-mini">Noch keine Vorlagen. Im Menü einer Kategorie (•••) findest du „Als Vorlage speichern“.</p>';
-    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen, z. B. „Felix immer“ oder „Kulturbeutel“.', submitLabel: null, body: `<div id="tpl-manage">${body()}</div>` });
+    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen. Fertig dabei sind Mann, Frau, Kleinkind und typische Sachlisten – eigene speicherst du im Menü einer Kategorie (•••).', submitLabel: null,
+      body: `<div id="tpl-manage">${body()}</div>`,
+      extraFoot: `<button class="btn btn--ghost" type="button" data-action="tpl-defaults">${icon('refresh-cw', 'icon icon--sm')}<span>Standardvorlagen wiederherstellen</span></button>` });
     dialog._tplRefresh = async () => { ({ templates } = await api('template.list')); $('#tpl-manage').innerHTML = body(); };
   }
 
@@ -2412,12 +2414,21 @@
       }
       case 'tpl-into': case 'tpl-new': {
         const tplId = Number(t.dataset.tpl);
-        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id };
+        const typed = a === 'tpl-new' ? $('#c-name')?.value.trim() : '';
+        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id, ...(typed ? { name: typed } : {}) };
         try {
           const res = await api('template.apply', payload);
           dialog.close();
           state.trip = res.trip; renderTrip({ animate: false }); syncNavCounts();
           toast(res.added ? `${plural(res.added, 'Eintrag', 'Einträge')} übernommen` : 'Alles aus der Vorlage war schon da', { type: res.added ? 'ok' : undefined });
+        } catch (err) { fail(err); }
+        break;
+      }
+      case 'tpl-defaults': {
+        try {
+          const { added } = await api('template.defaults');
+          await dialog._tplRefresh?.();
+          toast(added ? `${plural(added, 'Standardvorlage', 'Standardvorlagen')} wiederhergestellt` : 'Alle Standardvorlagen sind schon da', { type: added ? 'ok' : undefined });
         } catch (err) { fail(err); }
         break;
       }

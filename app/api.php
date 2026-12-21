@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/route.php';
 require __DIR__ . '/inc/docs.php';
+require __DIR__ . '/inc/templates_default.php';
 require __DIR__ . '/inc/weather.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -392,7 +393,7 @@ function delete_family(int $fid): void
     }
     q('DELETE FROM {families} WHERE id = ?', [$fid]);
     q('UPDATE {users} SET last_family_id = NULL WHERE last_family_id = ?', [$fid]);
-    foreach (['vault_hash', 'vault_fails', 'vault_locked_until'] as $k) {
+    foreach (['vault_hash', 'vault_fails', 'vault_locked_until', 'tpl_defaults'] as $k) {
         q('DELETE FROM {meta} WHERE k = ?', [$k . ':' . $fid]);
     }
 }
@@ -555,6 +556,7 @@ try {
 
         // ----- templates
         case 'template.list':
+            ensure_default_templates(fid());
             out(['templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'kind' => $r['kind'], 'icon' => $r['icon'], 'count' => count(json_decode($r['items_json'], true) ?: [])],
                 q('SELECT * FROM {templates} WHERE family_id = ? ORDER BY kind, name', [fid()])->fetchAll())]);
 
@@ -581,6 +583,9 @@ try {
             }
             out(['ok' => true, 'name' => $name, 'count' => count($items)]);
         }
+
+        case 'template.defaults':
+            out(['added' => install_default_templates(fid())]);
 
         case 'template.delete':
             q('DELETE FROM {templates} WHERE id = ? AND family_id = ?', [id_in($in), fid()]);
