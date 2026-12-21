@@ -3,6 +3,7 @@ declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/route.php';
 require __DIR__ . '/inc/docs.php';
+require __DIR__ . '/inc/templates_default.php';
 require __DIR__ . '/inc/weather.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -72,7 +73,7 @@ function id_in(array $in, string $key = 'id'): int
     return (int) $id;
 }
 
-const THEMES = ['sea', 'sun', 'forest', 'snow', 'city', 'dusk'];
+const THEMES = ['ocean', 'winter', 'sea', 'sun', 'forest', 'snow', 'city', 'dusk'];
 const CAT_ICONS = ['user', 'baby', 'dog', 'gamepad-2', 'laptop', 'apple', 'utensils', 'shirt', 'pill', 'bath', 'book-open', 'camera', 'umbrella', 'sun', 'tent', 'car', 'key-round', 'package', 'heart', 'house', 'mountain-snow', 'palmtree', 'tag', 'sparkles'];
 
 /** Parses German or plain money input: "1.500", "1.500,50", "23,5", "61", "12.99". */
@@ -90,6 +91,64 @@ function is_daily_clothing(string $name): bool
     return (bool) preg_match('/(?<!\p{L})(socke[n]?|strümpfe|strumpf|strumpfhose[n]?|kniestrümpfe|unterhose[n]?|unterhemd(en)?|unterwäsche|slips?|boxershorts|panties|t-?shirts?|shirts?|tops?|tanktops?|bodys?|bhs?)(?!\p{L})/iu', $name);
 }
 
+// ---------- Family guards ----------
+// Every record is reachable only through a trip (or template/memory/document) of the current family.
+
+function fid(): int
+{
+    $f = current_family_id();
+    if ($f === null) {
+        throw new ApiError('Du gehörst noch keiner Familie an. Löse zuerst einen Einladungscode ein.', 409);
+    }
+    return $f;
+}
+
+/** Trip id of a category of the current family (404 otherwise). */
+function cat_trip(int $catId): int
+{
+    $t = q('SELECT c.trip_id FROM {categories} c JOIN {trips} t ON t.id = c.trip_id WHERE c.id = ? AND t.family_id = ?', [$catId, fid()])->fetchColumn();
+    if (!$t) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+    return (int) $t;
+}
+
+function item_trip(int $itemId): int
+{
+    $t = q('SELECT c.trip_id FROM {items} i JOIN {categories} c ON c.id = i.category_id JOIN {trips} t ON t.id = c.trip_id WHERE i.id = ? AND t.family_id = ?', [$itemId, fid()])->fetchColumn();
+    if (!$t) throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
+    return (int) $t;
+}
+
+function detail_item(int $detailId): int
+{
+    $i = q('SELECT d.item_id FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id JOIN {trips} t ON t.id = c.trip_id
+            WHERE d.id = ? AND t.family_id = ?', [$detailId, fid()])->fetchColumn();
+    if (!$i) throw new ApiError('Dieses Detail gibt es nicht (mehr).', 404);
+    return (int) $i;
+}
+
+/** Trip id of a row in a table with a trip_id column (todos, expenses, meals, local_shop, activities). */
+function child_trip(string $table, int $id): int
+{
+    $t = q("SELECT x.trip_id FROM {{$table}} x JOIN {trips} t ON t.id = x.trip_id WHERE x.id = ? AND t.family_id = ?", [$id, fid()])->fetchColumn();
+    if (!$t) throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
+    return (int) $t;
+}
+
+function require_family_admin(): void
+{
+    fid();
+    if (family_role() !== 'admin') {
+        throw new ApiError('Das darf nur der Admin dieser Familie.', 403);
+    }
+}
+
+function require_operator(array $me): void
+{
+    if (empty($me['is_admin'])) {
+        throw new ApiError('Das darf nur der Betreiber der App.', 403);
+    }
+}
+
 // ---------- Loaders ----------
 
 function trips_list(): array
@@ -99,8 +158,9 @@ function trips_list(): array
                FROM {trips} t
                LEFT JOIN {categories} c ON c.trip_id = t.id
                LEFT JOIN {items} i ON i.category_id = c.id
+               WHERE t.family_id = ?
                GROUP BY t.id
-               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC')->fetchAll();
+               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [fid()])->fetchAll();
     return array_map(fn($r) => [
         'id' => (int) $r['id'],
         'name' => $r['name'],
@@ -116,13 +176,13 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time, budget,
-                   route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ?', [$id])->fetch();
+    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time,
+                   key_pickup, key_pickup_note, persons_closed, route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
     $t['id'] = (int) $t['id'];
-    $t['budget'] = $t['budget'] !== null ? (float) $t['budget'] : null;
+    $t['persons_closed'] = (bool) $t['persons_closed'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
     $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
     $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
@@ -178,7 +238,8 @@ function trip_full(int $id): array
         $s['items'] = $byCat[(int) $c['id']] ?? [];
         return $s;
     }, $cats);
-    $trip['documents'] = docs_for_trip($id);
+    $trip['docs_locked'] = !vault_unlocked();
+    $trip['documents'] = $trip['docs_locked'] ? [] : docs_for_trip(fid(), $id);
     $trip['todos'] = todos_for($id);
     $trip['expenses'] = expenses_for($id);
     $trip['plan'] = plan_for($id);
@@ -196,7 +257,7 @@ function plan_for(int $tripId): array
     return [
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
-            'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'],
+            'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'], 'time' => hm($r['meal_time']),
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'text' => $r['text'], 'bought' => (bool) $r['bought'],
@@ -204,17 +265,26 @@ function plan_for(int $tripId): array
         'activities' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'title' => $r['title'],
             'notes' => $r['notes'], 'bad_weather' => (bool) $r['bad_weather'], 'done' => (bool) $r['done'],
-        ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
+            'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
+        ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
     ];
+}
+
+/** Part of the day for a clock time (keeps the PDF and older views meaningful). */
+function act_slot_for(string $time): string
+{
+    $h = (int) substr($time, 0, 2);
+    return $h < 11 ? 'morning' : ($h < 14 ? 'noon' : ($h < 18 ? 'afternoon' : 'evening'));
+}
+
+function hm(?string $t): ?string
+{
+    return $t ? substr($t, 0, 5) : null;
 }
 
 function plan_trip_of(string $table, int $id): int
 {
-    $tripId = q("SELECT trip_id FROM {{$table}} WHERE id = ?", [$id])->fetchColumn();
-    if (!$tripId) {
-        throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
-    }
-    return (int) $tripId;
+    return child_trip($table, $id);
 }
 
 function day_in(array $in, bool $nullable): ?int
@@ -246,7 +316,7 @@ function expenses_for(int $tripId): array
 function memory_list(): array
 {
     return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'key' => $r['name_key'], 'category' => $r['category'], 'times' => (int) $r['times'], 'last_trip' => $r['last_trip']],
-        q('SELECT * FROM {forgot_memory} ORDER BY times DESC, updated_at DESC')->fetchAll());
+        q('SELECT * FROM {forgot_memory} WHERE family_id = ? ORDER BY times DESC, updated_at DESC', [fid()])->fetchAll());
 }
 
 function name_key(string $s): string
@@ -256,14 +326,14 @@ function name_key(string $s): string
 
 function memory_add(string $name, ?string $category, ?string $tripName): void
 {
-    q('INSERT INTO {forgot_memory} (name, name_key, category, last_trip) VALUES (?,?,?,?)
+    q('INSERT INTO {forgot_memory} (family_id, name, name_key, category, last_trip) VALUES (?,?,?,?,?)
        ON DUPLICATE KEY UPDATE times = times + 1, last_trip = VALUES(last_trip), category = COALESCE(VALUES(category), category)',
-        [mb_substr($name, 0, 150), name_key($name), $category, $tripName]);
+        [fid(), mb_substr($name, 0, 150), name_key($name), $category, $tripName]);
 }
 
 function trip_fingerprint(int $id): string
 {
-    $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.budget,
+    $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
@@ -272,14 +342,16 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {meals} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE trip_id = t.id OR trip_id IS NULL),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory})
-    ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE trip_id = t.id OR (trip_id IS NULL AND family_id = t.family_id)),
+        " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = t.family_id)
+    ) FROM {trips} t WHERE t.id = ? AND t.family_id = ?", [$id, fid()])->fetchColumn();
     return sha1((string) $row);
 }
 
 function item_full(int $id): array
 {
+    item_trip($id);
     $i = q('SELECT * FROM {items} WHERE id = ?', [$id])->fetch();
     if (!$i) {
         throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
@@ -313,21 +385,28 @@ function copy_trip_contents(int $from, int $to, bool $resetPacked): void
     }
 }
 
-function users_list(): array
+/** Deletes a family with all its trips, documents (incl. files), templates and invitations. */
+function delete_family(int $fid): void
 {
-    return array_map(fn($u) => [
-        'id' => (int) $u['id'],
-        'username' => $u['username'],
-        'display_name' => $u['display_name'],
-        'is_admin' => (bool) $u['is_admin'],
-        'created_at' => $u['created_at'],
-    ], q('SELECT id, username, display_name, is_admin, created_at FROM {users} ORDER BY is_admin DESC, display_name')->fetchAll());
+    foreach (q('SELECT stored_name FROM {documents} WHERE family_id = ?', [$fid])->fetchAll() as $r) {
+        delete_doc_file($r['stored_name']);
+    }
+    q('DELETE FROM {families} WHERE id = ?', [$fid]);
+    q('UPDATE {users} SET last_family_id = NULL WHERE last_family_id = ?', [$fid]);
+    foreach (['vault_hash', 'vault_fails', 'vault_locked_until', 'tpl_defaults'] as $k) {
+        q('DELETE FROM {meta} WHERE k = ?', [$k . ':' . $fid]);
+    }
 }
 
-function require_admin(array $me): void
+function vault_state(): array
 {
-    if (empty($me['is_admin'])) {
-        throw new ApiError('Nur der Admin darf Benutzer verwalten.', 403);
+    return ['set' => vault_is_set(), 'unlocked' => vault_unlocked(), 'until' => vault_until(), 'locked_for' => vault_lock_seconds()];
+}
+
+function require_vault(): void
+{
+    if (!vault_unlocked()) {
+        throw new ApiError('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
     }
 }
 
@@ -347,18 +426,25 @@ try {
     if (!check_csrf($_SERVER['HTTP_X_CSRF_TOKEN'] ?? null)) {
         throw new ApiError('Sicherheits-Token ungültig. Bitte lade die Seite neu.', 419);
     }
-    session_write_close();
-
     $in = json_decode((string) file_get_contents('php://input'), true);
     if (!is_array($in)) {
         throw new ApiError('Ungültige Anfrage.');
     }
     $action = (string) ($in['action'] ?? '');
+    if (!str_starts_with($action, 'vault.') && !in_array($action, ['family.switch', 'family.redeem', 'family.leave', 'family.delete'], true)) {
+        session_write_close(); // only these actions write to the session
+    }
 
     switch ($action) {
-        case 'bootstrap':
+        case 'bootstrap': {
+            $fid = current_family_id();
+            $fams = user_families((int) $me['id']);
+            $cur = null;
+            foreach ($fams as $f) if ($f['id'] === $fid) $cur = $f;
             out(['me' => ['id' => (int) $me['id'], 'username' => $me['username'], 'display_name' => $me['display_name'], 'is_admin' => (bool) $me['is_admin']],
-                 'trips' => trips_list(), 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION]);
+                 'families' => $fams, 'family' => $cur,
+                 'trips' => $fid ? trips_list() : [], 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION, 'vault' => vault_state()]);
+        }
 
         case 'trips.list':
             out(['trips' => trips_list()]);
@@ -375,10 +461,11 @@ try {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
             db()->beginTransaction();
-            q('INSERT INTO {trips} (name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
-                [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
+            q('INSERT INTO {trips} (family_id, name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, key_pickup, key_pickup_note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+                [fid(), $name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $me['id']]);
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $me['id']]);
             $id = (int) db()->lastInsertId();
             if (!empty($in['copy_from'])) {
                 trip_row(id_in($in, 'copy_from'));
@@ -398,14 +485,16 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
-            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=? WHERE id=?',
+            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, key_pickup=?, key_pickup_note=? WHERE id=?',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $id]);
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'),
+                 str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $id]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
 
         case 'trip.delete':
+            trip_row(id_in($in));
             delete_trip_doc_files(id_in($in));
             q('DELETE FROM {trips} WHERE id = ?', [id_in($in)]);
             out(['trips' => trips_list()]);
@@ -429,12 +518,16 @@ try {
         }
 
         case 'docs.list':
-            out(['documents' => docs_for_trip(isset($in['trip_id']) && $in['trip_id'] ? id_in($in, 'trip_id') : null),
+            require_vault();
+            $docTrip = isset($in['trip_id']) && $in['trip_id'] ? id_in($in, 'trip_id') : null;
+            if ($docTrip) trip_row($docTrip);
+            out(['documents' => docs_for_trip(fid(), $docTrip),
                  'trips' => array_map(fn($t) => ['id' => $t['id'], 'name' => $t['name']], trips_list())]);
 
         case 'doc.delete': {
+            require_vault();
             $id = id_in($in);
-            $d = q('SELECT stored_name FROM {documents} WHERE id = ?', [$id])->fetch();
+            $d = q('SELECT stored_name FROM {documents} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
             if ($d) {
                 delete_doc_file($d['stored_name']);
                 q('DELETE FROM {documents} WHERE id = ?', [$id]);
@@ -443,15 +536,14 @@ try {
         }
 
         case 'trip.sync':
+            trip_row(id_in($in));
             out(['fp' => trip_fingerprint(id_in($in))]);
 
-        case 'trip.budget': {
+        case 'trip.persons_closed': {
             $id = id_in($in);
             trip_row($id);
-            $b = $in['budget'] ?? null;
-            $b = ($b === null || $b === '') ? null : round(max(0, money_in($b)), 2);
-            q('UPDATE {trips} SET budget = ? WHERE id = ?', [$b, $id]);
-            out(['budget' => $b]);
+            q('UPDATE {trips} SET persons_closed = ? WHERE id = ?', [!empty($in['closed']) ? 1 : 0, $id]);
+            out(['persons_closed' => !empty($in['closed'])]);
         }
 
         case 'weather.get': {
@@ -464,13 +556,14 @@ try {
 
         // ----- templates
         case 'template.list':
+            ensure_default_templates(fid());
             out(['templates' => array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'kind' => $r['kind'], 'icon' => $r['icon'], 'count' => count(json_decode($r['items_json'], true) ?: [])],
-                q('SELECT * FROM {templates} ORDER BY kind, name')->fetchAll())]);
+                q('SELECT * FROM {templates} WHERE family_id = ? ORDER BY kind, name', [fid()])->fetchAll())]);
 
         case 'template.save': {
             $catId = id_in($in, 'category_id');
+            cat_trip($catId);
             $c = q('SELECT * FROM {categories} WHERE id = ?', [$catId])->fetch();
-            if (!$c) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
             $name = str_in($in, 'name', 100, false, 'Der Name') ?? $c['name'];
             $items = [];
             foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$catId])->fetchAll() as $i) {
@@ -479,31 +572,34 @@ try {
                     'details' => array_column(q('SELECT text FROM {item_details} WHERE item_id = ? ORDER BY sort, id', [$i['id']])->fetchAll(), 'text'),
                 ];
             }
-            $existing = q('SELECT id FROM {templates} WHERE name = ?', [$name])->fetchColumn();
+            $existing = q('SELECT id FROM {templates} WHERE name = ? AND family_id = ?', [$name, fid()])->fetchColumn();
             if ($existing && empty($in['overwrite'])) {
                 out(['exists' => true, 'name' => $name]);
             }
             if ($existing) {
                 q('UPDATE {templates} SET kind=?, icon=?, items_json=? WHERE id=?', [$c['kind'], $c['icon'], json_encode($items, JSON_UNESCAPED_UNICODE), $existing]);
             } else {
-                q('INSERT INTO {templates} (name, kind, icon, items_json) VALUES (?,?,?,?)', [$name, $c['kind'], $c['icon'], json_encode($items, JSON_UNESCAPED_UNICODE)]);
+                q('INSERT INTO {templates} (family_id, name, kind, icon, items_json) VALUES (?,?,?,?,?)', [fid(), $name, $c['kind'], $c['icon'], json_encode($items, JSON_UNESCAPED_UNICODE)]);
             }
             out(['ok' => true, 'name' => $name, 'count' => count($items)]);
         }
 
+        case 'template.defaults':
+            out(['added' => install_default_templates(fid())]);
+
         case 'template.delete':
-            q('DELETE FROM {templates} WHERE id = ?', [id_in($in)]);
+            q('DELETE FROM {templates} WHERE id = ? AND family_id = ?', [id_in($in), fid()]);
             out(['ok' => true]);
 
         case 'template.apply': {
             // Creates a new category from a template, or adds missing items to an existing category.
-            $tpl = q('SELECT * FROM {templates} WHERE id = ?', [id_in($in, 'template_id')])->fetch();
+            $tpl = q('SELECT * FROM {templates} WHERE id = ? AND family_id = ?', [id_in($in, 'template_id'), fid()])->fetch();
             if (!$tpl) throw new ApiError('Diese Vorlage gibt es nicht (mehr).', 404);
             $items = json_decode($tpl['items_json'], true) ?: [];
             db()->beginTransaction();
             if (!empty($in['category_id'])) {
                 $catId = id_in($in, 'category_id');
-                if (!q('SELECT 1 FROM {categories} WHERE id = ?', [$catId])->fetchColumn()) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+                cat_trip($catId);
             } else {
                 $tripId = id_in($in, 'trip_id');
                 trip_row($tripId);
@@ -536,7 +632,7 @@ try {
         }
 
         case 'memory.delete':
-            q('DELETE FROM {forgot_memory} WHERE id = ?', [id_in($in)]);
+            q('DELETE FROM {forgot_memory} WHERE id = ? AND family_id = ?', [id_in($in), fid()]);
             out(['memory' => memory_list()]);
 
         // ----- to-dos (before departure / return check)
@@ -575,6 +671,7 @@ try {
 
         case 'todo.update': {
             $id = id_in($in);
+            child_trip('todos', $id);
             $td = q('SELECT * FROM {todos} WHERE id = ?', [$id])->fetch();
             if (!$td) throw new ApiError('Diese Aufgabe gibt es nicht (mehr).', 404);
             if (array_key_exists('text', $in)) q('UPDATE {todos} SET text = ? WHERE id = ?', [str_in($in, 'text', 200, true, 'Die Aufgabe'), $id]);
@@ -585,7 +682,7 @@ try {
 
         case 'todo.delete': {
             $id = id_in($in);
-            $tripId = (int) q('SELECT trip_id FROM {todos} WHERE id = ?', [$id])->fetchColumn();
+            $tripId = child_trip('todos', $id);
             q('DELETE FROM {todos} WHERE id = ?', [$id]);
             out(['todos' => $tripId ? todos_for($tripId) : []]);
         }
@@ -604,7 +701,7 @@ try {
 
         case 'expense.delete': {
             $id = id_in($in);
-            $tripId = (int) q('SELECT trip_id FROM {expenses} WHERE id = ?', [$id])->fetchColumn();
+            $tripId = child_trip('expenses', $id);
             q('DELETE FROM {expenses} WHERE id = ?', [$id]);
             out(['expenses' => $tripId ? expenses_for($tripId) : []]);
         }
@@ -618,6 +715,7 @@ try {
             $title = str_in($in, 'title', 150, false, 'Das Gericht') ?? '';
             $notes = str_in($in, 'notes', 2000, false, 'Die Notiz');
             $eatOut = !empty($in['eat_out']) ? 1 : 0;
+            $mealTime = time_in($in, 'time');
             $lines = [];
             foreach (preg_split('/\R/u', (string) ($in['ingredients'] ?? '')) as $l) {
                 $l = trim(preg_replace('/^[-•*\s]+/u', '', $l));
@@ -625,15 +723,15 @@ try {
             }
             $lines = array_slice(array_values(array_unique($lines)), 0, 60);
             $meal = q('SELECT * FROM {meals} WHERE trip_id = ? AND day_no = ? AND slot = ?', [$tripId, $day, $slot])->fetch();
-            if ($title === '' && !$lines && !$eatOut && ($notes ?? '') === '') {
+            if ($title === '' && !$lines && !$eatOut && ($notes ?? '') === '' && $mealTime === null) {
                 if ($meal) q('DELETE FROM {meals} WHERE id = ?', [$meal['id']]);
                 out(['plan' => plan_for($tripId)]);
             }
             if ($meal) {
-                q('UPDATE {meals} SET title = ?, notes = ?, eat_out = ? WHERE id = ?', [$title, $notes, $eatOut, $meal['id']]);
+                q('UPDATE {meals} SET title = ?, notes = ?, eat_out = ?, meal_time = ? WHERE id = ?', [$title, $notes, $eatOut, $mealTime, $meal['id']]);
                 $mealId = (int) $meal['id'];
             } else {
-                q('INSERT INTO {meals} (trip_id, day_no, slot, title, notes, eat_out) VALUES (?,?,?,?,?,?)', [$tripId, $day, $slot, $title, $notes, $eatOut]);
+                q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, notes, eat_out) VALUES (?,?,?,?,?,?,?)', [$tripId, $day, $slot, $mealTime, $title, $notes, $eatOut]);
                 $mealId = (int) db()->lastInsertId();
             }
             // Sync ingredients into the shopping list; keep "bought" for lines that stay.
@@ -689,12 +787,16 @@ try {
             $tripId = $id ? plan_trip_of('activities', $id) : id_in($in, 'trip_id');
             trip_row($tripId);
             $slot = in_array($in['slot'] ?? 'day', ACT_SLOTS, true) ? ($in['slot'] ?? 'day') : 'day';
-            $vals = [day_in($in, true), $slot, str_in($in, 'title', 150, true, 'Die Unternehmung'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
+            $start = time_in($in, 'start_time');
+            $end = $start ? time_in($in, 'end_time') : null;
+            if ($start && $end && $end <= $start) throw new ApiError('Das Ende liegt vor dem Beginn.');
+            if ($start) $slot = act_slot_for($start);
+            $vals = [day_in($in, true), $slot, $start, $end, str_in($in, 'title', 150, true, 'Die Unternehmung'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
             if ($id) {
-                q('UPDATE {activities} SET day_no = ?, slot = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
+                q('UPDATE {activities} SET day_no = ?, slot = ?, start_time = ?, end_time = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
             } else {
                 $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activities} WHERE trip_id = ?', [$tripId])->fetchColumn();
-                q('INSERT INTO {activities} (trip_id, day_no, slot, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort]);
+                q('INSERT INTO {activities} (trip_id, day_no, slot, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort]);
             }
             out(['plan' => plan_for($tripId)]);
         }
@@ -715,6 +817,7 @@ try {
 
         case 'trip.reset': {
             $id = id_in($in);
+            trip_row($id);
             q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.packed = 0 WHERE c.trip_id = ?', [$id]);
             q('UPDATE {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id SET d.done = 0 WHERE c.trip_id = ?', [$id]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
@@ -733,6 +836,7 @@ try {
 
         case 'category.update': {
             $id = id_in($in);
+            cat_trip($id);
             $kind = ($in['kind'] ?? '') === 'person' ? 'person' : 'thing';
             $icon = in_array($in['icon'] ?? '', CAT_ICONS, true) ? $in['icon'] : ($kind === 'person' ? 'user' : 'package');
             q('UPDATE {categories} SET name=?, kind=?, icon=? WHERE id=?', [str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, $id]);
@@ -742,22 +846,21 @@ try {
         }
 
         case 'category.delete':
+            cat_trip(id_in($in));
             q('DELETE FROM {categories} WHERE id = ?', [id_in($in)]);
             out(['ok' => true]);
 
         case 'category.reorder': {
             $ids = array_values(array_filter(array_map('intval', (array) ($in['ids'] ?? []))));
             foreach ($ids as $pos => $cid) {
-                q('UPDATE {categories} SET sort = ? WHERE id = ?', [$pos, $cid]);
+                q('UPDATE {categories} c JOIN {trips} t ON t.id = c.trip_id SET c.sort = ? WHERE c.id = ? AND t.family_id = ?', [$pos, $cid, fid()]);
             }
             out(['ok' => true]);
         }
 
         case 'item.create': {
             $catId = id_in($in, 'category_id');
-            if (!q('SELECT 1 FROM {categories} WHERE id = ?', [$catId])->fetchColumn()) {
-                throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
-            }
+            cat_trip($catId);
             $name = str_in($in, 'name', 150, true, 'Der Name');
             $qty = str_in($in, 'quantity', 30, false, 'Die Menge');
             // Daily-worn clothing counts per day automatically, unless a total was typed ("14 Socken") or per_day was given.
@@ -784,8 +887,8 @@ try {
                     $meta = q('SELECT c.name AS cat, t.name AS trip FROM {categories} c JOIN {trips} t ON t.id = c.trip_id WHERE c.id = ?', [$cur['category_id']])->fetch();
                     memory_add($cur['name'], $meta['cat'] ?? null, $meta['trip'] ?? null);
                 } elseif (empty($in['forgotten']) && $cur['forgotten']) {
-                    q('UPDATE {forgot_memory} SET times = times - 1 WHERE name_key = ?', [name_key($cur['name'])]);
-                    q('DELETE FROM {forgot_memory} WHERE times <= 0');
+                    q('UPDATE {forgot_memory} SET times = times - 1 WHERE name_key = ? AND family_id = ?', [name_key($cur['name']), fid()]);
+                    q('DELETE FROM {forgot_memory} WHERE times <= 0 AND family_id = ?', [fid()]);
                 }
             }
             if (array_key_exists('packed', $in)) { $fields[] = 'packed=?'; $params[] = !empty($in['packed']) ? 1 : 0; }
@@ -803,6 +906,7 @@ try {
         }
 
         case 'item.delete':
+            item_trip(id_in($in));
             q('DELETE FROM {items} WHERE id = ?', [id_in($in)]);
             out(['ok' => true]);
 
@@ -816,8 +920,8 @@ try {
 
         case 'detail.update': {
             $id = id_in($in);
+            detail_item($id);
             $d = q('SELECT * FROM {item_details} WHERE id = ?', [$id])->fetch();
-            if (!$d) throw new ApiError('Dieses Detail gibt es nicht (mehr).', 404);
             if (array_key_exists('text', $in)) q('UPDATE {item_details} SET text=? WHERE id=?', [str_in($in, 'text', 200, true, 'Das Detail'), $id]);
             if (array_key_exists('done', $in)) q('UPDATE {item_details} SET done=? WHERE id=?', [!empty($in['done']) ? 1 : 0, $id]);
             out(['item' => item_full((int) $d['item_id'])]);
@@ -825,56 +929,247 @@ try {
 
         case 'detail.delete': {
             $id = id_in($in);
-            $itemId = (int) q('SELECT item_id FROM {item_details} WHERE id = ?', [$id])->fetchColumn();
+            $itemId = detail_item($id);
             q('DELETE FROM {item_details} WHERE id = ?', [$id]);
             out(['item' => $itemId ? item_full($itemId) : null]);
         }
 
-        case 'me.password': {
-            $row = q('SELECT password_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
-            if (!password_verify((string) ($in['current'] ?? ''), $row['password_hash'])) {
-                throw new ApiError('Das aktuelle Passwort stimmt nicht.');
+        case 'me.pin': {
+            $row = q('SELECT pin_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
+            if (!$row['pin_hash'] || !password_verify((string) ($in['current'] ?? ''), $row['pin_hash'])) {
+                throw new ApiError('Die aktuelle PIN stimmt nicht.');
             }
             $new = (string) ($in['new'] ?? '');
-            if (mb_strlen($new) < 8) throw new ApiError('Das neue Passwort braucht mindestens 8 Zeichen.');
-            q('UPDATE {users} SET password_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
+            if ($p = pin_problem($new)) throw new ApiError($p);
+            q('UPDATE {users} SET pin_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
+            remember_revoke_others((int) $me['id']);
             out(['ok' => true]);
         }
 
-        case 'users.list':
-            require_admin($me);
-            out(['users' => users_list()]);
+        // ----- emergency folder password (vault)
+        case 'vault.status':
+            out(['vault' => vault_state()]);
 
-        case 'users.create': {
-            require_admin($me);
+        case 'vault.unlock': {
+            $err = vault_unlock((string) ($in['password'] ?? ''));
+            if ($err) throw new ApiError($err, 403);
+            out(['vault' => vault_state()]);
+        }
+
+        case 'vault.lock':
+            vault_close_session();
+            out(['vault' => vault_state()]);
+
+        case 'vault.set': {
+            fid();
+            $new = (string) ($in['new'] ?? '');
+            if (mb_strlen($new) < 6) throw new ApiError('Das Passwort der Notfallmappe braucht mindestens 6 Zeichen.');
+            if (mb_strlen($new) > 200) throw new ApiError('Das Passwort ist zu lang.');
+            if (vault_is_set()) {
+                // Changing needs the current password (counts as an unlock attempt).
+                $err = vault_unlock((string) ($in['current'] ?? ''));
+                if ($err) throw new ApiError($err, 403);
+            }
+            set_setting(vkey('vault_hash'), password_hash($new, PASSWORD_DEFAULT));
+            set_setting(vkey('vault_fails'), '0');
+            vault_open_session();
+            out(['vault' => vault_state()]);
+        }
+
+        // ----- families
+        case 'family.switch': {
+            if (!switch_family(id_in($in))) throw new ApiError('Dieser Familie gehörst du nicht an.', 403);
+            out(['ok' => true]);
+        }
+
+        case 'family.redeem': {
+            $inv = find_invite((string) ($in['code'] ?? ''));
+            if (!$inv) throw new ApiError('Dieser Einladungscode ist ungültig, abgelaufen oder schon verbraucht.', 404);
+            if ($inv['family_id'] !== null && q('SELECT 1 FROM {family_members} WHERE family_id = ? AND user_id = ?', [$inv['family_id'], $me['id']])->fetchColumn()) {
+                throw new ApiError('Du bist bereits Mitglied der Familie „' . $inv['family_name'] . '“.');
+            }
+            try {
+                $newFid = redeem_invite($inv, (int) $me['id'], $inv['family_id'] === null ? str_in($in, 'family_name', 100, true, 'Der Name der Familie') : null);
+            } catch (RuntimeException $e) {
+                throw new ApiError($e->getMessage());
+            }
+            switch_family($newFid);
+            out(['ok' => true]);
+        }
+
+        case 'family.check_code': {
+            $inv = find_invite((string) ($in['code'] ?? ''));
+            if (!$inv) throw new ApiError('Dieser Einladungscode ist ungültig, abgelaufen oder schon verbraucht.', 404);
+            out(['new_family' => $inv['family_id'] === null, 'family_name' => $inv['family_name']]);
+        }
+
+        case 'family.info': {
+            $fid = fid();
+            $admin = family_role() === 'admin';
+            $members = array_map(fn($r) => ['id' => (int) $r['id'], 'username' => $r['username'], 'display_name' => $r['display_name'], 'role' => $r['role'],
+                    'only_here' => (int) $r['n'] === 1 && !$r['is_admin']],
+                q('SELECT u.id, u.username, u.display_name, u.is_admin, m.role, (SELECT COUNT(*) FROM {family_members} x WHERE x.user_id = u.id) AS n
+                   FROM {family_members} m JOIN {users} u ON u.id = m.user_id WHERE m.family_id = ? ORDER BY m.role, u.display_name', [$fid])->fetchAll());
+            $invites = $admin ? array_map(fn($r) => ['code' => $r['code'], 'note' => $r['note'], 'uses' => (int) $r['uses'], 'max_uses' => (int) $r['max_uses'], 'expires_at' => $r['expires_at']],
+                q('SELECT * FROM {invites} WHERE family_id = ? AND expires_at > NOW() AND uses < max_uses ORDER BY created_at DESC', [$fid])->fetchAll()) : [];
+            $name = q('SELECT name FROM {families} WHERE id = ?', [$fid])->fetchColumn();
+            out(['family' => ['id' => $fid, 'name' => $name, 'role' => family_role()], 'members' => $members, 'invites' => $invites]);
+        }
+
+        case 'family.rename':
+            require_family_admin();
+            q('UPDATE {families} SET name = ? WHERE id = ?', [str_in($in, 'name', 100, true, 'Der Name der Familie'), fid()]);
+            out(['ok' => true]);
+
+        case 'family.invite': {
+            require_family_admin();
+            $days = max(1, min(30, (int) ($in['days'] ?? 14)));
+            $code = invite_code();
+            q('INSERT INTO {invites} (code, family_id, note, created_by, max_uses, expires_at) VALUES (?,?,?,?,?, NOW() + INTERVAL ? DAY)',
+                [$code, fid(), str_in($in, 'note', 100, false, 'Die Notiz'), $me['id'], max(1, min(50, (int) ($in['max_uses'] ?? 10))), $days]);
+            out(['code' => $code]);
+        }
+
+        case 'family.invite_delete':
+            require_family_admin();
+            q('DELETE FROM {invites} WHERE code = ? AND family_id = ?', [normalize_code((string) ($in['code'] ?? '')), fid()]);
+            out(['ok' => true]);
+
+        case 'family.member_create': {
+            // For children or relatives without their own device setup: the family admin creates the account directly.
+            require_family_admin();
             $username = str_in($in, 'username', 60, true, 'Der Benutzername');
             if (!preg_match('/^[A-Za-z0-9._\-]{3,60}$/', $username)) throw new ApiError('Benutzername: 3–60 Zeichen, nur Buchstaben, Ziffern, . _ -');
             $name = str_in($in, 'display_name', 100, true, 'Der Anzeigename');
-            $pw = (string) ($in['password'] ?? '');
-            if (mb_strlen($pw) < 8) throw new ApiError('Das Passwort braucht mindestens 8 Zeichen.');
+            $pin = (string) ($in['pin'] ?? '');
+            if ($p = pin_problem($pin)) throw new ApiError('Start-PIN: ' . $p);
             if (q('SELECT 1 FROM {users} WHERE username = ?', [$username])->fetchColumn()) throw new ApiError('Diesen Benutzernamen gibt es schon.');
-            q('INSERT INTO {users} (username, display_name, password_hash, is_admin) VALUES (?,?,?,0)', [$username, $name, password_hash($pw, PASSWORD_DEFAULT)]);
-            out(['users' => users_list()]);
+            db()->beginTransaction();
+            q('INSERT INTO {users} (username, display_name, password_hash, pin_hash, is_admin, last_family_id) VALUES (?,?,?,?,0,?)',
+                [$username, $name, password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), password_hash($pin, PASSWORD_DEFAULT), fid()]);
+            q('INSERT INTO {family_members} (family_id, user_id, role) VALUES (?,?,\'member\')', [fid(), (int) db()->lastInsertId()]);
+            db()->commit();
+            out(['ok' => true]);
         }
 
-        case 'users.update': {
-            require_admin($me);
-            $id = id_in($in);
-            if (array_key_exists('display_name', $in)) q('UPDATE {users} SET display_name=? WHERE id=?', [str_in($in, 'display_name', 100, true, 'Der Anzeigename'), $id]);
-            if (!empty($in['password'])) {
-                if (mb_strlen((string) $in['password']) < 8) throw new ApiError('Das Passwort braucht mindestens 8 Zeichen.');
-                q('UPDATE {users} SET password_hash=? WHERE id=?', [password_hash((string) $in['password'], PASSWORD_DEFAULT), $id]);
+        case 'family.member_update': {
+            require_family_admin();
+            $uid = id_in($in, 'user_id');
+            $m = q('SELECT m.role, u.is_admin, (SELECT COUNT(*) FROM {family_members} x WHERE x.user_id = u.id) AS n
+                    FROM {family_members} m JOIN {users} u ON u.id = m.user_id WHERE m.family_id = ? AND m.user_id = ?', [fid(), $uid])->fetch();
+            if (!$m) throw new ApiError('Diese Person gehört nicht zur Familie.', 404);
+            if (isset($in['role'])) {
+                $role = $in['role'] === 'admin' ? 'admin' : 'member';
+                if ($role === 'member' && $m['role'] === 'admin' && (int) q("SELECT COUNT(*) FROM {family_members} WHERE family_id = ? AND role = 'admin'", [fid()])->fetchColumn() < 2) {
+                    throw new ApiError('Die Familie braucht mindestens einen Admin.');
+                }
+                q('UPDATE {family_members} SET role = ? WHERE family_id = ? AND user_id = ?', [$role, fid(), $uid]);
             }
-            out(['users' => users_list()]);
+            if (!empty($in['pin']) || array_key_exists('display_name', $in)) {
+                // Only for accounts that belong to this family alone – otherwise another family's admin could take them over.
+                if ($uid !== (int) $me['id'] && ((int) $m['n'] !== 1 || $m['is_admin'])) {
+                    throw new ApiError('Diese Person ist auch in einer anderen Familie. PIN und Namen kann dort nur sie selbst oder der Betreiber ändern.', 403);
+                }
+                if (array_key_exists('display_name', $in)) q('UPDATE {users} SET display_name = ? WHERE id = ?', [str_in($in, 'display_name', 100, true, 'Der Anzeigename'), $uid]);
+                if (!empty($in['pin'])) {
+                    if ($p = pin_problem((string) $in['pin'])) throw new ApiError($p);
+                    q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash((string) $in['pin'], PASSWORD_DEFAULT), $uid]);
+                    if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+                }
+            }
+            out(['ok' => true]);
         }
 
-        case 'users.delete': {
-            require_admin($me);
-            $id = id_in($in);
-            if ($id === (int) $me['id']) throw new ApiError('Du kannst dein eigenes Admin-Konto nicht löschen.');
-            q('DELETE FROM {users} WHERE id = ? AND is_admin = 0', [$id]);
-            out(['users' => users_list()]);
+        case 'family.member_remove': {
+            require_family_admin();
+            $uid = id_in($in, 'user_id');
+            if ($uid === (int) $me['id']) throw new ApiError('Um selbst auszutreten, nutze „Familie verlassen“.');
+            q('DELETE FROM {family_members} WHERE family_id = ? AND user_id = ?', [fid(), $uid]);
+            // An account that now belongs to no family and is not the operator is removed completely.
+            if (!q('SELECT 1 FROM {family_members} WHERE user_id = ?', [$uid])->fetchColumn()) {
+                q('DELETE FROM {users} WHERE id = ? AND is_admin = 0', [$uid]);
+            }
+            out(['ok' => true]);
         }
+
+        case 'family.leave': {
+            $fid = fid();
+            $others = (int) q('SELECT COUNT(*) FROM {family_members} WHERE family_id = ? AND user_id <> ?', [$fid, $me['id']])->fetchColumn();
+            if ($others === 0) throw new ApiError('Du bist das letzte Mitglied. Lösche die Familie stattdessen (Familie verwalten → Familie löschen).');
+            if (family_role() === 'admin' && (int) q("SELECT COUNT(*) FROM {family_members} WHERE family_id = ? AND role = 'admin'", [$fid])->fetchColumn() < 2) {
+                throw new ApiError('Du bist der einzige Admin. Mach zuerst ein anderes Mitglied zum Admin.');
+            }
+            q('DELETE FROM {family_members} WHERE family_id = ? AND user_id = ?', [$fid, $me['id']]);
+            unset($_SESSION['fid']);
+            q('UPDATE {users} SET last_family_id = NULL WHERE id = ?', [$me['id']]);
+            out(['ok' => true]);
+        }
+
+        case 'family.delete': {
+            require_family_admin();
+            $fid = fid();
+            $name = (string) q('SELECT name FROM {families} WHERE id = ?', [$fid])->fetchColumn();
+            if (trim((string) ($in['confirm'] ?? '')) !== $name) throw new ApiError('Bitte gib zur Bestätigung den Namen der Familie genau ein.');
+            delete_family($fid);
+            unset($_SESSION['fid']);
+            out(['ok' => true]);
+        }
+
+        // ----- operator (whoever runs the app)
+        case 'admin.overview': {
+            require_operator($me);
+            $families = array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'members' => (int) $r['members'], 'trips' => (int) $r['trips'], 'created_at' => $r['created_at']],
+                q('SELECT f.id, f.name, f.created_at, (SELECT COUNT(*) FROM {family_members} m WHERE m.family_id = f.id) AS members,
+                          (SELECT COUNT(*) FROM {trips} t WHERE t.family_id = f.id) AS trips FROM {families} f ORDER BY f.name')->fetchAll());
+            $users = array_map(fn($r) => ['id' => (int) $r['id'], 'username' => $r['username'], 'display_name' => $r['display_name'], 'is_admin' => (bool) $r['is_admin'], 'families' => $r['fams']],
+                q("SELECT u.id, u.username, u.display_name, u.is_admin,
+                          (SELECT GROUP_CONCAT(f.name ORDER BY f.name SEPARATOR ', ') FROM {family_members} m JOIN {families} f ON f.id = m.family_id WHERE m.user_id = u.id) AS fams
+                   FROM {users} u ORDER BY u.display_name")->fetchAll());
+            $invites = array_map(fn($r) => ['code' => $r['code'], 'note' => $r['note'], 'expires_at' => $r['expires_at']],
+                q('SELECT * FROM {invites} WHERE family_id IS NULL AND expires_at > NOW() AND uses < max_uses ORDER BY created_at DESC')->fetchAll());
+            out(['families' => $families, 'users' => $users, 'invites' => $invites]);
+        }
+
+        case 'admin.invite': {
+            require_operator($me);
+            $code = invite_code();
+            q('INSERT INTO {invites} (code, family_id, note, created_by, max_uses, expires_at) VALUES (?, NULL, ?, ?, 1, NOW() + INTERVAL ? DAY)',
+                [$code, str_in($in, 'note', 100, false, 'Die Notiz'), $me['id'], max(1, min(60, (int) ($in['days'] ?? 30)))]);
+            out(['code' => $code]);
+        }
+
+        case 'admin.invite_delete':
+            require_operator($me);
+            q('DELETE FROM {invites} WHERE code = ? AND family_id IS NULL', [normalize_code((string) ($in['code'] ?? ''))]);
+            out(['ok' => true]);
+
+        case 'admin.user_pin': {
+            require_operator($me);
+            $uid = id_in($in);
+            $pin = (string) ($in['pin'] ?? '');
+            if ($p = pin_problem($pin)) throw new ApiError($p);
+            q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $uid]);
+            if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+            out(['ok' => true]);
+        }
+
+        case 'admin.user_delete': {
+            require_operator($me);
+            $uid = id_in($in);
+            if ($uid === (int) $me['id']) throw new ApiError('Du kannst dein eigenes Betreiber-Konto nicht löschen.');
+            // Families in which this person is the only admin get another member as admin.
+            foreach (q("SELECT family_id FROM {family_members} WHERE user_id = ? AND role = 'admin'", [$uid])->fetchAll() as $r) {
+                $n = (int) q("SELECT COUNT(*) FROM {family_members} WHERE family_id = ? AND role = 'admin'", [$r['family_id']])->fetchColumn();
+                if ($n < 2) q("UPDATE {family_members} SET role = 'admin' WHERE family_id = ? AND user_id <> ? ORDER BY user_id LIMIT 1", [$r['family_id'], $uid]);
+            }
+            q('DELETE FROM {users} WHERE id = ?', [$uid]);
+            out(['ok' => true]);
+        }
+
+        case 'admin.family_delete':
+            require_operator($me);
+            delete_family(id_in($in));
+            out(['ok' => true]);
 
         default:
             throw new ApiError('Unbekannte Aktion.', 404);

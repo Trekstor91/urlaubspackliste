@@ -17,6 +17,7 @@
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
     filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
+    vault: { set: false, unlocked: false, until: null, locked_for: 0 },
   };
 
   // ---------------------------------------------------------------- scene illustrations (authored SVG)
@@ -66,6 +67,31 @@
       <rect width="400" height="240" fill="#ece6f3" opacity=".75"/>
       <g fill="#5d5287">${[[150, 120, 30], [184, 90, 26], [214, 140, 34], [252, 70, 28], [284, 110, 40], [328, 60, 26], [358, 130, 40]].map(([x, y, w]) => `<rect x="${x}" y="${y}" width="${w}" height="${240 - y}" rx="2"/>`).join('')}</g>
       <g fill="#f6d77a" opacity=".85">${Array.from({ length: 26 }, (_, n) => `<rect x="${156 + (n * 37) % 230}" y="${130 + (n * 23) % 90}" width="5" height="6"/>`).join('')}</g>`),
+    ocean: svgWrap(`
+      <defs><linearGradient id="oc-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7fd3f0"/><stop offset=".6" stop-color="#c8f0fb"/><stop offset="1" stop-color="#fff4d9"/></linearGradient>
+        <linearGradient id="oc-sea" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1aa3c9"/><stop offset="1" stop-color="#0b5e8e"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#oc-sky)"/>
+      <circle cx="318" cy="66" r="30" fill="#ffd27a"/><circle cx="318" cy="66" r="52" fill="#ffd27a" opacity=".25"/>
+      <g class="gull" fill="none" stroke="#1d4c63" stroke-width="2" stroke-linecap="round"><path d="M200 46q6-6 12 0q6-6 12 0"/><path d="M246 30q4-4 8 0q4-4 8 0"/></g>
+      <g class="boat"><path d="M92 128 h44 l-8 10 h-28z" fill="#fff" stroke="#0b4a6b" stroke-width="1.5"/><path d="M112 88 v40 l22-6z" fill="#ff7a59"/></g>
+      <g class="wave-a"><path d="M-40 140 C10 126 60 152 110 140 S210 126 260 140 S360 154 440 136 V240 H-40Z" fill="#5cc8e2"/></g>
+      <g class="wave-b"><path d="M-40 162 C20 148 70 174 130 162 S230 148 290 162 S380 176 440 158 V240 H-40Z" fill="url(#oc-sea)"/></g>
+      <g class="wave-a" opacity=".55"><path d="M-40 186 C30 176 90 196 160 186 S270 176 330 188 S400 196 440 182" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></g>
+      <path d="M-20 214 C80 200 180 210 260 216 S380 222 420 208 V240 H-20Z" fill="#f4dfae"/>
+      <g fill="#ff9e7a"><path d="M60 224l4-6 4 6-4 4z"/><circle cx="330" cy="228" r="3"/></g>`),
+    winter: svgWrap(`
+      <defs><linearGradient id="wi-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2b3f7a"/><stop offset=".55" stop-color="#7f9bd6"/><stop offset="1" stop-color="#e6eefb"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#wi-sky)"/>
+      <circle cx="78" cy="48" r="16" fill="#f7f3df"/><circle cx="86" cy="44" r="14" fill="#2f4483" opacity=".9"/>
+      <g fill="#fff" opacity=".7">${Array.from({ length: 14 }, (_, n) => `<circle cx="${(n * 71) % 400}" cy="${8 + (n * 29) % 70}" r="${n % 3 ? 0.8 : 1.4}"/>`).join('')}</g>
+      <path d="M90 240 L190 70 L250 150 L300 96 L420 240Z" fill="#a9bde3"/>
+      <path d="M190 70 L214 112 L200 106 L188 122 L174 104 L166 114Z M300 96 L322 124 L308 120 L298 132 L288 118Z" fill="#fff"/>
+      <path d="M10 240 L140 120 L220 210 L270 170 L370 240Z" fill="#6d88c4"/>
+      <path d="M140 120 L166 146 L152 144 L140 156 L128 144 L118 146Z" fill="#fff"/>
+      <path d="M-10 240 C80 206 200 212 410 222 V240Z" fill="#fff"/>
+      <g fill="#24386b"><path d="M320 226 l16-40 16 40z M327 202 l9-24 9 24z"/><path d="M356 232 l12-30 12 30z M361 212 l7-18 7 18z"/><path d="M290 234 l10-24 10 24z"/></g>
+      <g fill="#fff"><path d="M320 194 l16-10 16 10 -16-4z" opacity=".9"/></g>
+      <g>${flakes()}${flakes()}</g>`),
     dusk: svgWrap(`
       <defs><linearGradient id="dusk-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a6b8"/><stop offset="1" stop-color="#ffd2a1"/></linearGradient></defs>
       <rect width="400" height="240" fill="url(#dusk-sky)" opacity=".75"/>
@@ -84,8 +110,25 @@
   const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
   const initials = (s) => String(s).trim().split(/\s+/).slice(0, 2).map((p) => p[0] || '').join('').toUpperCase() || '?';
   const avatar = (name, cls = '') => `<span class="avatar ${cls}" style="--h:${hue(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
-  const THEME_ICON = { sea: 'waves', sun: 'sun', snow: 'snowflake', forest: 'tent', city: 'house', dusk: 'plane' };
-  const THEME_NAME = { sea: 'See & Strand', sun: 'Sommer', snow: 'Winter', forest: 'Wald & Camping', city: 'Städtetrip', dusk: 'Fernreise' };
+  const THEME_ICON = { ocean: 'waves', winter: 'mountain-snow', sea: 'umbrella', sun: 'sun', snow: 'snowflake', forest: 'tent', city: 'house', dusk: 'plane' };
+  const THEME_NAME = { ocean: 'Meer', winter: 'Winter', sea: 'See & Strand', sun: 'Sommer', snow: 'Schnee (dezent)', forest: 'Wald & Camping', city: 'Städtetrip', dusk: 'Fernreise' };
+  /** Big full-page backdrops for the strong looks (Meer, Winter). */
+  const WORLD_BG = {
+    ocean: `<svg viewBox="0 0 1200 400" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg">
+      <g class="wb-wave wb-wave--1"><path d="M0 120 C150 80 300 160 450 120 S750 80 900 120 S1100 160 1200 110 V400 H0Z"/></g>
+      <g class="wb-wave wb-wave--2"><path d="M0 190 C160 150 320 230 480 190 S800 150 960 190 S1120 230 1200 180 V400 H0Z"/></g>
+      <g class="wb-wave wb-wave--3"><path d="M0 260 C140 230 300 290 460 260 S780 230 940 262 S1120 292 1200 250 V400 H0Z"/></g></svg>`,
+    winter: `<div class="wb-snow">${Array.from({ length: 60 }, (_, n) => `<i style="left:${(n * 37) % 100}%;--s:${3 + (n % 4) * 2}px;--d:${9 + (n % 7) * 2.2}s;--dl:-${(n * 1.3) % 14}s;--dx:${(n % 2 ? 1 : -1) * (10 + n % 30)}px;opacity:${0.45 + (n % 5) * 0.1}"></i>`).join('')}</div>
+      <svg class="wb-hills" viewBox="0 0 1200 300" preserveAspectRatio="none" xmlns="http://www.w3.org/2000/svg"><path d="M0 220 C200 150 380 240 600 190 S1000 140 1200 200 V300 H0Z"/><path d="M0 260 C240 220 460 280 700 250 S1040 230 1200 260 V300 H0Z"/></svg>`,
+  };
+  function setWorld(theme) {
+    if (theme) appEl.dataset.world = theme; else delete appEl.dataset.world;
+    const bg = $('#world-bg');
+    if (!bg) return;
+    const html = (theme && WORLD_BG[theme]) || '';
+    if (bg.dataset.for !== (theme || '')) { bg.innerHTML = html; bg.dataset.for = theme || ''; }
+    bg.hidden = !html;
+  }
   const DOC_ICON = { booking: 'file-text', passport: 'id-card', id: 'id-card', insurance: 'shield-check', health: 'heart-pulse', ticket: 'ticket', license: 'car-front', other: 'paperclip' };
 
   const dFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
@@ -163,6 +206,7 @@
     let json = {};
     try { json = await res.json(); } catch { /* ignore */ }
     if (res.status === 401) { location.href = 'login.php'; throw new Error('Bitte melde dich erneut an.'); }
+    if (res.status === 423) { state.vault.unlocked = false; setTimeout(rerenderDocs, 0); }
     if (!res.ok) throw new Error(json.error || 'Unbekannter Fehler.');
     return json;
   }
@@ -175,6 +219,7 @@
     let json = {};
     try { json = await res.json(); } catch { /* ignore */ }
     if (res.status === 413) throw new Error('Die Datei ist zu groß für den Server.');
+    if (res.status === 423) { state.vault.unlocked = false; setTimeout(rerenderDocs, 0); }
     if (!res.ok) throw new Error(json.error || 'Upload fehlgeschlagen.');
     return json;
   }
@@ -251,13 +296,13 @@
   function renderEmpty() {
     state.trip = null;
     state.view = 'empty';
-    delete appEl.dataset.world;
+    setWorld(null);
     $('#mobile-title').textContent = 'Packliste';
     view.innerHTML = `
       <section class="empty">
         <div class="empty__art">${icon('luggage')}</div>
         <h1>Wohin geht die nächste Reise?</h1>
-        <p>Lege einen Urlaub an, füge Mitreisende wie Laura, Julian und Felix hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
+        <p>Lege einen Urlaub an, füge alle Mitreisenden hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
         <div class="empty__actions">
           <button class="btn btn--accent btn--lg" type="button" data-action="trip-new">${icon('plus')}<span>Ersten Urlaub anlegen</span></button>
         </div>
@@ -276,7 +321,7 @@
     const s = parseD(t.start_date), e = parseD(t.end_date);
     const days = tripDays(t);
     state.view = 'trip';
-    appEl.dataset.world = t.theme;
+    setWorld(t.theme);
 
     // Preserve focus in add-rows across re-renders.
     const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset.addCat;
@@ -325,7 +370,7 @@
     if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
     if (k === 'cash') return '';
-    if (k === 'docs') return (t.documents || []).length || '';
+    if (k === 'docs') return state.vault.unlocked ? (t.documents || []).length || '' : icon('lock', 'icon icon--xs');
     return '';
   }
   function tabsHtml() {
@@ -344,8 +389,8 @@
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
     else if (state.tab === 'cash') panel.innerHTML = cashHtml();
-    else if (state.tab === 'docs') panel.innerHTML = `
-      <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung – nur nach Anmeldung abrufbar</span></div>
+    else if (state.tab === 'docs') panel.innerHTML = !state.vault.unlocked ? vaultHtml() : `
+      <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung · ${vaultBadge()}</span></div>
       <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
         <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokument ablegen</span><small>PDF oder Foto, max. 15 MB</small></button>
       </div>`;
@@ -373,11 +418,12 @@
         <button class="btn btn--sm" type="button" data-action="cat-new" data-kind="thing">${icon('plus', 'icon icon--sm')}<span>Kategorie</span></button>
       </div>
 
-      <div class="section-head"><h2>Mitreisende</h2><span>${plural(persons.length, 'Person', 'Personen')}</span></div>
+      <div class="section-head"><h2>Mitreisende</h2><span>${plural(persons.length, 'Person', 'Personen')}</span>
+        <label class="switch switch--sm section-head__switch"><input type="checkbox" data-change="persons-closed" ${t.persons_closed ? 'checked' : ''}><i></i>Keine weiteren Personen</label></div>
       <div class="board">${persons.map((c, i) => catHtml(c, i, animate)).join('')}
-        <button class="cat cat--new" type="button" data-action="cat-new" data-kind="person" ${animate ? `style="--i:${persons.length}"` : 'style="animation:none"'}>
+        ${t.persons_closed ? '' : `<button class="cat cat--new" type="button" data-action="cat-new" data-kind="person" ${animate ? `style="--i:${persons.length}"` : 'style="animation:none"'}>
           <span class="plus">${icon('user')}</span><strong>Person hinzufügen</strong><small>Jede Person bekommt ihre eigene Liste</small>
-        </button>
+        </button>`}
       </div>
 
       <div class="section-head"><h2>Sachen für alle</h2><span>${plural(things.length, 'Kategorie', 'Kategorien')}</span></div>
@@ -448,7 +494,15 @@
       ${t.stay_days && auto && t.stay_days !== auto ? `<span class="leg__hint">laut Daten ${auto} · <button type="button" data-action="days-auto">zurücksetzen</button></span>` : ''}`;
   }
 
+  const mapLink = (q) => `https://www.openstreetmap.org/search?query=${encodeURIComponent(q)}`;
+  function keyHtml(t) {
+    if (!t.key_pickup && !t.key_pickup_note) return '';
+    return `<p class="travel__key">${icon('key-round', 'icon icon--sm')}<span><strong>Schlüssel abholen${t.key_pickup ? ':' : ''}</strong> ${t.key_pickup ? `<a href="${mapLink(t.key_pickup)}" target="_blank" rel="noopener">${esc(t.key_pickup)}</a>` : ''}${t.key_pickup_note ? `<small>${esc(t.key_pickup_note)}</small>` : ''}</span></p>`;
+  }
   function travelHtml(t) {
+    return travelCoreHtml(t) + keyHtml(t);
+  }
+  function travelCoreHtml(t) {
     if (!t.home_address && !t.house_address) {
       return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Ferienhaus-Adresse eintragen und Fahrzeit berechnen lassen.</span><button type="button" data-action="trip-edit" data-focus="t-house">Anreise planen</button></div>`;
     }
@@ -795,15 +849,10 @@
     for (const e of ex) { if (!byDay.has(e.spent_on)) byDay.set(e.spent_on, []); byDay.get(e.spent_on).push(e); }
     const persons = t.categories.filter((c) => c.kind === 'person').map((c) => c.name);
     const defDate = (() => { const e = parseD(t.end_date); const d = today(); if (s && d < s) return t.start_date; if (e && d > e) return t.end_date; const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 10); })();
-    const over = t.budget && total > t.budget;
     return `
-      <div class="cash-top">
+      <div class="cash-top cash-top--2">
         <div class="cash-stat"><small>Ausgegeben</small><strong>${eur.format(total)}</strong><span>${plural(ex.length, 'Ausgabe', 'Ausgaben')}</span></div>
         <div class="cash-stat"><small>Pro Tag (Ø)</small><strong>${eur.format(total / daysSoFar)}</strong><span>bei ${plural(daysSoFar, 'Tag', 'Tagen')}</span></div>
-        <div class="cash-stat${over ? ' is-over' : ''}"><small>Budget</small><strong>${t.budget ? eur.format(t.budget - total) : '–'}</strong>
-          <span>${t.budget ? (over ? 'über dem Budget' : 'noch übrig') : 'Budget festlegen:'}</span>
-          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" value="${t.budget ?? ''}" placeholder="z. B. 1500" aria-label="Budget in Euro"> €<button class="btn btn--sm" type="submit">OK</button></form>
-          ${t.budget ? `<div class="progress-line"><i style="width:${Math.min(100, (total / t.budget) * 100)}%;${over ? 'background:var(--danger)' : ''}"></i></div>` : ''}</div>
       </div>
       <div class="two-col">
         <section class="panel">
@@ -862,17 +911,20 @@
   }
   const rainy = (w) => w && ((w.rain_prob ?? 0) >= 60 || (w.rain_mm ?? 0) >= 3 || w.code >= 61);
 
+  /** "10:00–12:30", "10:00" or the old part-of-day label. */
+  const actTime = (a) => a.start_time ? `${a.start_time}${a.end_time ? '–' + a.end_time : ''}` : (a.slot && a.slot !== 'day' ? ACT_SLOT[a.slot][0] : '');
   function actRow(a, { idea = false } = {}) {
     const t = state.trip;
     const n = planDayCount(t);
-    return `<li class="crow${a.done ? ' is-done' : ''}" data-act="${a.id}">
+    const when = idea ? '' : actTime(a);
+    return `<li class="crow crow--act${a.done ? ' is-done' : ''}" data-act="${a.id}">
       ${idea ? `<span class="crow__ic">${icon(a.bad_weather ? 'cloud-rain' : 'lightbulb')}</span>`
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
-      <span class="crow__text"><strong>${esc(a.title)}</strong><small>${[!idea ? ACT_SLOT[a.slot][0] : '', a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></span>
-      <span class="crow__side">
-        ${idea && n ? `<select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select>` : ''}
-        <button class="icon-btn" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">${icon('pencil', 'icon icon--sm')}</button>
-      </span></li>`;
+      <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
+        ${when ? `<span class="time-chip">${icon('clock', 'icon icon--xs')}${esc(when)}</span>` : ''}
+        <strong>${esc(a.title)}</strong><small>${[a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
+      ${idea && n ? `<span class="crow__side"><select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></span>` : ''}
+    </li>`;
   }
 
   function planHtml() {
@@ -922,7 +974,7 @@
             const m = meals.find((x) => x.slot === k);
             const ing = m ? shopByMeal(m.id) : [];
             return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}">
-              <span class="meal__slot">${icon(ic)}${lbl}</span>
+              <span class="meal__slot">${icon(ic)}${lbl}${m?.time ? ` <b class="meal__time">${esc(m.time)} Uhr</b>` : ''}</span>
               <strong>${m ? esc(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
             </button>`;
@@ -932,9 +984,10 @@
           ${acts.length ? `<ul class="clist">${acts.map((a) => actRow(a)).join('')}</ul>` : '<p class="empty-mini">Noch nichts geplant – ein Ruhetag ist auch schön.</p>'}
           <form class="addbar" data-form="activity">
             <input name="title" maxlength="150" placeholder="z. B. Strandtag, Radtour" aria-label="Neue Unternehmung" required>
-            <select name="slot" aria-label="Tageszeit">${Object.entries(ACT_SLOT).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
+            <input class="time-in" name="start_time" type="time" aria-label="Uhrzeit (optional)" title="Uhrzeit (optional)">
             <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Planen</button>
           </form>
+          <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf eine Unternehmung tippen.</p>
           <div class="panel__foot"><button class="link-btn" type="button" data-action="plan-day" data-day="${day > 1 ? day - 1 : n}">← ${esc(dayLabel(t, day > 1 ? day - 1 : n))}</button>
             <button class="link-btn" type="button" data-action="plan-day" data-day="${day < n ? day + 1 : 1}">${esc(dayLabel(t, day < n ? day + 1 : 1))} →</button></div>
         </section>
@@ -944,8 +997,8 @@
         <h3>${icon('calendar-days')}Überblick</h3>
         <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Unternehmungen</th></tr></thead><tbody>
         ${Array.from({ length: n }, (_, i) => { const k = i + 1; return `<tr${k === day ? ' class="is-cur"' : ''}><th><button type="button" class="link-btn" data-action="plan-day" data-day="${k}">${esc(dayLabel(t, k))}</button></th>
-          ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? esc(m.title || (m.eat_out ? 'auswärts' : '–')) : '<span class="muted">–</span>'}</td>`; }).join('')}
-          <td>${p.activities.filter((a) => a.day_no === k).map((a) => esc(a.title)).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
+          ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}` : '<span class="muted">–</span>'}</td>`; }).join('')}
+          <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
       </section>`;
   }
@@ -961,12 +1014,15 @@
       submitLabel: 'Speichern',
       danger: m ? { label: 'Entfernen' } : null,
       body: `
-        <div class="field"><label for="m-title">Gericht</label><input id="m-title" name="title" maxlength="150" value="${esc(m?.title || '')}" placeholder="${{ morning: 'z. B. Brötchen & Rührei', noon: 'z. B. Nudeln mit Tomatensoße', afternoon: 'z. B. Kuchen, Obst', evening: 'z. B. Grillen' }[slot]}" autocomplete="off"></div>
+        <div class="grid-2 grid-2--time">
+          <div class="field"><label for="m-title">Gericht</label><input id="m-title" name="title" maxlength="150" value="${esc(m?.title || '')}" placeholder="${{ morning: 'z. B. Brötchen & Rührei', noon: 'z. B. Nudeln mit Tomatensoße', afternoon: 'z. B. Kuchen, Obst', evening: 'z. B. Grillen' }[slot]}" autocomplete="off"></div>
+          <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || '')}"></div>
+        </div>
         <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
         <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ing)}</textarea></div>
         <div class="field"><label for="m-notes">Notiz</label><input id="m-notes" name="notes" maxlength="2000" value="${esc(m?.notes || '')}" placeholder="z. B. Felix ohne Zwiebeln"></div>`,
       onSubmit: async (fd) => {
-        const res = await api('meal.save', { trip_id: t.id, day_no: day, slot, title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients') });
+        const res = await api('meal.save', { trip_id: t.id, day_no: day, slot, time: fd.get('time'), title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients') });
         t.plan = res.plan; renderTab(false);
       },
     });
@@ -979,19 +1035,22 @@
     const t = state.trip;
     const n = planDayCount(t);
     openDialog({
-      title: 'Unternehmung bearbeiten',
+      title: a.title,
       submitLabel: 'Speichern',
       danger: { label: 'Löschen' },
       body: `
         <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" maxlength="150" value="${esc(a.title)}" required></div>
-        <div class="grid-2">
-          <div class="field"><label for="a-day">Wann?</label><select id="a-day" name="day_no"><option value="">Ideen-Sammlung (noch kein Tag)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${a.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
-          <div class="field"><label for="a-slot">Tageszeit</label><select id="a-slot" name="slot">${Object.entries(ACT_SLOT).map(([k, [l]]) => `<option value="${k}" ${a.slot === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div class="field"><label for="a-day">Tag</label><select id="a-day" name="day_no"><option value="">Noch kein Tag (Ideen-Sammlung)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${a.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
+        <div class="grid-2 grid-2--times">
+          <div class="field"><label for="a-start">Von</label><input id="a-start" name="start_time" type="time" value="${esc(a.start_time || '')}"></div>
+          <div class="field"><label for="a-end">Bis <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="a-end" name="end_time" type="time" value="${esc(a.end_time || '')}"></div>
         </div>
-        <label class="check-row"><input type="checkbox" name="bad_weather" value="1" ${a.bad_weather ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Geht auch bei Regen (Schlechtwetter-Idee)</span></label>
-        <div class="field" style="margin-top:14px"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="3" maxlength="2000" placeholder="Öffnungszeiten, Preise, Adresse …">${esc(a.notes || '')}</textarea></div>`,
+        <div class="field"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="2" maxlength="2000" placeholder="Treffpunkt, Preise, Adresse …">${esc(a.notes || '')}</textarea></div>
+        <label class="check-row"><input type="checkbox" name="bad_weather" value="1" ${a.bad_weather ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Geht auch bei Regen</span></label>`,
       onSubmit: async (fd) => {
-        const res = await api('activity.save', { id: a.id, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('slot'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes') });
+        if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
+        if (fd.get('end_time') && fd.get('end_time') <= fd.get('start_time')) throw new Error('Das Ende liegt vor dem Beginn.');
+        const res = await api('activity.save', { id: a.id, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a.slot, start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes') });
         t.plan = res.plan; renderTab(false);
       },
     });
@@ -1041,7 +1100,7 @@
       },
     });
   }
-  const tplChips = (list, action) => `<div class="tpl-chips">${list.map((x) => `<button type="button" data-action="${action}" data-tpl="${x.id}">${icon(x.kind === 'person' ? 'user' : x.icon)}${esc(x.name)} <small>${x.count}</small></button>`).join('')}</div>`;
+  const tplChips = (list, action) => `<div class="tpl-chips">${list.map((x) => `<button type="button" data-action="${action}" data-tpl="${x.id}">${icon(x.icon || 'user')}${esc(x.name)} <small>${x.count}</small></button>`).join('')}</div>`;
   async function applyTemplateInto(cat) {
     let templates;
     try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
@@ -1052,10 +1111,12 @@
   async function manageTemplates() {
     let templates;
     try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
-    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.kind === 'person' ? 'user' : x.icon)}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
+    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.icon || 'user')}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
       <button class="icon-btn icon-btn--danger" type="button" data-action="tpl-del" data-tpl="${x.id}" aria-label="Vorlage ${esc(x.name)} löschen">${icon('trash-2')}</button></li>`).join('')}</ul>`
       : '<p class="empty-mini">Noch keine Vorlagen. Im Menü einer Kategorie (•••) findest du „Als Vorlage speichern“.</p>';
-    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen, z. B. „Felix immer“ oder „Kulturbeutel“.', submitLabel: null, body: `<div id="tpl-manage">${body()}</div>` });
+    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen. Fertig dabei sind Mann, Frau, Kleinkind und typische Sachlisten – eigene speicherst du im Menü einer Kategorie (•••).', submitLabel: null,
+      body: `<div id="tpl-manage">${body()}</div>`,
+      extraFoot: `<button class="btn btn--ghost" type="button" data-action="tpl-defaults">${icon('refresh-cw', 'icon icon--sm')}<span>Standardvorlagen wiederherstellen</span></button>` });
     dialog._tplRefresh = async () => { ({ templates } = await api('template.list')); $('#tpl-manage').innerHTML = body(); };
   }
 
@@ -1110,6 +1171,7 @@
 
   // ---------------------------------------------------------------- routing
   async function route() {
+    if (!state.family) return renderNoFamily();
     const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|cash|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
@@ -1375,7 +1437,7 @@
       <div class="dialog__foot">
         ${danger ? `<button class="btn btn--danger" type="button" data-action="dialog-danger">${icon('trash-2', 'icon icon--sm')}<span>${esc(danger.label)}</span></button>` : ''}
         ${extraFoot}
-        <button class="btn btn--ghost" type="button" data-action="dialog-close">Abbrechen</button>
+        <button class="btn btn--ghost" type="button" data-action="dialog-close">${submitLabel ? 'Abbrechen' : 'Schließen'}</button>
         ${submitLabel ? `<button class="btn btn--primary" type="submit" value="ok"><span class="btn__label">${esc(submitLabel)}</span></button>` : ''}
       </div>`;
     dialogSubmit = onSubmit;
@@ -1426,16 +1488,18 @@
   }
 
   function suggestWorld(dest, start) {
-    if (/(see|meer|strand|küste|kueste|insel|beach|sylt|rügen|ruegen|usedom|föhr|amrum|norderney|borkum|mallorca|kreta|rhodos|adria|riviera|algarve|côte|bucht|hafen)/i.test(dest || '')) return 'sea';
+    if (/(meer|strand|küste|kueste|insel|beach|sylt|rügen|ruegen|usedom|föhr|amrum|norderney|borkum|mallorca|kreta|rhodos|adria|riviera|algarve|côte|bucht|hafen|ostsee|nordsee)/i.test(dest || '')) return 'ocean';
+    if (/(see\b|see$)/i.test(dest || '')) return 'sea';
+    if (/(ski|alpen|berg|tirol|zillertal|arlberg|schnee|piste|hütte|huette)/i.test(dest || '')) return 'winter';
     const m = start ? Number(start.slice(5, 7)) : null;
-    if (m && [12, 1, 2, 3].includes(m)) return 'snow';
+    if (m && [12, 1, 2, 3].includes(m)) return 'winter';
     if (m && [6, 7, 8].includes(m)) return 'sun';
     return null;
   }
 
   function tripDialog(trip = null, focusId = null) {
     const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
-    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'sea', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '' };
+    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', key_pickup: '', key_pickup_note: '' };
     const copyOpts = state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('');
     let themeTouched = !!trip;
     openDialog({
@@ -1464,11 +1528,13 @@
           <div class="field"><label for="t-dep">Abfahrtszeit</label><input id="t-dep" name="departure_time" type="time" value="${esc(t.departure_time || '')}"></div>
           <div class="field"><label for="t-ci">Check-in ab</label><input id="t-ci" name="checkin_time" type="time" value="${esc(t.checkin_time || '')}"></div>
         </div>
+        <div class="field"><label for="t-key">Schlüssel abholen bei</label><input id="t-key" name="key_pickup" maxlength="255" value="${esc(t.key_pickup || '')}" placeholder="z. B. Vermietungsbüro, Hauptstraße 12, 17424 Heringsdorf" autocomplete="off"></div>
+        <div class="field"><label for="t-keynote">Hinweis zur Schlüsselübergabe</label><input id="t-keynote" name="key_pickup_note" maxlength="255" value="${esc(t.key_pickup_note || '')}" placeholder="z. B. Mo–Sa 9–18 Uhr, Schlüsselbox Code im Postfach"></div>
         <h3 class="form-section">${icon('pencil')}Weiteres</h3>
         ${!trip && copyOpts ? `<div class="field"><label for="t-copy">Liste übernehmen von</label>
           <select id="t-copy" name="copy_from"><option value="">Leer starten</option>${copyOpts}</select>
           <p class="field__hint">Übernimmt Kategorien, Einträge und Details – alle Häkchen starten leer.</p></div>` : ''}
-        <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Schlüsselübergabe, Parkplatz, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
+        <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Parkplatz, WLAN, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
       onOpen: (form) => {
         form.addEventListener('change', (e) => {
           if (e.target.name === 'theme') themeTouched = true;
@@ -1613,6 +1679,69 @@
     };
   }
 
+  // ---------------------------------------------------------------- vault (password for the emergency folder)
+  const timeLeft = () => state.vault.until ? Math.max(0, Math.round((state.vault.until * 1000 - Date.now()) / 60000)) : 0;
+  const vaultBadge = () => `<span class="vault-badge">${icon('lock', 'icon icon--xs')}offen, sperrt sich in ${timeLeft()} Min. <button type="button" class="link-btn" data-action="vault-lock">Jetzt sperren</button> · <button type="button" class="link-btn" data-action="vault-change">Passwort ändern</button></span>`;
+  function vaultHtml() {
+    const v = state.vault;
+    if (!v.set) return `<section class="panel vault">
+      <span class="vault__icon">${icon('folder-lock')}</span>
+      <h3>Notfallmappe schützen</h3>
+      <p class="panel__lead">Lege ein eigenes Passwort für die Notfallmappe fest. Pässe, Ausweise und alle Reiseunterlagen sind dann nur noch nach Eingabe dieses Passworts sichtbar – zusätzlich zur Anmeldung. Das Passwort gilt für alle Benutzer.</p>
+      <form class="vault__form" data-form="vault-set">
+        <input name="new" type="password" minlength="6" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" aria-label="Neues Passwort" required>
+        <input name="new2" type="password" autocomplete="new-password" placeholder="Wiederholen" aria-label="Passwort wiederholen" required>
+        <button class="btn btn--primary" type="submit">${icon('lock', 'icon icon--sm')}Passwort festlegen</button>
+      </form></section>`;
+    return `<section class="panel vault">
+      <span class="vault__icon">${icon('lock')}</span>
+      <h3>Notfallmappe gesperrt</h3>
+      <p class="panel__lead">Gib das Passwort der Notfallmappe ein. Sie bleibt danach ${VAULT_MIN} Minuten offen.</p>
+      <form class="vault__form" data-form="vault-unlock">
+        <input type="text" name="username" value="notfallmappe" autocomplete="username" hidden>
+        <input name="password" type="password" autocomplete="current-password" placeholder="Passwort der Notfallmappe" aria-label="Passwort der Notfallmappe" required>
+        <button class="btn btn--primary" type="submit">${icon('key-round', 'icon icon--sm')}Öffnen</button>
+      </form></section>`;
+  }
+  const VAULT_MIN = 15;
+  function rerenderDocs() {
+    if (state.view === 'docs') renderDocsView();
+    else if (state.view === 'trip') { if (state.tab === 'docs') renderTab(false); else refreshTabs(); }
+  }
+  let vaultTimer = null;
+  function scheduleVaultLock() {
+    clearTimeout(vaultTimer);
+    if (!state.vault.unlocked || !state.vault.until) return;
+    vaultTimer = setTimeout(() => { state.vault.unlocked = false; if (state.trip) state.trip.documents = []; rerenderDocs(); }, Math.max(0, state.vault.until * 1000 - Date.now()) + 500);
+  }
+  async function afterVaultChange(vault) {
+    state.vault = vault;
+    scheduleVaultLock();
+    if (state.trip && state.view === 'trip') {
+      try { const { trip } = await api('trip.get', { id: state.trip.id }); state.trip = trip; } catch (err) { fail(err); }
+      if (vault.unlocked) state.trip.docs_locked = false;
+    }
+    rerenderDocs();
+  }
+  function vaultChangeDialog() {
+    openDialog({
+      title: 'Passwort der Notfallmappe ändern',
+      lead: 'Gilt für alle Benutzer.',
+      submitLabel: 'Ändern',
+      body: `
+        <input type="text" name="username" value="notfallmappe" autocomplete="username" hidden>
+        <div class="field"><label for="v-cur">Aktuelles Passwort</label><input id="v-cur" name="current" type="password" autocomplete="current-password" required></div>
+        <div class="field"><label for="v-new">Neues Passwort</label><input id="v-new" name="new" type="password" minlength="6" autocomplete="new-password" required><p class="field__hint">Mindestens 6 Zeichen.</p></div>
+        <div class="field"><label for="v-new2">Wiederholen</label><input id="v-new2" name="new2" type="password" autocomplete="new-password" required></div>`,
+      onSubmit: async (fd) => {
+        if (fd.get('new') !== fd.get('new2')) throw new Error('Die neuen Passwörter stimmen nicht überein.');
+        const { vault } = await api('vault.set', { current: fd.get('current'), new: fd.get('new') });
+        await afterVaultChange(vault);
+        toast('Passwort der Notfallmappe geändert', { type: 'ok' });
+      },
+    });
+  }
+
   let docsCache = [];
   async function refreshDocs() {
     if (state.view === 'docs') return renderDocsView();
@@ -1625,10 +1754,15 @@
   async function renderDocsView() {
     state.view = 'docs';
     state.trip = null;
-    delete appEl.dataset.world;
+    setWorld(null);
     $('#mobile-title').textContent = 'Notfallmappe';
     document.title = 'Notfallmappe · Packliste';
     renderNav();
+    if (!state.vault.unlocked) {
+      view.innerHTML = `<header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen – zusätzlich mit eigenem Passwort geschützt.</p></div></header>${vaultHtml()}`;
+      return;
+    }
     let documents;
     try { ({ documents } = await api('docs.list', {})); } catch (err) { return fail(err); }
     docsCache = documents;
@@ -1638,7 +1772,7 @@
     const tripName = (id) => state.trips.find((t) => t.id === id)?.name || 'Urlaub';
     view.innerHTML = `
       <header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
-        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen an einem Ort. Die Dateien sind nur nach Anmeldung abrufbar – Gültigkeiten werden geprüft.</p></div>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen an einem Ort – zusätzlich mit eigenem Passwort geschützt. ${vaultBadge()}</p></div>
         <button class="btn btn--accent" type="button" data-action="doc-new-global">${icon('upload', 'icon icon--sm')}<span>Dokument ablegen</span></button>
       </header>
       <div class="section-head"><h2>Immer dabei</h2><span>${plural(global.length, 'Dokument', 'Dokumente')}</span></div>
@@ -1731,70 +1865,295 @@
     };
   }
 
+  const pinAttrs = 'type="password" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" class="pin-input"';
   function passwordDialog() {
     openDialog({
-      title: 'Passwort ändern',
-      submitLabel: 'Passwort ändern',
+      title: 'PIN ändern',
+      lead: 'Andere Geräte, auf denen du angemeldet bleibst, werden dabei abgemeldet.',
+      submitLabel: 'PIN ändern',
       body: `
-        <div class="field"><label for="p-cur">Aktuelles Passwort</label><input id="p-cur" name="current" type="password" autocomplete="current-password" required></div>
-        <div class="field"><label for="p-new">Neues Passwort</label><input id="p-new" name="new" type="password" autocomplete="new-password" minlength="8" required><p class="field__hint">Mindestens 8 Zeichen.</p></div>
-        <div class="field"><label for="p-new2">Neues Passwort wiederholen</label><input id="p-new2" name="new2" type="password" autocomplete="new-password" required></div>`,
+        <div class="field"><label for="p-cur">Aktuelle PIN</label><input id="p-cur" name="current" ${pinAttrs} autocomplete="current-password" required></div>
+        <div class="field"><label for="p-new">Neue PIN</label><input id="p-new" name="new" ${pinAttrs} autocomplete="new-password" required><p class="field__hint">Genau 6 Ziffern.</p></div>
+        <div class="field"><label for="p-new2">Neue PIN wiederholen</label><input id="p-new2" name="new2" ${pinAttrs} autocomplete="new-password" required></div>`,
       onSubmit: async (fd) => {
         const d = Object.fromEntries(fd);
-        if (d.new !== d.new2) throw new Error('Die neuen Passwörter stimmen nicht überein.');
-        await api('me.password', d);
-        toast('Passwort geändert', { type: 'ok' });
+        if (!/^\d{6}$/.test(d.new)) throw new Error('Die PIN muss aus genau 6 Ziffern bestehen.');
+        if (d.new !== d.new2) throw new Error('Die neuen PINs stimmen nicht überein.');
+        await api('me.pin', d);
+        toast('PIN geändert', { type: 'ok' });
       },
     });
   }
 
-  async function usersDialog() {
-    let users;
-    try { ({ users } = await api('users.list')); } catch (err) { return fail(err); }
-    const list = () => users.map((u) => `
-      <li data-user="${u.id}">
-        ${avatar(u.display_name)}
-        <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Admin' : ''}</small></span>
-        <button class="icon-btn" type="button" data-action="user-pw" aria-label="Passwort für ${esc(u.display_name)} neu setzen" title="Passwort neu setzen">${icon('key-round')}</button>
-        ${u.is_admin ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="user-del" aria-label="${esc(u.display_name)} löschen" title="Löschen">${icon('trash-2')}</button>`}
-      </li>`).join('');
-    openDialog({
-      title: 'Benutzer',
-      lead: 'Alle Benutzer sehen und bearbeiten dieselben Urlaube.',
-      submitLabel: 'Benutzer anlegen',
-      body: `
-        <ul class="user-list" id="user-list">${list()}</ul>
-        <h3 class="divider-title">Neuen Benutzer anlegen</h3>
-        <div class="grid-2">
-          <div class="field"><label for="u-name">Anzeigename</label><input id="u-name" name="display_name" maxlength="100" placeholder="z. B. Laura" autocomplete="off"></div>
-          <div class="field"><label for="u-user">Benutzername</label><input id="u-user" name="username" maxlength="60" autocapitalize="off" autocomplete="off" placeholder="z. B. laura"></div>
+  // ---------------------------------------------------------------- families
+  const joinUrl = (code) => new URL(`join.php?code=${encodeURIComponent(code)}`, location.href).href;
+  const prettyCode = (c) => String(c).replace(/(.{4})(?=.)/g, '$1-');
+  const fmtDateTime = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? s : dFmtY.format(d); };
+  const ROLE_NAME = { admin: 'Admin', member: 'Mitglied' };
+
+  function renderFamilyChip() {
+    const chip = $('#fam-chip');
+    if (!chip) return;
+    const f = state.family;
+    chip.hidden = false;
+    chip.innerHTML = `<span class="ic">${icon('users')}</span>
+      <span class="fam-chip__text"><small>${state.families.length > 1 ? 'Familie · wechseln' : 'Familie'}</small><strong>${esc(f ? f.name : 'Keine Familie')}</strong></span>${icon('chevron-down', 'icon icon--sm')}`;
+    const role = $('#user-chip small');
+    if (role) role.textContent = state.me.is_admin ? 'Betreiber' + (f ? ` · ${ROLE_NAME[f.role]}` : '') : (f ? ROLE_NAME[f.role] : 'Ohne Familie');
+    $$('[data-action="trip-new"]').forEach((b) => { b.hidden = !f; });
+  }
+
+  function renderNoFamily() {
+    state.trip = null;
+    state.view = 'empty';
+    setWorld(null);
+    $('#mobile-title').textContent = 'Packliste';
+    nav.innerHTML = '<p class="trip-nav__group">Keine Familie</p>';
+    view.innerHTML = `
+      <section class="empty">
+        <div class="empty__art">${icon('users')}</div>
+        <h1>Du gehörst noch keiner Familie an</h1>
+        <p>Urlaube, Vorlagen und die Notfallmappe gehören immer einer Familie. Löse einen Einladungscode ein, um einer Familie beizutreten oder eine eigene anzulegen.</p>
+        <div class="empty__actions">
+          <a class="btn btn--accent btn--lg" href="join.php">${icon('ticket')}<span>Einladungscode einlösen</span></a>
+          ${state.me.is_admin ? `<button class="btn btn--ghost btn--lg" type="button" data-action="operator">${icon('shield')}<span>Betreiber-Bereich</span></button>` : ''}
         </div>
-        <div class="field"><label for="u-pw">Startpasswort</label><input id="u-pw" name="password" type="text" minlength="8" autocomplete="off" placeholder="Mindestens 8 Zeichen"><p class="field__hint">Gib es der Person weiter – sie kann es danach selbst ändern.</p></div>`,
+      </section>`;
+  }
+
+  async function switchFamily(id) {
+    try { await api('family.switch', { id }); } catch (err) { return fail(err); }
+    location.href = location.pathname; // fresh start in the other family
+  }
+
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} kopiert`, { type: 'ok' }); }
+    catch { window.prompt(`${what} zum Kopieren:`, text); }
+  }
+
+  async function familyDialog() {
+    if (!state.family) return renderNoFamily();
+    let info;
+    try { info = await api('family.info'); } catch (err) { return fail(err); }
+    const isAdmin = info.family.role === 'admin';
+    const myId = state.me.id;
+    const members = () => info.members.map((m) => `
+      <li data-member="${m.id}">
+        ${avatar(m.display_name)}
+        <span class="meta"><strong>${esc(m.display_name)}${m.id === myId ? ' (du)' : ''}</strong><small>@${esc(m.username)} · ${ROLE_NAME[m.role]}</small></span>
+        ${isAdmin ? `
+          <button class="icon-btn" type="button" data-act="role" title="${m.role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen'}" aria-label="${m.role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen'}: ${esc(m.display_name)}">${icon(m.role === 'admin' ? 'shield-check' : 'shield')}</button>
+          ${m.only_here && m.id !== myId ? `<button class="icon-btn" type="button" data-act="pin" title="PIN neu setzen" aria-label="PIN für ${esc(m.display_name)} neu setzen">${icon('key-round')}</button>` : ''}
+          ${m.id !== myId ? `<button class="icon-btn icon-btn--danger" type="button" data-act="remove" title="Aus der Familie entfernen" aria-label="${esc(m.display_name)} aus der Familie entfernen">${icon('trash-2')}</button>` : ''}` : ''}
+      </li>`).join('');
+    const invites = () => info.invites.length ? info.invites.map((i) => `
+      <li data-code="${esc(i.code)}">
+        <span class="ic">${icon('ticket')}</span>
+        <span class="meta"><strong class="num">${esc(prettyCode(i.code))}</strong><small>${i.note ? esc(i.note) + ' · ' : ''}${i.uses}/${i.max_uses} genutzt · gültig bis ${esc(fmtDateTime(i.expires_at))}</small></span>
+        <button class="icon-btn" type="button" data-act="inv-copy" title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${icon('copy')}</button>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="inv-del" title="Einladung löschen" aria-label="Einladung löschen">${icon('trash-2')}</button>
+      </li>`).join('') : '<li class="muted-row">Keine offenen Einladungen.</li>';
+    const switcher = state.families.length > 1 ? `
+      <h3 class="divider-title">Familie wechseln</h3>
+      <div class="fam-switch">${state.families.map((f) => `
+        <button class="fam-switch__btn" type="button" data-fam="${f.id}" ${f.id === state.family.id ? 'aria-current="true"' : ''}>
+          ${icon(f.id === state.family.id ? 'circle-check' : 'users')}<span>${esc(f.name)}<small>${ROLE_NAME[f.role]}</small></span></button>`).join('')}
+      </div>` : '';
+    openDialog({
+      title: info.family.name,
+      lead: isAdmin ? 'Du bist Admin dieser Familie. Nur Mitglieder sehen ihre Urlaube, Vorlagen und die Notfallmappe.' : 'Nur Mitglieder dieser Familie sehen ihre Urlaube, Vorlagen und die Notfallmappe.',
+      submitLabel: '',
+      body: `
+        ${switcher}
+        ${isAdmin ? `<div class="field"><label for="fam-name">Name der Familie</label>
+          <div class="inline-form"><input id="fam-name" name="name" maxlength="100" value="${esc(info.family.name)}"><button class="btn btn--ghost" type="button" data-act="rename">Umbenennen</button></div></div>` : ''}
+        <h3 class="divider-title">Mitglieder</h3>
+        <ul class="user-list" id="fam-members">${members()}</ul>
+        ${isAdmin ? `
+        <h3 class="divider-title">Mitglieder einladen</h3>
+        <p class="field__hint">Erzeuge einen Code und schicke ihn (oder den Link) z. B. per Messenger. Wer ihn einlöst, legt ein eigenes Konto mit PIN an – oder tritt mit seinem bestehenden Konto bei. Gültig 14 Tage, bis zu 10 Personen.</p>
+        <div class="inline-form"><input class="input" id="inv-note" maxlength="100" placeholder="Notiz, z. B. Oma & Opa" autocomplete="off"><button class="btn btn--primary" type="button" data-act="invite">${icon('ticket', 'icon icon--sm')}<span>Code erzeugen</span></button></div>
+        <ul class="user-list" id="fam-invites">${invites()}</ul>
+        <details class="fold"><summary>Konto direkt anlegen (z. B. für Kinder)</summary>
+          <div class="grid-2">
+            <div class="field"><label for="m-name">Anzeigename</label><input id="m-name" maxlength="100" autocomplete="off" placeholder="z. B. Felix"></div>
+            <div class="field"><label for="m-user">Benutzername</label><input id="m-user" maxlength="60" autocapitalize="off" autocomplete="off" placeholder="z. B. felix"></div>
+          </div>
+          <div class="field"><label for="m-pin">Start-PIN</label><input id="m-pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 Ziffern"></div>
+          <button class="btn btn--ghost" type="button" data-act="create">${icon('plus', 'icon icon--sm')}<span>Konto anlegen</span></button>
+        </details>` : ''}
+        <h3 class="divider-title">Weitere Familie</h3>
+        <p class="field__hint">Du hast einen Einladungscode einer anderen Familie? Dein Konto kann in mehreren Familien sein – du wechselst dann hier oben.</p>
+        <div class="inline-form"><input class="input" id="join-code" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button class="btn btn--ghost" type="button" data-act="join">Einlösen</button></div>
+        <h3 class="divider-title">Familie verlassen${isAdmin ? ' oder löschen' : ''}</h3>
+        <div class="inline-form">
+          <button class="btn btn--ghost" type="button" data-act="leave">${icon('log-out', 'icon icon--sm')}<span>Familie verlassen</span></button>
+          ${isAdmin ? `<button class="btn btn--danger" type="button" data-act="delete">${icon('trash-2', 'icon icon--sm')}<span>Familie löschen</span></button>` : ''}
+        </div>`,
       onOpen: (form) => {
+        const reload = async () => {
+          info = await api('family.info');
+          $('#fam-members').innerHTML = members();
+          if ($('#fam-invites')) $('#fam-invites').innerHTML = invites();
+        };
         form.addEventListener('click', async (e) => {
-          const li = e.target.closest('[data-user]');
-          if (!li) return;
-          const u = users.find((x) => x.id === Number(li.dataset.user));
-          if (e.target.closest('[data-action="user-del"]')) {
-            if (!window.confirm(`${u.display_name} wirklich löschen? Die Urlaube bleiben erhalten.`)) return;
-            try { ({ users } = await api('users.delete', { id: u.id })); $('#user-list').innerHTML = list(); toast(`${u.display_name} gelöscht`); } catch (err) { dialogError(err.message); }
-          }
-          if (e.target.closest('[data-action="user-pw"]')) {
-            const pw = window.prompt(`Neues Passwort für ${u.display_name} (mind. 8 Zeichen):`);
-            if (!pw) return;
-            try { ({ users } = await api('users.update', { id: u.id, password: pw })); toast('Passwort neu gesetzt', { type: 'ok' }); } catch (err) { dialogError(err.message); }
-          }
+          const b = e.target.closest('[data-act], [data-fam]');
+          if (!b) return;
+          if (b.dataset.fam) { if (Number(b.dataset.fam) !== state.family.id) switchFamily(Number(b.dataset.fam)); return; }
+          const li = b.closest('[data-member]');
+          const m = li ? info.members.find((x) => x.id === Number(li.dataset.member)) : null;
+          dialogError('');
+          try {
+            switch (b.dataset.act) {
+              case 'rename': {
+                const name = $('#fam-name').value.trim();
+                await api('family.rename', { name });
+                state.family.name = name;
+                state.families.find((f) => f.id === state.family.id).name = name;
+                renderFamilyChip();
+                $('.dialog__head h2', form).textContent = name;
+                toast('Familie umbenannt', { type: 'ok' });
+                break;
+              }
+              case 'role':
+                await api('family.member_update', { user_id: m.id, role: m.role === 'admin' ? 'member' : 'admin' });
+                await reload();
+                break;
+              case 'pin': {
+                const pin = window.prompt(`Neue 6-stellige PIN für ${m.display_name}:\n(Entsperrt auch ein gesperrtes Konto und meldet die Geräte von ${m.display_name} ab.)`);
+                if (!pin) return;
+                await api('family.member_update', { user_id: m.id, pin: pin.trim() });
+                toast('PIN neu gesetzt', { type: 'ok' });
+                break;
+              }
+              case 'remove':
+                if (!window.confirm(`${m.display_name} aus der Familie entfernen? Gehört das Konto keiner anderen Familie an, wird es gelöscht. Die Urlaube bleiben erhalten.`)) return;
+                await api('family.member_remove', { user_id: m.id });
+                await reload();
+                toast(`${m.display_name} entfernt`);
+                break;
+              case 'invite': {
+                const { code } = await api('family.invite', { note: $('#inv-note').value.trim() });
+                $('#inv-note').value = '';
+                await reload();
+                copyText(joinUrl(code), 'Einladungslink');
+                break;
+              }
+              case 'inv-copy': copyText(joinUrl(b.closest('[data-code]').dataset.code), 'Einladungslink'); break;
+              case 'inv-del':
+                await api('family.invite_delete', { code: b.closest('[data-code]').dataset.code });
+                await reload();
+                break;
+              case 'create': {
+                const d = { display_name: $('#m-name').value.trim(), username: $('#m-user').value.trim(), pin: $('#m-pin').value.trim() };
+                if (!d.display_name || !d.username) throw new Error('Bitte Anzeigename und Benutzername ausfüllen.');
+                await api('family.member_create', d);
+                ['#m-name', '#m-user', '#m-pin'].forEach((s) => { $(s).value = ''; });
+                await reload();
+                toast(`${d.display_name} angelegt`, { type: 'ok' });
+                break;
+              }
+              case 'join': {
+                const code = $('#join-code').value.replace(/[^a-z0-9]/gi, '');
+                if (code.length !== 12) throw new Error('Der Code hat 12 Zeichen (Bindestriche zählen nicht).');
+                location.href = `join.php?code=${encodeURIComponent(code)}`;
+                break;
+              }
+              case 'leave':
+                if (!window.confirm(`„${info.family.name}“ wirklich verlassen? Du siehst ihre Urlaube danach nicht mehr.`)) return;
+                await api('family.leave');
+                location.href = location.pathname;
+                break;
+              case 'delete': {
+                const c = window.prompt(`Achtung: Das löscht ALLE Urlaube, Vorlagen und Dokumente von „${info.family.name}“ endgültig – für alle Mitglieder.\n\nZur Bestätigung den Namen der Familie eingeben:`);
+                if (c == null) return;
+                await api('family.delete', { confirm: c.trim() });
+                location.href = location.pathname;
+                break;
+              }
+            }
+          } catch (err) { dialogError(err.message); }
         });
       },
-      onSubmit: async (fd, form) => {
-        const d = Object.fromEntries(fd);
-        if (!d.display_name.trim() || !d.username.trim()) throw new Error('Bitte Anzeigename und Benutzername ausfüllen.');
-        ({ users } = await api('users.create', d));
-        $('#user-list').innerHTML = list();
-        form.reset();
-        $('#u-name', form).focus();
-        toast(`${d.display_name} angelegt`, { type: 'ok' });
-        return true; // keep dialog open
+    });
+  }
+
+  async function operatorDialog() {
+    let d;
+    try { d = await api('admin.overview'); } catch (err) { return fail(err); }
+    const fams = () => d.families.map((f) => `
+      <li data-fid="${f.id}"><span class="ic">${icon('users')}</span>
+        <span class="meta"><strong>${esc(f.name)}</strong><small>${f.members} Mitglied${f.members === 1 ? '' : 'er'} · ${f.trips} Urlaub${f.trips === 1 ? '' : 'e'}</small></span>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="fam-del" title="Familie löschen" aria-label="Familie ${esc(f.name)} löschen">${icon('trash-2')}</button></li>`).join('') || '<li class="muted-row">Noch keine Familien.</li>';
+    const users = () => d.users.map((u) => `
+      <li data-uid="${u.id}">${avatar(u.display_name)}
+        <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Betreiber' : ''} · ${esc(u.families || 'keine Familie')}</small></span>
+        <button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>
+        ${u.id === state.me.id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-act="u-del" title="Konto löschen" aria-label="Konto ${esc(u.display_name)} löschen">${icon('trash-2')}</button>`}</li>`).join('');
+    const invs = () => d.invites.map((i) => `
+      <li data-code="${esc(i.code)}"><span class="ic">${icon('ticket')}</span>
+        <span class="meta"><strong class="num">${esc(prettyCode(i.code))}</strong><small>${i.note ? esc(i.note) + ' · ' : ''}gültig bis ${esc(fmtDateTime(i.expires_at))}</small></span>
+        <button class="icon-btn" type="button" data-act="inv-copy" title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${icon('copy')}</button>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="inv-del" title="Einladung löschen" aria-label="Einladung löschen">${icon('trash-2')}</button></li>`).join('') || '<li class="muted-row">Keine offenen Einladungen.</li>';
+    openDialog({
+      title: 'Betreiber-Bereich',
+      lead: 'Neue Familien entstehen nur über deine Einladungen. Die Urlaube der Familien siehst du hier nicht – nur, wer dazugehört.',
+      submitLabel: '',
+      body: `
+        <h3 class="divider-title">Neue Familie einladen</h3>
+        <p class="field__hint">Der Code gilt 30 Tage für genau eine Person. Sie legt ihr Konto an, gibt der Familie einen Namen und wird deren Admin.</p>
+        <div class="inline-form"><input class="input" id="op-note" maxlength="100" placeholder="Für wen? z. B. Familie Muster" autocomplete="off"><button class="btn btn--primary" type="button" data-act="invite">${icon('ticket', 'icon icon--sm')}<span>Code erzeugen</span></button></div>
+        <ul class="user-list" id="op-invites">${invs()}</ul>
+        <h3 class="divider-title">Familien</h3>
+        <ul class="user-list" id="op-fams">${fams()}</ul>
+        <h3 class="divider-title">Alle Konten</h3>
+        <ul class="user-list" id="op-users">${users()}</ul>`,
+      onOpen: (form) => {
+        const reload = async () => {
+          d = await api('admin.overview');
+          $('#op-invites').innerHTML = invs(); $('#op-fams').innerHTML = fams(); $('#op-users').innerHTML = users();
+        };
+        form.addEventListener('click', async (e) => {
+          const b = e.target.closest('[data-act]');
+          if (!b) return;
+          dialogError('');
+          try {
+            switch (b.dataset.act) {
+              case 'invite': {
+                const { code } = await api('admin.invite', { note: $('#op-note').value.trim() });
+                $('#op-note').value = '';
+                await reload();
+                copyText(joinUrl(code), 'Einladungslink');
+                break;
+              }
+              case 'inv-copy': copyText(joinUrl(b.closest('[data-code]').dataset.code), 'Einladungslink'); break;
+              case 'inv-del': await api('admin.invite_delete', { code: b.closest('[data-code]').dataset.code }); await reload(); break;
+              case 'fam-del': {
+                const f = d.families.find((x) => x.id === Number(b.closest('[data-fid]').dataset.fid));
+                if (!window.confirm(`Familie „${f.name}“ mit ${f.trips} Urlaub(en) und allen Dokumenten endgültig löschen? Die Konten bleiben bestehen.`)) return;
+                await api('admin.family_delete', { id: f.id });
+                if (f.id === state.family?.id) { location.href = location.pathname; return; }
+                await reload();
+                break;
+              }
+              case 'u-pin': {
+                const u = d.users.find((x) => x.id === Number(b.closest('[data-uid]').dataset.uid));
+                const pin = window.prompt(`Neue 6-stellige PIN für ${u.display_name}:\n(Entsperrt auch ein gesperrtes Konto und meldet die Geräte ab.)`);
+                if (!pin) return;
+                await api('admin.user_pin', { id: u.id, pin: pin.trim() });
+                toast('PIN neu gesetzt', { type: 'ok' });
+                break;
+              }
+              case 'u-del': {
+                const u = d.users.find((x) => x.id === Number(b.closest('[data-uid]').dataset.uid));
+                if (!window.confirm(`Konto ${u.display_name} (@${u.username}) endgültig löschen? Die Urlaube der Familien bleiben erhalten.`)) return;
+                await api('admin.user_delete', { id: u.id });
+                await reload();
+                break;
+              }
+            }
+          } catch (err) { dialogError(err.message); }
+        });
       },
     });
   }
@@ -1881,6 +2240,8 @@
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
       case 'route-calc': calcRoute(true); break;
       case 'doc-new': docDialog(null); break;
+      case 'vault-lock': try { await afterVaultChange((await api('vault.lock')).vault); toast('Notfallmappe gesperrt'); } catch (err) { fail(err); } break;
+      case 'vault-change': vaultChangeDialog(); break;
       case 'doc-new-global': docDialog(null, { tripId: null }); break;
       case 'doc-edit': {
         const id = Number(t.closest('[data-doc]').dataset.doc);
@@ -1943,7 +2304,8 @@
       case 'dialog-danger': dialog._dangerHandler?.(); break;
       case 'user-menu': toggleUserMenu(t); break;
       case 'password': closeMenu(); passwordDialog(); break;
-      case 'users': closeMenu(); usersDialog(); break;
+      case 'family': closeMenu(); closeSidebar(); familyDialog(); break;
+      case 'operator': closeMenu(); closeSidebar(); operatorDialog(); break;
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
@@ -2052,12 +2414,21 @@
       }
       case 'tpl-into': case 'tpl-new': {
         const tplId = Number(t.dataset.tpl);
-        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id };
+        const typed = a === 'tpl-new' ? $('#c-name')?.value.trim() : '';
+        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id, ...(typed ? { name: typed } : {}) };
         try {
           const res = await api('template.apply', payload);
           dialog.close();
           state.trip = res.trip; renderTrip({ animate: false }); syncNavCounts();
           toast(res.added ? `${plural(res.added, 'Eintrag', 'Einträge')} übernommen` : 'Alles aus der Vorlage war schon da', { type: res.added ? 'ok' : undefined });
+        } catch (err) { fail(err); }
+        break;
+      }
+      case 'tpl-defaults': {
+        try {
+          const { added } = await api('template.defaults');
+          await dialog._tplRefresh?.();
+          toast(added ? `${plural(added, 'Standardvorlage', 'Standardvorlagen')} wiederhergestellt` : 'Alle Standardvorlagen sind schon da', { type: added ? 'ok' : undefined });
         } catch (err) { fail(err); }
         break;
       }
@@ -2086,6 +2457,18 @@
           toast(`„${name}“ gemerkt – die App erinnert dich beim nächsten Urlaub.`, { type: 'ok' });
           break;
         }
+        case 'vault-unlock': {
+          const { vault } = await api('vault.unlock', { password: fd.get('password') });
+          await afterVaultChange(vault);
+          break;
+        }
+        case 'vault-set': {
+          if (fd.get('new') !== fd.get('new2')) throw new Error('Die Passwörter stimmen nicht überein.');
+          const { vault } = await api('vault.set', { new: fd.get('new') });
+          await afterVaultChange(vault);
+          toast('Die Notfallmappe ist jetzt geschützt', { type: 'ok' });
+          break;
+        }
         case 'shop': {
           const name = String(fd.get('name') || '').trim(); if (!name) break;
           const cat = t.categories.find((c) => c.id === Number(fd.get('category_id')));
@@ -2112,18 +2495,13 @@
           break;
         }
         case 'activity': {
-          t.plan = (await api('activity.save', { trip_id: t.id, title: fd.get('title'), slot: fd.get('slot'), day_no: currentPlanDay(t) })).plan;
+          t.plan = (await api('activity.save', { trip_id: t.id, title: fd.get('title'), start_time: fd.get('start_time'), day_no: currentPlanDay(t) })).plan;
           renderTab(false); $('[data-form="activity"] input[name=title]')?.focus();
           break;
         }
         case 'lshop': {
           t.plan = (await api('lshop.add', { trip_id: t.id, text: fd.get('text') })).plan;
           renderTab(false); $('[data-form="lshop"] input[name=text]')?.focus();
-          break;
-        }
-        case 'budget': {
-          const { budget } = await api('trip.budget', { id: t.id, budget: money(fd.get('budget')) });
-          t.budget = budget; renderTab(false);
           break;
         }
       }
@@ -2137,6 +2515,13 @@
     if (row && e.key === 'Escape') { e.target.value = ''; e.target.blur(); }
   });
   view.addEventListener('change', async (e) => {
+    if (e.target.dataset.change === 'persons-closed') {
+      const t = state.trip, closed = e.target.checked;
+      t.persons_closed = closed; renderTab(false);
+      try { await api('trip.persons_closed', { id: t.id, closed }); }
+      catch (err) { t.persons_closed = !closed; renderTab(false); fail(err); }
+      return;
+    }
     if (e.target.dataset.change !== 'act-day' || !e.target.value) return;
     const id = Number(e.target.closest('[data-act]').dataset.act);
     try {
@@ -2170,6 +2555,23 @@
   const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
   if (standalone) document.documentElement.classList.add('is-standalone');
 
+  // Liquid Glass: the floating tab bar shrinks while scrolling down and comes back when scrolling up (phones)
+  (() => {
+    let lastY = window.scrollY, ticking = false;
+    window.addEventListener('scroll', () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        const y = window.scrollY, tabs = $('#tabs');
+        if (tabs && matchMedia('(max-width: 860px)').matches) {
+          if (y > lastY + 6 && y > 120) tabs.classList.add('is-min');
+          else if (y < lastY - 6 || y < 60) tabs.classList.remove('is-min');
+        }
+        lastY = y; ticking = false;
+      });
+    }, { passive: true });
+  })();
+
   // Swipe the item sheet down to close it (phones)
   (() => {
     let y0 = null, dy = 0;
@@ -2196,10 +2598,21 @@
   (async () => {
     try {
       const data = await api('bootstrap');
-      Object.assign(state, { me: data.me, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds });
+      Object.assign(state, { me: data.me, families: data.families, family: data.family, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds, vault: data.vault });
+      scheduleVaultLock();
       $$('.avatar[data-name]').forEach((el) => { el.style.setProperty('--h', hue(el.dataset.name)); el.textContent = initials(el.dataset.name); });
+      renderFamilyChip();
+      if (!state.family) return renderNoFamily();
       renderNav();
       await route();
+      if (new URLSearchParams(location.search).get('family')) {
+        toast(`Willkommen in „${state.family.name}“!`, { type: 'ok' });
+        history.replaceState(null, '', location.pathname + location.hash);
+      }
+      if (new URLSearchParams(location.search).get('pin')) {
+        toast('PIN gespeichert – ab jetzt meldest du dich damit an.', { type: 'ok' });
+        history.replaceState(null, '', location.pathname + location.hash);
+      }
       if (new URLSearchParams(location.search).get('welcome')) {
         toast('Alles eingerichtet – viel Spaß beim Packen!', { type: 'ok' });
         history.replaceState(null, '', location.pathname + location.hash);

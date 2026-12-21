@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 6;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -187,7 +187,98 @@ function migrations(string $prefix): array
                 CONSTRAINT {$p('fk_act_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
+        5 => [
+            "ALTER TABLE {$p('trips')}
+                ADD COLUMN key_pickup VARCHAR(255) NULL AFTER checkin_time,
+                ADD COLUMN key_pickup_note VARCHAR(255) NULL AFTER key_pickup,
+                ADD COLUMN persons_closed TINYINT(1) NOT NULL DEFAULT 0 AFTER key_pickup_note",
+            "ALTER TABLE {$p('activities')}
+                ADD COLUMN start_time TIME NULL AFTER slot,
+                ADD COLUMN end_time TIME NULL AFTER start_time",
+            "ALTER TABLE {$p('meals')} ADD COLUMN meal_time TIME NULL AFTER slot",
+            "ALTER TABLE {$p('users')}
+                ADD COLUMN pin_hash VARCHAR(255) NULL AFTER password_hash,
+                ADD COLUMN login_fails SMALLINT UNSIGNED NOT NULL DEFAULT 0 AFTER pin_hash,
+                ADD COLUMN locked_until DATETIME NULL AFTER login_fails",
+            "CREATE TABLE IF NOT EXISTS {$p('auth_tokens')} (
+                selector CHAR(24) PRIMARY KEY,
+                validator_hash CHAR(64) NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                expires_at DATETIME NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_token_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        // Families: every trip, template, memory entry and document belongs to one family.
+        6 => [
+            "CREATE TABLE IF NOT EXISTS {$p('families')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('family_members')} (
+                family_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                role ENUM('admin','member') NOT NULL DEFAULT 'member',
+                joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (family_id, user_id),
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_fm_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_fm_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('invites')} (
+                code CHAR(12) PRIMARY KEY,
+                family_id INT UNSIGNED NULL,
+                note VARCHAR(100) NULL,
+                created_by INT UNSIGNED NULL,
+                max_uses SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                uses SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                expires_at DATETIME NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (family_id),
+                CONSTRAINT {$p('fk_inv_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_inv_user')} FOREIGN KEY (created_by) REFERENCES {$p('users')}(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "ALTER TABLE {$p('users')} ADD COLUMN last_family_id INT UNSIGNED NULL AFTER is_admin",
+            "ALTER TABLE {$p('trips')} ADD COLUMN family_id INT UNSIGNED NULL AFTER id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_trip_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            "ALTER TABLE {$p('templates')} ADD COLUMN family_id INT UNSIGNED NULL AFTER id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_tpl_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            "ALTER TABLE {$p('documents')} ADD COLUMN family_id INT UNSIGNED NULL AFTER id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_doc_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            "ALTER TABLE {$p('forgot_memory')} ADD COLUMN family_id INT UNSIGNED NULL AFTER id, DROP INDEX name_key,
+                ADD UNIQUE KEY {$p('uq_mem')} (family_id, name_key),
+                ADD CONSTRAINT {$p('fk_mem_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            // Existing data becomes the first family (only if there already are users).
+            "INSERT INTO {$p('families')} (id, name)
+                SELECT 1, CONCAT('Familie ', display_name) FROM {$p('users')} ORDER BY is_admin DESC, id LIMIT 1",
+            "INSERT INTO {$p('family_members')} (family_id, user_id, role)
+                SELECT 1, id, IF(is_admin = 1, 'admin', 'member') FROM {$p('users')} WHERE EXISTS (SELECT 1 FROM {$p('families')} WHERE id = 1)",
+            "UPDATE {$p('users')} SET last_family_id = 1 WHERE EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
+            "UPDATE {$p('trips')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
+            "UPDATE {$p('templates')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
+            "UPDATE {$p('documents')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
+            "UPDATE {$p('forgot_memory')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
+            "UPDATE {$p('meta')} SET k = CONCAT(k, ':1') WHERE k IN ('vault_hash', 'vault_fails', 'vault_locked_until')",
+        ],
     ];
+}
+
+/** Small key/value settings (stored in the meta table). */
+function setting(string $key): ?string
+{
+    $v = q('SELECT v FROM {meta} WHERE k = ?', [$key])->fetchColumn();
+    return $v === false ? null : (string) $v;
+}
+
+function set_setting(string $key, ?string $value): void
+{
+    if ($value === null) {
+        q('DELETE FROM {meta} WHERE k = ?', [$key]);
+    } else {
+        q('REPLACE INTO {meta} (k, v) VALUES (?, ?)', [$key, $value]);
+    }
 }
 
 function schema_version(PDO $pdo, string $prefix): int

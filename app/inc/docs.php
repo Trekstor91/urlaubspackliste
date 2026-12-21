@@ -58,12 +58,12 @@ function doc_shape(array $d): array
     ];
 }
 
-function docs_for_trip(?int $tripId): array
+function docs_for_trip(int $familyId, ?int $tripId): array
 {
     if ($tripId === null) {
-        $rows = q('SELECT * FROM {documents} ORDER BY (trip_id IS NOT NULL), trip_id DESC, person, kind, title')->fetchAll();
+        $rows = q('SELECT * FROM {documents} WHERE family_id = ? ORDER BY (trip_id IS NOT NULL), trip_id DESC, person, kind, title', [$familyId])->fetchAll();
     } else {
-        $rows = q('SELECT * FROM {documents} WHERE trip_id = ? OR trip_id IS NULL ORDER BY (trip_id IS NULL), kind, person, title', [$tripId])->fetchAll();
+        $rows = q('SELECT * FROM {documents} WHERE family_id = ? AND (trip_id = ? OR trip_id IS NULL) ORDER BY (trip_id IS NULL), kind, person, title', [$familyId, $tripId])->fetchAll();
     }
     return array_map('doc_shape', $rows);
 }

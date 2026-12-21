@@ -24,8 +24,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!$me) {
         redirect('login.php');
     }
+    if (!vault_unlocked()) {
+        http_response_code(423);
+        header('Content-Type: text/plain; charset=utf-8');
+        exit('Die Notfallmappe ist gesperrt. Bitte in der App mit dem Passwort öffnen und die Datei erneut aufrufen.');
+    }
     $id = (int) ($_GET['id'] ?? 0);
-    $d = q('SELECT * FROM {documents} WHERE id = ?', [$id])->fetch();
+    $d = q('SELECT * FROM {documents} WHERE id = ? AND family_id = ?', [$id, (int) current_family_id()])->fetch();
     if (!$d || !$d['stored_name'] || !preg_match('/^[a-f0-9]{64}$/', $d['stored_name'])) {
         http_response_code(404);
         exit('Datei nicht gefunden.');
@@ -57,11 +62,15 @@ if (!$me) {
 if (!check_csrf($_POST['csrf'] ?? null)) {
     fail_json('Sicherheits-Token ungültig. Bitte lade die Seite neu.', 419);
 }
+if (!vault_unlocked()) {
+    fail_json('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
+}
+$fid = (int) current_family_id();
 session_write_close();
 
 try {
     $id = (int) ($_POST['id'] ?? 0);
-    $existing = $id ? q('SELECT * FROM {documents} WHERE id = ?', [$id])->fetch() : null;
+    $existing = $id ? q('SELECT * FROM {documents} WHERE id = ? AND family_id = ?', [$id, $fid])->fetch() : null;
     if ($id && !$existing) {
         fail_json('Dieses Dokument gibt es nicht (mehr).', 404);
     }
@@ -85,7 +94,7 @@ try {
     $tripId = null;
     if (($_POST['scope'] ?? '') === 'trip') {
         $tripId = (int) ($_POST['trip_id'] ?? 0);
-        if (!q('SELECT 1 FROM {trips} WHERE id = ?', [$tripId])->fetchColumn()) fail_json('Der Urlaub existiert nicht (mehr).');
+        if (!q('SELECT 1 FROM {trips} WHERE id = ? AND family_id = ?', [$tripId, $fid])->fetchColumn()) fail_json('Der Urlaub existiert nicht (mehr).');
     }
 
     $file = $_FILES['file'] ?? null;
@@ -118,8 +127,8 @@ try {
             q('UPDATE {documents} SET file_name=?, stored_name=?, mime=?, size=? WHERE id=?', [$newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $id]);
         }
     } else {
-        q('INSERT INTO {documents} (trip_id, kind, title, person, valid_until, notes, file_name, stored_name, mime, size, uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)', [
-            $tripId, $kind, $title, $person, $valid, $notes, $newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $me['id'],
+        q('INSERT INTO {documents} (family_id, trip_id, kind, title, person, valid_until, notes, file_name, stored_name, mime, size, uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
+            $fid, $tripId, $kind, $title, $person, $valid, $notes, $newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $me['id'],
         ]);
         $id = (int) db()->lastInsertId();
     }

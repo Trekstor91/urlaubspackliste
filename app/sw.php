@@ -22,7 +22,7 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (url.origin !== location.origin) return;
   const p = url.pathname;
-  if (/\/(api|files|pdf|login|logout|setup|sw)\.php$/.test(p) || p.includes('/uploads/')) return;
+  if (/\/(api|files|pdf|login|logout|setup|sw|join|pin)\.php$/.test(p) || p.includes('/uploads/')) return;
 
   if (p.includes('/assets/')) {
     e.respondWith(caches.match(req).then((hit) => hit || fetch(req).then((res) => {
