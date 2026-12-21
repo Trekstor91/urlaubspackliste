@@ -1688,7 +1688,10 @@
     if (!dialog.open) dialog.showModal();
     onOpen?.(dialogForm);
     const first = $('input:not([type=hidden]):not([type=radio]), textarea, select', dialogForm);
-    first?.focus();
+    // Touch devices: only pop up the keyboard for empty (new) entries – details/edits open calmly.
+    const touch = !matchMedia('(hover: hover)').matches;
+    if (first && (!touch || (first.matches('input[type=text], input:not([type]), textarea') && !first.value))) first.focus();
+    else { const h = $('.dialog__head h2', dialogForm); h.tabIndex = -1; h.focus({ preventScroll: true }); }
   }
   function dialogError(msg) {
     const el = $('#dialog-error');
