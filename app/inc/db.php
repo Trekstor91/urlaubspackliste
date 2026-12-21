@@ -21,6 +21,7 @@ function db(): PDO
     static $pdo = null;
     if ($pdo === null) {
         $pdo = db_connect(config());
+        migrate($pdo, config()['db_prefix'] ?? '');
     }
     return $pdo;
 }
@@ -38,6 +39,87 @@ function q(string $sql, array $params = []): PDOStatement
     $st = db()->prepare($sql);
     $st->execute($params);
     return $st;
+}
+
+const SCHEMA_VERSION = 2;
+
+/**
+ * Incremental migrations. Key = target schema version.
+ * Fresh installs run schema_sql() (v1) and then every migration.
+ */
+function migrations(string $prefix): array
+{
+    $p = fn(string $n) => '`' . $prefix . $n . '`';
+    return [
+        2 => [
+            "ALTER TABLE {$p('trips')}
+                ADD COLUMN home_address VARCHAR(255) NULL AFTER notes,
+                ADD COLUMN house_address VARCHAR(255) NULL AFTER home_address,
+                ADD COLUMN departure_time TIME NULL AFTER house_address,
+                ADD COLUMN checkin_time TIME NULL AFTER departure_time,
+                ADD COLUMN route_distance_m INT UNSIGNED NULL AFTER checkin_time,
+                ADD COLUMN route_duration_s INT UNSIGNED NULL AFTER route_distance_m,
+                ADD COLUMN route_from VARCHAR(64) NULL AFTER route_duration_s,
+                ADD COLUMN route_to VARCHAR(64) NULL AFTER route_from,
+                ADD COLUMN route_error VARCHAR(255) NULL AFTER route_to,
+                ADD COLUMN route_key CHAR(40) NULL AFTER route_error,
+                ADD COLUMN stay_days SMALLINT UNSIGNED NULL AFTER end_date",
+            "ALTER TABLE {$p('items')}
+                ADD COLUMN per_day TINYINT(1) NOT NULL DEFAULT 0 AFTER quantity,
+                ADD COLUMN extra TINYINT UNSIGNED NOT NULL DEFAULT 0 AFTER per_day",
+            "CREATE TABLE IF NOT EXISTS {$p('geocache')} (
+                qhash CHAR(40) PRIMARY KEY,
+                query VARCHAR(255) NOT NULL,
+                lat DECIMAL(10,7) NULL,
+                lon DECIMAL(10,7) NULL,
+                label VARCHAR(255) NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('documents')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NULL,
+                kind VARCHAR(20) NOT NULL DEFAULT 'other',
+                title VARCHAR(150) NOT NULL,
+                person VARCHAR(100) NULL,
+                valid_until DATE NULL,
+                notes TEXT NULL,
+                file_name VARCHAR(255) NULL,
+                stored_name CHAR(64) NULL,
+                mime VARCHAR(100) NULL,
+                size INT UNSIGNED NULL,
+                uploaded_by INT UNSIGNED NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_doc_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_doc_user')} FOREIGN KEY (uploaded_by) REFERENCES {$p('users')}(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+    ];
+}
+
+function schema_version(PDO $pdo, string $prefix): int
+{
+    $pdo->exec('CREATE TABLE IF NOT EXISTS `' . $prefix . 'meta` (k VARCHAR(40) PRIMARY KEY, v VARCHAR(255) NOT NULL) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4');
+    $v = $pdo->query('SELECT v FROM `' . $prefix . "meta` WHERE k = 'schema_version'")->fetchColumn();
+    return $v === false ? 1 : (int) $v;
+}
+
+/** Bring the database up to SCHEMA_VERSION. Cheap when nothing to do. */
+function migrate(PDO $pdo, string $prefix): void
+{
+    $current = schema_version($pdo, $prefix);
+    if ($current >= SCHEMA_VERSION) {
+        return;
+    }
+    foreach (migrations($prefix) as $version => $statements) {
+        if ($version <= $current) {
+            continue;
+        }
+        foreach ($statements as $sql) {
+            $pdo->exec($sql);
+        }
+        $pdo->prepare('REPLACE INTO `' . $prefix . "meta` (k, v) VALUES ('schema_version', ?)")->execute([(string) $version]);
+    }
 }
 
 function schema_sql(string $prefix): array

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 require __DIR__ . '/inc/bootstrap.php';
+require __DIR__ . '/inc/route.php';
+require __DIR__ . '/inc/docs.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -48,6 +50,18 @@ function date_in(array $in, string $key): ?string
     return $v;
 }
 
+function time_in(array $in, string $key): ?string
+{
+    $v = trim((string) ($in[$key] ?? ''));
+    if ($v === '') {
+        return null;
+    }
+    if (!preg_match('/^([01]\d|2[0-3]):([0-5]\d)(:00)?$/', $v)) {
+        throw new ApiError('Ungültige Uhrzeit.');
+    }
+    return substr($v, 0, 5) . ':00';
+}
+
 function id_in(array $in, string $key = 'id'): int
 {
     $id = filter_var($in[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
@@ -64,7 +78,7 @@ const CAT_ICONS = ['user', 'baby', 'dog', 'gamepad-2', 'laptop', 'apple', 'utens
 
 function trips_list(): array
 {
-    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme,
+    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme, t.home_address,
                       COUNT(i.id) AS total, COALESCE(SUM(i.packed),0) AS packed
                FROM {trips} t
                LEFT JOIN {categories} c ON c.trip_id = t.id
@@ -78,6 +92,7 @@ function trips_list(): array
         'start_date' => $r['start_date'],
         'end_date' => $r['end_date'],
         'theme' => $r['theme'],
+        'home_address' => $r['home_address'],
         'total' => (int) $r['total'],
         'packed' => (int) $r['packed'],
     ], $rows);
@@ -85,11 +100,17 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, notes, theme FROM {trips} WHERE id = ?', [$id])->fetch();
+    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time,
+                   route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ?', [$id])->fetch();
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
     $t['id'] = (int) $t['id'];
+    $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
+    $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
+    $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
+    $t['route_distance_m'] = $t['route_distance_m'] !== null ? (int) $t['route_distance_m'] : null;
+    $t['route_duration_s'] = $t['route_duration_s'] !== null ? (int) $t['route_duration_s'] : null;
     return $t;
 }
 
@@ -100,6 +121,8 @@ function item_shape(array $i, array $details = []): array
         'category_id' => (int) $i['category_id'],
         'name' => $i['name'],
         'quantity' => $i['quantity'],
+        'per_day' => (bool) ($i['per_day'] ?? false),
+        'extra' => (int) ($i['extra'] ?? 0),
         'notes' => $i['notes'],
         'packed' => (bool) $i['packed'],
         'details' => $details,
@@ -136,6 +159,7 @@ function trip_full(int $id): array
         $s['items'] = $byCat[(int) $c['id']] ?? [];
         return $s;
     }, $cats);
+    $trip['documents'] = docs_for_trip($id);
     return $trip;
 }
 
@@ -161,8 +185,8 @@ function copy_trip_contents(int $from, int $to, bool $resetPacked): void
         q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)', [$to, $c['name'], $c['kind'], $c['icon'], $c['sort']]);
         $newCat = (int) db()->lastInsertId();
         foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$c['id']])->fetchAll() as $i) {
-            q('INSERT INTO {items} (category_id, name, quantity, notes, packed, sort) VALUES (?,?,?,?,?,?)',
-                [$newCat, $i['name'], $i['quantity'], $i['notes'], $resetPacked ? 0 : $i['packed'], $i['sort']]);
+            q('INSERT INTO {items} (category_id, name, quantity, per_day, extra, notes, packed, sort) VALUES (?,?,?,?,?,?,?,?)',
+                [$newCat, $i['name'], $i['quantity'], $i['per_day'], $i['extra'], $i['notes'], $resetPacked ? 0 : $i['packed'], $i['sort']]);
             $newItem = (int) db()->lastInsertId();
             foreach (q('SELECT * FROM {item_details} WHERE item_id = ? ORDER BY sort, id', [$i['id']])->fetchAll() as $d) {
                 q('INSERT INTO {item_details} (item_id, text, done, sort) VALUES (?,?,?,?)', [$newItem, $d['text'], $resetPacked ? 0 : $d['done'], $d['sort']]);
@@ -216,7 +240,7 @@ try {
     switch ($action) {
         case 'bootstrap':
             out(['me' => ['id' => (int) $me['id'], 'username' => $me['username'], 'display_name' => $me['display_name'], 'is_admin' => (bool) $me['is_admin']],
-                 'trips' => trips_list(), 'themes' => THEMES, 'icons' => CAT_ICONS, 'version' => APP_VERSION]);
+                 'trips' => trips_list(), 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION]);
 
         case 'trips.list':
             out(['trips' => trips_list()]);
@@ -233,8 +257,10 @@ try {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
             db()->beginTransaction();
-            q('INSERT INTO {trips} (name, destination, start_date, end_date, notes, theme, created_by) VALUES (?,?,?,?,?,?,?)',
-                [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme, $me['id']]);
+            q('INSERT INTO {trips} (name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
+                [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
+                 str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $me['id']]);
             $id = (int) db()->lastInsertId();
             if (!empty($in['copy_from'])) {
                 trip_row(id_in($in, 'copy_from'));
@@ -254,14 +280,49 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
-            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=? WHERE id=?',
-                [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme, $id]);
+            q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=? WHERE id=?',
+                [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
+                 str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
+                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), $id]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
 
         case 'trip.delete':
+            delete_trip_doc_files(id_in($in));
             q('DELETE FROM {trips} WHERE id = ?', [id_in($in)]);
             out(['trips' => trips_list()]);
+
+        case 'trip.days': {
+            $id = id_in($in);
+            trip_row($id);
+            $d = $in['stay_days'] ?? null;
+            $d = ($d === null || $d === '') ? null : max(1, min(365, (int) $d));
+            q('UPDATE {trips} SET stay_days = ? WHERE id = ?', [$d, $id]);
+            out(['stay_days' => $d]);
+        }
+
+        case 'route.calc': {
+            $id = id_in($in);
+            trip_row($id);
+            session_write_close();
+            $err = update_trip_route($id, !empty($in['force']));
+            $t = trip_row($id);
+            out(['route' => array_intersect_key($t, array_flip(['route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error'])), 'error_text' => $err]);
+        }
+
+        case 'docs.list':
+            out(['documents' => docs_for_trip(isset($in['trip_id']) && $in['trip_id'] ? id_in($in, 'trip_id') : null),
+                 'trips' => array_map(fn($t) => ['id' => $t['id'], 'name' => $t['name']], trips_list())]);
+
+        case 'doc.delete': {
+            $id = id_in($in);
+            $d = q('SELECT stored_name FROM {documents} WHERE id = ?', [$id])->fetch();
+            if ($d) {
+                delete_doc_file($d['stored_name']);
+                q('DELETE FROM {documents} WHERE id = ?', [$id]);
+            }
+            out(['ok' => true]);
+        }
 
         case 'trip.reset': {
             $id = id_in($in);
@@ -321,6 +382,8 @@ try {
             if (array_key_exists('name', $in)) { $fields[] = 'name=?'; $params[] = str_in($in, 'name', 150, true, 'Der Name'); }
             if (array_key_exists('quantity', $in)) { $fields[] = 'quantity=?'; $params[] = str_in($in, 'quantity', 30, false, 'Die Menge'); }
             if (array_key_exists('notes', $in)) { $fields[] = 'notes=?'; $params[] = str_in($in, 'notes', 5000, false, 'Die Notiz'); }
+            if (array_key_exists('per_day', $in)) { $fields[] = 'per_day=?'; $params[] = !empty($in['per_day']) ? 1 : 0; }
+            if (array_key_exists('extra', $in)) { $fields[] = 'extra=?'; $params[] = max(0, min(9, (int) $in['extra'])); }
             if (array_key_exists('packed', $in)) { $fields[] = 'packed=?'; $params[] = !empty($in['packed']) ? 1 : 0; }
             if (array_key_exists('category_id', $in)) {
                 $newCat = id_in($in, 'category_id');

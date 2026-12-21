@@ -16,7 +16,64 @@
 
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
-    filter: 'all', search: '', itemId: null, loading: false,
+    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, view: null, routeLoading: null,
+  };
+
+  // ---------------------------------------------------------------- scene illustrations (authored SVG)
+  const svgWrap = (inner) => `<svg viewBox="0 0 400 240" preserveAspectRatio="xMaxYMax slice" xmlns="http://www.w3.org/2000/svg">${inner}</svg>`;
+  const flakes = () => Array.from({ length: 22 }, (_, n) => {
+    const x = (n * 53) % 400, r = 1.2 + (n % 3) * 0.8;
+    return `<circle class="flake" cx="${x}" cy="0" r="${r}" fill="white" opacity="${0.55 + (n % 4) * 0.1}" style="--d:${7 + (n % 5) * 1.6}s;--dl:-${(n * 0.9) % 9}s;--dx:${(n % 2 ? 1 : -1) * (6 + n % 9)}px"/>`;
+  }).join('');
+  const SCENES = {
+    sea: svgWrap(`
+      <defs><linearGradient id="sea-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#bfe6f0"/><stop offset="1" stop-color="#f7ecd4"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#sea-sky)" opacity=".7"/>
+      <circle cx="300" cy="78" r="32" fill="#ffc46b"/>
+      <circle cx="300" cy="78" r="48" fill="#ffc46b" opacity=".22"/>
+      <path d="M352 40q6-6 12 0q6-6 12 0M222 30q4-4 8 0q4-4 8 0" fill="none" stroke="#2c5d6e" stroke-width="2" stroke-linecap="round"/>
+      <path d="M150 150 L178 150 L170 160 L156 160Z M164 114 L164 150 L182 146Z" fill="#fff" stroke="#2c5d6e" stroke-width="1.5" stroke-linejoin="round"/>
+      <g class="wave-a"><path d="M-20 158 C30 146 70 170 120 158 S210 146 260 158 S350 170 420 156 V240 H-20Z" fill="#59b3c8"/></g>
+      <g class="wave-b"><path d="M-20 178 C40 166 80 190 140 178 S230 166 290 178 S370 190 420 176 V240 H-20Z" fill="#2f8fae"/></g>
+      <path d="M-20 212 C80 196 180 206 260 214 S380 220 420 206 V240 H-20Z" fill="#f2deb1"/>`),
+    snow: svgWrap(`
+      <defs><linearGradient id="snow-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c9d8f2"/><stop offset="1" stop-color="#eef3fb"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#snow-sky)" opacity=".8"/>
+      <circle cx="320" cy="58" r="20" fill="#fff" opacity=".9"/>
+      <path d="M120 240 L210 92 L262 160 L300 110 L400 240Z" fill="#8ea6cf"/>
+      <path d="M210 92 L232 128 L220 124 L208 136 L196 120 L188 128Z M300 110 L318 134 L306 130 L296 140 L288 128Z" fill="#fff"/>
+      <path d="M40 240 L150 130 L215 200 L260 168 L340 240Z" fill="#5f7fb3"/>
+      <path d="M150 130 L172 152 L160 150 L150 160 L140 150 L132 150Z M260 168 L276 182 L264 180 L254 188Z" fill="#fff"/>
+      <path d="M-10 240 C80 210 200 214 410 226 V240Z" fill="#fff"/>
+      <g fill="#2e4a73"><path d="M330 226 l14-34 14 34z M336 206 l8-20 8 20z"/><path d="M362 230 l11-28 11 28z M367 212 l6-16 6 16z"/><path d="M300 232 l9-22 9 22z"/></g>
+      <g>${flakes()}</g>`),
+    sun: svgWrap(`
+      <defs><linearGradient id="sun-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd98a"/><stop offset="1" stop-color="#fff2d0"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#sun-sky)" opacity=".75"/>
+      <g class="rays" stroke="#ffb23f" stroke-width="5" stroke-linecap="round">${Array.from({ length: 12 }, (_, n) => { const a = n * Math.PI / 6; return `<line x1="${300 + Math.cos(a) * 48}" y1="${70 + Math.sin(a) * 48}" x2="${300 + Math.cos(a) * 64}" y2="${70 + Math.sin(a) * 64}"/>`; }).join('')}</g>
+      <circle cx="300" cy="70" r="36" fill="#ff9f2e"/>
+      <path d="M-20 190 C60 150 140 150 220 176 S340 196 420 160 V240 H-20Z" fill="#b7d36a"/>
+      <path d="M-20 212 C90 180 200 190 280 206 S380 214 420 196 V240 H-20Z" fill="#7fb24a"/>
+      <g fill="#ffd23f">${Array.from({ length: 9 }, (_, n) => `<circle cx="${120 + n * 30}" cy="${222 - (n % 3) * 4}" r="4"/>`).join('')}</g>
+      <path d="M-20 236 C120 224 260 228 420 222 V240 H-20Z" fill="#e9c46a"/>`),
+    forest: svgWrap(`
+      <rect width="400" height="240" fill="#e1efd9" opacity=".75"/>
+      <circle cx="310" cy="64" r="24" fill="#f4e3a6"/>
+      <g fill="#3f7d58">${Array.from({ length: 8 }, (_, n) => { const x = 150 + n * 34, h = 70 + (n % 3) * 26; return `<path d="M${x} ${240 - h} l22 ${h - 10} h-44z"/>`; }).join('')}</g>
+      <path d="M190 236 l34-48 34 48z" fill="#e07a3f"/><path d="M224 188 l10 48 h-20z" fill="#9b4a22"/>
+      <path d="M-20 228 C120 214 260 218 420 220 V240 H-20Z" fill="#6c9a5a"/>`),
+    city: svgWrap(`
+      <rect width="400" height="240" fill="#ece6f3" opacity=".75"/>
+      <g fill="#5d5287">${[[150, 120, 30], [184, 90, 26], [214, 140, 34], [252, 70, 28], [284, 110, 40], [328, 60, 26], [358, 130, 40]].map(([x, y, w]) => `<rect x="${x}" y="${y}" width="${w}" height="${240 - y}" rx="2"/>`).join('')}</g>
+      <g fill="#f6d77a" opacity=".85">${Array.from({ length: 26 }, (_, n) => `<rect x="${156 + (n * 37) % 230}" y="${130 + (n * 23) % 90}" width="5" height="6"/>`).join('')}</g>`),
+    dusk: svgWrap(`
+      <defs><linearGradient id="dusk-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f6a6b8"/><stop offset="1" stop-color="#ffd2a1"/></linearGradient></defs>
+      <rect width="400" height="240" fill="url(#dusk-sky)" opacity=".75"/>
+      <circle cx="290" cy="190" r="46" fill="#ff8a5b"/>
+      <path d="M120 120 Q240 20 380 90" fill="none" stroke="#7a2e52" stroke-width="2" stroke-dasharray="5 6"/>
+      <path d="M372 84 l14 4 -10 10 z" fill="#7a2e52"/>
+      <path d="M-20 214 C120 200 260 204 420 210 V240 H-20Z" fill="#7a2e52" opacity=".85"/>
+      <path d="M180 214 q4-40 2-70 M182 146 q-22-6-34 8 M182 146 q22-8 34 6 M182 146 q-14 -18 -30 -16 M182 146 q14-18 30-14" fill="none" stroke="#4b1c35" stroke-width="4" stroke-linecap="round"/>`),
   };
 
   // ---------------------------------------------------------------- helpers
@@ -27,8 +84,9 @@
   const hue = (s) => { let h = 0; for (const c of String(s)) h = (h * 31 + c.codePointAt(0)) % 360; return h; };
   const initials = (s) => String(s).trim().split(/\s+/).slice(0, 2).map((p) => p[0] || '').join('').toUpperCase() || '?';
   const avatar = (name, cls = '') => `<span class="avatar ${cls}" style="--h:${hue(name)}" aria-hidden="true">${esc(initials(name))}</span>`;
-  const THEME_ICON = { sea: 'palmtree', sun: 'sun', forest: 'tent', snow: 'mountain-snow', city: 'house', dusk: 'plane' };
-  const THEME_NAME = { sea: 'Meer', sun: 'Sonne', forest: 'Wald & Camping', snow: 'Schnee', city: 'Städtetrip', dusk: 'Fernreise' };
+  const THEME_ICON = { sea: 'waves', sun: 'sun', snow: 'snowflake', forest: 'tent', city: 'house', dusk: 'plane' };
+  const THEME_NAME = { sea: 'See & Strand', sun: 'Sommer', snow: 'Winter', forest: 'Wald & Camping', city: 'Städtetrip', dusk: 'Fernreise' };
+  const DOC_ICON = { booking: 'file-text', passport: 'id-card', id: 'id-card', insurance: 'shield-check', health: 'heart-pulse', ticket: 'ticket', license: 'car-front', other: 'paperclip' };
 
   const dFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
   const dFmtY = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -36,6 +94,41 @@
   const parseD = (s) => (s ? new Date(s + 'T00:00:00') : null);
   const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
   const daysBetween = (a, b) => Math.round((b - a) / 86400000);
+
+  function tripDays(t) {
+    if (t.stay_days) return t.stay_days;
+    const s = parseD(t.start_date), e = parseD(t.end_date);
+    return s && e ? daysBetween(s, e) + 1 : null;
+  }
+  const autoDays = (t) => { const s = parseD(t.start_date), e = parseD(t.end_date); return s && e ? daysBetween(s, e) + 1 : null; };
+  const num = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) ? n : null; };
+
+  /** Effective quantity – mirrors item_qty() in inc/calc.php */
+  function effQty(i, days) {
+    const base = String(i.quantity ?? '').trim();
+    const extra = i.extra || 0;
+    if (i.per_day) {
+      const f = num(base) ?? 1;
+      if (!days) return `${String(f).replace('.', ',')}/Tag${extra ? ' +' + extra : ''}`;
+      return String(Math.ceil(f * days) + extra);
+    }
+    if (!base) return extra ? String(1 + extra) : '';
+    if (/^\d+$/.test(base)) return String(Number(base) + extra);
+    return base + (extra ? ' +' + extra : '');
+  }
+  function qtyExplain(i, days) {
+    const parts = [];
+    if (i.per_day) parts.push(`${String(num(i.quantity) ?? 1).replace('.', ',')} pro Tag${days ? ` × ${days} Tage` : ''}`);
+    else if (i.quantity) parts.push(`${i.quantity}`);
+    if (i.extra) parts.push(`+${i.extra} zur Sicherheit`);
+    return parts.join(' ');
+  }
+  const breakMin = (sec) => Math.floor(sec / 7200) * 15;
+  function fmtDur(sec) {
+    const m = Math.round(sec / 60), h = Math.floor(m / 60), r = m % 60;
+    return h ? `${h} Std. ${String(r).padStart(2, '0')} Min.` : `${r} Min.`;
+  }
+  const tFmt = (d) => d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
 
   function countdown(t) {
     const s = parseD(t.start_date), e = parseD(t.end_date) || s, now = today();
@@ -71,6 +164,18 @@
     try { json = await res.json(); } catch { /* ignore */ }
     if (res.status === 401) { location.href = 'login.php'; throw new Error('Bitte melde dich erneut an.'); }
     if (!res.ok) throw new Error(json.error || 'Unbekannter Fehler.');
+    return json;
+  }
+
+  async function upload(formData) {
+    formData.append('csrf', CSRF);
+    let res;
+    try { res = await fetch('files.php', { method: 'POST', body: formData, credentials: 'same-origin' }); }
+    catch { throw new Error('Keine Verbindung zum Server. Prüfe dein Internet und versuche es erneut.'); }
+    let json = {};
+    try { json = await res.json(); } catch { /* ignore */ }
+    if (res.status === 413) throw new Error('Die Datei ist zu groß für den Server.');
+    if (!res.ok) throw new Error(json.error || 'Upload fehlgeschlagen.');
     return json;
   }
 
@@ -114,8 +219,10 @@
 
   // ---------------------------------------------------------------- nav
   function renderNav() {
+    const docsLink = `<a class="nav-extra" href="#/docs" ${state.view === 'docs' ? 'aria-current="page"' : ''}>
+        <span class="ic">${icon('folder-lock')}</span><span>Notfallmappe<small>Pässe, Buchungen, Versicherungen</small></span></a>`;
     if (!state.trips.length) {
-      nav.innerHTML = '<p class="trip-nav__group">Noch keine Urlaube</p>';
+      nav.innerHTML = docsLink + '<p class="trip-nav__group">Noch keine Urlaube</p>';
       return;
     }
     const now = today();
@@ -134,7 +241,7 @@
           <span class="trip-link__bar" role="img" aria-label="${pct} Prozent gepackt"><i style="width:${pct}%"></i></span></span>
       </a>`;
     };
-    nav.innerHTML =
+    nav.innerHTML = docsLink +
       (upcoming.length ? `<p class="trip-nav__group">Geplant</p>${upcoming.map(link).join('')}` : '') +
       (past.length ? `<p class="trip-nav__group">Vergangen</p>${past.map(link).join('')}` : '');
   }
@@ -142,6 +249,8 @@
   // ---------------------------------------------------------------- views
   function renderEmpty() {
     state.trip = null;
+    state.view = 'empty';
+    delete appEl.dataset.world;
     $('#mobile-title').textContent = 'Packliste';
     view.innerHTML = `
       <section class="empty">
@@ -164,7 +273,9 @@
     const things = t.categories.filter((c) => c.kind !== 'person');
     const cd = countdown(t);
     const s = parseD(t.start_date), e = parseD(t.end_date);
-    const nights = s && e ? daysBetween(s, e) : null;
+    const days = tripDays(t);
+    state.view = 'trip';
+    appEl.dataset.world = t.theme;
 
     // Preserve focus in add-rows across re-renders.
     const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset.addCat;
@@ -181,13 +292,16 @@
           <div class="pass__legs">
             <div class="leg"><small>Abreise</small><strong>${s ? `${esc(wdFmt.format(s))}, ${esc(dFmt.format(s))}` : '–'}</strong></div>
             <div class="leg"><small>Rückreise</small><strong>${e ? `${esc(wdFmt.format(e))}, ${esc(dFmt.format(e))}` : '–'}</strong></div>
-            ${nights !== null ? `<div class="leg"><small>Nächte</small><strong>${nights}</strong></div>` : ''}
+            <div class="leg" id="days-leg">${daysLegHtml(t)}</div>
             <div class="leg"><small>Mitreisende</small><strong>${persons.length}</strong></div>
           </div>
+          <div id="travel">${travelHtml(t)}</div>
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
           <div class="pass__actions">
+            <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
             <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
           </div>
+          <div class="scene" aria-hidden="true">${SCENES[t.theme] || ''}</div>
         </div>
         <div class="pass__stub" id="stub"></div>
       </article>
@@ -213,6 +327,11 @@
         <button class="cat cat--new" type="button" data-action="cat-new" data-kind="thing" ${animate ? `style="--i:${things.length}"` : 'style="animation:none"'}>
           <span class="plus">${icon('package')}</span><strong>Kategorie hinzufügen</strong><small>z. B. Spielzeug, Technik, Lebensmittel</small>
         </button>
+      </div>
+
+      <div class="section-head" id="docs"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung – auch offline im PDF gelistet</span></div>
+      <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
+        <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokument ablegen</span><small>PDF oder Foto, max. 15 MB</small></button>
       </div>`;
     renderStub(false);
     applyFilter();
@@ -269,6 +388,116 @@
     ? `${icon('check', 'icon icon--xs')}Alles drin · ${st.total}`
     : `<span class="num">${st.packed}/${st.total}</span> gepackt`;
 
+  function daysLegHtml(t) {
+    const days = tripDays(t), auto = autoDays(t);
+    return `<small>Tage vor Ort</small>
+      <span class="stepper"><button type="button" data-action="days" data-delta="-1" aria-label="Einen Tag weniger">−</button>
+        <strong class="num" aria-live="polite">${days ?? '–'}</strong>
+        <button type="button" data-action="days" data-delta="1" aria-label="Einen Tag mehr">+</button></span>
+      ${t.stay_days && auto && t.stay_days !== auto ? `<span class="leg__hint">laut Daten ${auto} · <button type="button" data-action="days-auto">zurücksetzen</button></span>` : ''}`;
+  }
+
+  function travelHtml(t) {
+    if (!t.home_address && !t.house_address) {
+      return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Ferienhaus-Adresse eintragen und Fahrzeit berechnen lassen.</span><button type="button" data-action="trip-edit" data-focus="t-house">Anreise planen</button></div>`;
+    }
+    if (!t.home_address || !t.house_address) {
+      return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Für die Fahrzeit fehlt noch ${!t.home_address ? 'die Startadresse' : 'die Adresse der Unterkunft'}.</span><button type="button" data-action="trip-edit" data-focus="${!t.home_address ? 't-home' : 't-house'}">Ergänzen</button></div>`;
+    }
+    const loading = state.routeLoading === t.id;
+    const dur = t.route_duration_s;
+    const mid = loading ? `${icon('car-front')}Fahrzeit wird berechnet …`
+      : dur ? `${icon('car-front')}${fmtDur(dur)} · ${Math.round(t.route_distance_m / 1000).toLocaleString('de-DE')} km`
+      : `${icon('route')}keine Route`;
+    const facts = [];
+    let note = '';
+    if (dur && !loading) {
+      if (t.start_date && t.departure_time) {
+        const dep = new Date(`${t.start_date}T${t.departure_time}:00`);
+        const arr = new Date(dep.getTime() + dur * 1000);
+        const arrB = new Date(arr.getTime() + breakMin(dur) * 60000);
+        facts.push(`<span>${icon('clock')}Abfahrt <strong>${esc(wdFmt.format(dep))} ${tFmt(dep)}</strong></span>`);
+        facts.push(`<span>${icon('flag')}Ankunft ca. <strong>${tFmt(arr)}</strong>${breakMin(dur) ? ` · mit Pausen <strong>${tFmt(arrB)}</strong>` : ''}</span>`);
+        if (t.checkin_time) {
+          const ci = new Date(`${t.start_date}T${t.checkin_time}:00`);
+          const diff = Math.round((ci - arrB) / 60000);
+          facts.push(`<span>${icon('key-round')}Check-in ab <strong>${esc(t.checkin_time)}</strong>${diff > 0 ? ` – ihr seid ca. ${fmtDur(diff * 60)} früher da` : diff < 0 ? ` – <strong style="color:var(--danger)">${fmtDur(-diff * 60)} nach</strong> Check-in-Beginn` : ''}</span>`);
+        }
+      } else {
+        note = `Tipp: Abfahrtszeit eintragen, dann rechnet die App die Ankunft aus. <button type="button" data-action="trip-edit" data-focus="t-dep">Abfahrt eintragen</button>`;
+      }
+      if (!note) note = `Schätzung ohne Verkehr und Baustellen; Pausen: 15 Min. je 2 Std. Fahrt. Daten: © OpenStreetMap.`;
+    }
+    return `<div class="travel">
+      <div class="travel__route">
+        <span class="travel__end"><small>Start</small><span title="${esc(t.home_address)}">${esc(shortAddr(t.home_address))}</span></span>
+        <span class="travel__line${loading ? ' is-loading' : ''}"><b>${mid}</b></span>
+        <span class="travel__end travel__end--to"><small>Unterkunft</small><span title="${esc(t.house_address)}">${esc(shortAddr(t.house_address))}</span></span>
+      </div>
+      ${facts.length ? `<div class="travel__facts">${facts.join('')}</div>` : ''}
+      ${t.route_error && !loading ? `<p class="travel__warn">${icon('triangle-alert', 'icon icon--sm')}<span>${esc(t.route_error)} <button type="button" data-action="route-calc">Erneut versuchen</button></span></p>` : ''}
+      ${!dur && !t.route_error && !loading ? `<p class="travel__note"><button type="button" data-action="route-calc">Fahrzeit berechnen</button></p>` : ''}
+      ${note ? `<p class="travel__note">${note}${dur && t.route_from && t.route_to ? ` · <a href="https://www.openstreetmap.org/directions?engine=fossgis_osrm_car&route=${encodeURIComponent(t.route_from)}%3B${encodeURIComponent(t.route_to)}" target="_blank" rel="noopener">Route ansehen</a>` : ''}</p>` : ''}
+    </div>`;
+  }
+  const shortAddr = (a) => { const parts = String(a || '').split(',').map((x) => x.trim()).filter(Boolean); return parts.length > 1 ? parts.slice(-2).join(', ').replace(/^\d{4,5}\s+/, '') : parts[0] || ''; };
+
+  async function calcRoute(force = false) {
+    const t = state.trip;
+    if (!t || !t.home_address || !t.house_address) return;
+    state.routeLoading = t.id;
+    const el = $('#travel'); if (el) el.innerHTML = travelHtml(t);
+    try {
+      const { route } = await api('route.calc', { id: t.id, force });
+      if (state.trip?.id === t.id) Object.assign(state.trip, route);
+    } catch (err) { fail(err); }
+    state.routeLoading = null;
+    if (state.trip?.id === t.id) { const el2 = $('#travel'); if (el2) el2.innerHTML = travelHtml(state.trip); }
+  }
+
+  let daysTimer = null;
+  function changeDays(delta) {
+    const t = state.trip;
+    const cur = tripDays(t) ?? 7;
+    t.stay_days = Math.max(1, Math.min(365, cur + delta));
+    refreshDays();
+    clearTimeout(daysTimer);
+    daysTimer = setTimeout(() => api('trip.days', { id: t.id, stay_days: t.stay_days }).catch(fail), 400);
+  }
+  function refreshDays() {
+    const t = state.trip;
+    $('#days-leg').innerHTML = daysLegHtml(t);
+    for (const c of t.categories) for (const i of c.items) if (i.per_day || i.extra) refreshItem(i, { quiet: true });
+    if (state.itemId) renderDrawer();
+  }
+
+  function docHtml(d, trip) {
+    const end = trip ? (trip.end_date || trip.start_date) : null;
+    const badges = [];
+    if (d.trip_id === null) badges.push(`<span class="doc__badge">${icon('folder-lock')}Immer dabei</span>`);
+    if (d.valid_until) {
+      const vu = parseD(d.valid_until);
+      const limit = end ? parseD(end) : today();
+      const soon = new Date(limit); soon.setMonth(soon.getMonth() + 6);
+      const cls = vu < limit ? 'doc__badge--warn' : vu < soon ? 'doc__badge--soon' : 'doc__badge--ok';
+      const label = vu < today() ? 'Abgelaufen' : vu < limit ? 'Läuft vor Reiseende ab' : 'Gültig bis';
+      badges.push(`<span class="doc__badge ${cls}">${icon(vu < limit ? 'triangle-alert' : 'calendar')}${label} ${esc(dFmtY.format(vu))}</span>`);
+    }
+    if (!d.has_file) badges.push(`<span class="doc__badge">Ohne Datei</span>`);
+    const kind = state.docKinds[d.kind] || 'Dokument';
+    const tripName = !trip && d.trip_id ? state.trips.find((x) => x.id === d.trip_id)?.name : null;
+    return `<article class="doc" data-doc="${d.id}">
+      <span class="doc__icon">${icon(DOC_ICON[d.kind] || 'paperclip')}</span>
+      <span class="doc__title">${esc(d.title)}</span>
+      <span class="doc__meta">${esc([kind, d.person, tripName].filter(Boolean).join(' · '))}</span>
+      ${badges.length ? `<span class="doc__badges">${badges.join('')}</span>` : ''}
+      <span class="doc__actions">
+        ${d.has_file ? `<a class="icon-btn" href="files.php?id=${d.id}" target="_blank" rel="noopener" aria-label="${esc(d.title)} öffnen" title="Öffnen">${icon('external-link')}</a>` : ''}
+        <button class="icon-btn" type="button" data-action="doc-edit" aria-label="${esc(d.title)} bearbeiten" title="Bearbeiten">${icon('pencil')}</button>
+      </span>
+    </article>`;
+  }
+
   function itemHtml(i) {
     const openD = i.details.filter((d) => !d.done).length;
     const meta = [];
@@ -279,13 +508,21 @@
         <button class="pack" type="button" role="checkbox" aria-checked="${i.packed}" aria-label="${esc(i.name)} gepackt" data-action="toggle"><span class="pack__box">${checkSvg}</span></button>
         <button class="item__open" type="button" data-action="item-open" aria-label="${esc(i.name)} – Details öffnen">
           <span class="item__name">${esc(i.name)}</span>
-          ${i.quantity ? `<span class="qty">${esc(i.quantity)}×</span>` : ''}
+          ${qtyChip(i)}
           <span class="item__meta">${meta.join('')}${icon('chevron-right', 'icon item__chev')}</span>
         </button>
       </li>`;
   }
 
-  function refreshItem(item) {
+  function qtyChip(i) {
+    const days = state.trip ? tripDays(state.trip) : null;
+    const q = effQty(i, days);
+    if (!q) return '';
+    const calc = i.per_day || i.extra;
+    return `<span class="qty${calc ? ' qty--calc' : ''}" ${calc ? `title="${esc(qtyExplain(i, days))}"` : ''}>${calc ? icon(i.per_day ? 'calendar' : 'plus') : ''}${esc(q)}${/^\d+$/.test(q) ? '×' : ''}</span>`;
+  }
+
+  function refreshItem(item, { quiet = false } = {}) {
     const li = $(`[data-item="${item.id}"]`);
     if (li) {
       const tmp = document.createElement('template');
@@ -297,6 +534,7 @@
       li.classList.toggle('is-packed', item.packed);
       $('.item__open', li).replaceWith($('.item__open', next));
     }
+    if (quiet) return;
     const { cat } = findItem(item.id);
     if (cat) refreshCatHead(cat);
     renderStub(true);
@@ -359,6 +597,7 @@
   async function route() {
     const m = location.hash.match(/^#\/trip\/(\d+)/);
     closeSidebar();
+    if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
       const pick = pickDefaultTrip();
       if (pick) { history.replaceState(null, '', `#/trip/${pick.id}`); return route(); }
@@ -477,11 +716,16 @@
           <span class="pack__box">${checkSvg}</span>
           <span>${item.packed ? 'Ist im Koffer' : 'Noch nicht gepackt'}<small>${item.packed ? 'Zum Zurücksetzen antippen' : 'Antippen, sobald es eingepackt ist'}</small></span>
         </button>
-        <div class="drawer__row">
-          <div class="field" style="margin:0"><label for="d-qty">Menge</label><input id="d-qty" type="text" maxlength="30" value="${esc(item.quantity || '')}" placeholder="z. B. 3" inputmode="text"></div>
-          <div class="field" style="margin:0"><label for="d-cat">Kategorie</label>
-            <select id="d-cat">${state.trip.categories.map((c) => `<option value="${c.id}" ${c.id === cat.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+        <div class="qty-mode">
+          <div class="drawer__row">
+            <div class="field" style="margin:0"><label for="d-qty">${item.per_day ? 'Menge pro Tag' : 'Menge'}</label><input id="d-qty" type="text" maxlength="30" value="${esc(item.quantity || '')}" placeholder="${item.per_day ? '1' : 'z. B. 3'}" inputmode="decimal"></div>
+            <div class="field" style="margin:0"><label for="d-cat">Kategorie</label>
+              <select id="d-cat">${state.trip.categories.map((c) => `<option value="${c.id}" ${c.id === cat.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select>
+            </div>
           </div>
+          <label class="switch"><input type="checkbox" id="d-perday" ${item.per_day ? 'checked' : ''}><i></i>Pro Tag rechnen</label>
+          <label class="switch"><input type="checkbox" id="d-extra" ${item.extra ? 'checked' : ''}><i></i>+1 zur Sicherheit</label>
+          ${item.per_day || item.extra ? `<p class="qty-mode__result">Einpacken: <strong>${esc(effQty(item, tripDays(state.trip)) || '–')}</strong> ${esc(qtyExplain(item, tripDays(state.trip)) ? '= ' + qtyExplain(item, tripDays(state.trip)) : '')}${item.per_day && !tripDays(state.trip) ? ' · Tage vor Ort im Urlaub eintragen' : ''}</p>` : ''}
         </div>
         <section>
           <div class="block-title"><h4>Details</h4><span class="num">${item.details.length ? `${item.details.length - openD} von ${item.details.length} erledigt` : 'Was genau muss mit?'}</span></div>
@@ -556,7 +800,9 @@
   });
   drawer.addEventListener('change', (e) => {
     const t = e.target;
-    if (t.id === 'd-qty') saveItem({ quantity: t.value });
+    if (t.id === 'd-qty') saveItem({ quantity: t.value }).then((i) => i && renderDrawer());
+    if (t.id === 'd-perday') saveItem({ per_day: t.checked }).then((i) => i && renderDrawer());
+    if (t.id === 'd-extra') saveItem({ extra: t.checked ? 1 : 0 }).then((i) => i && renderDrawer());
     if (t.id === 'd-cat') saveItem({ category_id: Number(t.value) }).then((i) => i && renderDrawer());
     if (t.matches('[data-detail-text]')) {
       const id = Number(t.closest('[data-detail]').dataset.detail);
@@ -655,12 +901,22 @@
     });
   }
 
-  function tripDialog(trip = null) {
-    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'sea' };
+  function suggestWorld(dest, start) {
+    if (/(see|meer|strand|küste|kueste|insel|beach|sylt|rügen|ruegen|usedom|föhr|amrum|norderney|borkum|mallorca|kreta|rhodos|adria|riviera|algarve|côte|bucht|hafen)/i.test(dest || '')) return 'sea';
+    const m = start ? Number(start.slice(5, 7)) : null;
+    if (m && [12, 1, 2, 3].includes(m)) return 'snow';
+    if (m && [6, 7, 8].includes(m)) return 'sun';
+    return null;
+  }
+
+  function tripDialog(trip = null, focusId = null) {
+    const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
+    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'sea', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '' };
     const copyOpts = state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('');
+    let themeTouched = !!trip;
     openDialog({
       title: trip ? 'Urlaub bearbeiten' : 'Neuer Urlaub',
-      lead: trip ? '' : 'Name und Zeitraum reichen für den Anfang.',
+      lead: trip ? '' : 'Name und Zeitraum reichen für den Anfang – alles andere geht auch später.',
       submitLabel: trip ? 'Speichern' : 'Urlaub anlegen',
       danger: trip ? { label: 'Löschen' } : null,
       extraFoot: trip ? `<button class="btn btn--ghost" type="button" data-action="trip-reset">${icon('list-checks', 'icon icon--sm')}<span>Häkchen zurücksetzen</span></button>` : '',
@@ -671,15 +927,35 @@
           <div class="field"><label for="t-start">Abreise</label><input id="t-start" name="start_date" type="date" value="${esc(t.start_date || '')}"></div>
           <div class="field"><label for="t-end">Rückreise</label><input id="t-end" name="end_date" type="date" value="${esc(t.end_date || '')}"></div>
         </div>
-        <div class="field"><span class="label" id="t-theme-l">Stimmung</span>
-          <div class="theme-pick" role="radiogroup" aria-labelledby="t-theme-l">
-            ${state.themes.map((th) => `<label data-theme="${th}" title="${esc(THEME_NAME[th])}"><input type="radio" name="theme" value="${th}" ${th === t.theme ? 'checked' : ''} aria-label="${esc(THEME_NAME[th])}"><span>${icon('check')}</span></label>`).join('')}
+        <div class="field"><span class="label" id="t-theme-l">Art des Urlaubs <span class="field__hint" style="font-weight:400">– bestimmt das Aussehen</span></span>
+          <div class="world-pick" role="radiogroup" aria-labelledby="t-theme-l">
+            ${state.themes.map((th) => `<label data-theme="${th}"><input type="radio" name="theme" value="${th}" ${th === t.theme ? 'checked' : ''}><span><i>${icon(THEME_ICON[th])}</i>${esc(THEME_NAME[th])}</span></label>`).join('')}
           </div>
         </div>
+        <h3 class="form-section">${icon('car-front')}Anreise</h3>
+        <div class="field"><label for="t-home">Startadresse</label><input id="t-home" name="home_address" maxlength="255" value="${esc(t.home_address || '')}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address"></div>
+        <div class="field"><label for="t-house">Adresse Ferienhaus / Unterkunft</label><input id="t-house" name="house_address" maxlength="255" value="${esc(t.house_address || '')}" placeholder="z. B. Strandstraße 5, 17424 Heringsdorf" autocomplete="off">
+          <p class="field__hint">Daraus berechnet die App Fahrzeit und Ankunft (Kartendaten: OpenStreetMap, die Adressen werden dafür an deren Dienste gesendet).</p></div>
+        <div class="grid-2">
+          <div class="field"><label for="t-dep">Abfahrtszeit</label><input id="t-dep" name="departure_time" type="time" value="${esc(t.departure_time || '')}"></div>
+          <div class="field"><label for="t-ci">Check-in ab</label><input id="t-ci" name="checkin_time" type="time" value="${esc(t.checkin_time || '')}"></div>
+        </div>
+        <h3 class="form-section">${icon('pencil')}Weiteres</h3>
         ${!trip && copyOpts ? `<div class="field"><label for="t-copy">Liste übernehmen von</label>
           <select id="t-copy" name="copy_from"><option value="">Leer starten</option>${copyOpts}</select>
           <p class="field__hint">Übernimmt Kategorien, Einträge und Details – alle Häkchen starten leer.</p></div>` : ''}
-        <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Unterkunft, Check-in, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
+        <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Schlüsselübergabe, Parkplatz, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
+      onOpen: (form) => {
+        form.addEventListener('change', (e) => {
+          if (e.target.name === 'theme') themeTouched = true;
+          if (!themeTouched && (e.target.id === 't-dest' || e.target.id === 't-start')) {
+            const w = suggestWorld($('#t-dest', form).value, $('#t-start', form).value);
+            const r = w && $(`input[name=theme][value="${w}"]`, form);
+            if (r) r.checked = true;
+          }
+        });
+        if (focusId) setTimeout(() => { const f = $('#' + focusId, form); f?.scrollIntoView({ block: 'center' }); f?.focus(); }, 30);
+      },
       onSubmit: async (fd) => {
         const data = Object.fromEntries(fd);
         if (!data.name.trim()) throw new Error('Bitte gib dem Urlaub einen Namen.');
@@ -696,10 +972,11 @@
           renderTrip();
           toast(`„${res.trip.name}“ angelegt`, { type: 'ok' });
         }
+        calcRoute();
       },
     });
     dialog._dangerHandler = async () => {
-      const ok = await confirmDialog({ title: `„${trip.name}“ löschen?`, lead: 'Alle Kategorien, Einträge und Details dieses Urlaubs werden endgültig gelöscht.', confirmLabel: 'Urlaub löschen' });
+      const ok = await confirmDialog({ title: `„${trip.name}“ löschen?`, lead: 'Alle Kategorien, Einträge, Details und die Reiseunterlagen dieses Urlaubs werden endgültig gelöscht.', confirmLabel: 'Urlaub löschen' });
       if (!ok) return;
       try {
         const res = await api('trip.delete', { id: trip.id });
@@ -710,6 +987,133 @@
         toast('Urlaub gelöscht');
       } catch (err) { fail(err); }
     };
+  }
+
+  function pdfDialog() {
+    const t = state.trip;
+    openDialog({
+      title: 'Als PDF exportieren',
+      lead: 'Zum Ausdrucken, Abhaken auf Papier oder für unterwegs.',
+      submitLabel: 'PDF erstellen',
+      body: `
+        <div class="field"><span class="label">Einträge</span>
+          <div class="radio-list">
+            <label><input type="radio" name="filter" value="all" checked><span>Alle Einträge<small>Gepackte erscheinen abgehakt</small></span></label>
+            <label><input type="radio" name="filter" value="open"><span>Nur noch offene<small>Was noch fehlt – ideal als Einkaufs- oder Restliste</small></span></label>
+          </div>
+        </div>
+        <label class="check-row"><input type="checkbox" name="docs" value="1" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+          <span>Übersicht der Reiseunterlagen anhängen (Titel, Person, Gültigkeit – ohne die Dateien selbst)</span></label>`,
+      onSubmit: async (fd) => {
+        const q = new URLSearchParams({ trip: t.id, filter: fd.get('filter') });
+        if (fd.get('docs')) q.set('docs', '1');
+        window.open(`pdf.php?${q}`, '_blank', 'noopener');
+      },
+    });
+  }
+
+  async function docDialog(doc = null, { tripId = state.trip?.id ?? null } = {}) {
+    const d = doc || { kind: 'booking', title: '', person: '', valid_until: '', notes: '', trip_id: tripId };
+    const persons = new Set();
+    for (const c of state.trip?.categories || []) if (c.kind === 'person') persons.add(c.name);
+    const tripChoices = state.trips;
+    const scopeTrip = d.trip_id ?? tripId;
+    const TITLE_SUGGEST = { booking: 'Buchungsbestätigung', passport: 'Reisepass', id: 'Personalausweis', insurance: 'Auslandskrankenversicherung', health: 'Impfpass', ticket: 'Fährticket', license: 'Führerschein', other: '' };
+    openDialog({
+      title: doc ? 'Dokument bearbeiten' : 'Dokument ablegen',
+      lead: doc ? '' : 'Reisebestätigung, Pässe oder Versicherungskarte – sicher abgelegt und nur nach Anmeldung abrufbar.',
+      submitLabel: doc ? 'Speichern' : 'Ablegen',
+      danger: doc ? { label: 'Löschen' } : null,
+      body: `
+        <div class="field"><span class="label">Art</span>
+          <div class="chip-radio" role="radiogroup">${Object.entries(state.docKinds).map(([k, l]) => `<label><input type="radio" name="kind" value="${k}" ${k === d.kind ? 'checked' : ''}><span>${icon(DOC_ICON[k] || 'paperclip')}${esc(l)}</span></label>`).join('')}</div>
+        </div>
+        <div class="field"><label for="doc-title">Titel</label><input id="doc-title" name="title" maxlength="150" required value="${esc(d.title)}" placeholder="${esc(TITLE_SUGGEST[d.kind] || 'z. B. Buchungsbestätigung')}"></div>
+        <div class="grid-2">
+          <div class="field"><label for="doc-person">Für wen</label><input id="doc-person" name="person" maxlength="100" list="doc-persons" value="${esc(d.person || '')}" placeholder="optional"><datalist id="doc-persons">${[...persons].map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
+          <div class="field"><label for="doc-valid">Gültig bis</label><input id="doc-valid" name="valid_until" type="date" value="${esc(d.valid_until || '')}"><p class="field__hint">Warnt, wenn es vor Reiseende abläuft.</p></div>
+        </div>
+        <div class="field"><span class="label">Ablage</span>
+          <div class="radio-list">
+            <label><input type="radio" name="scope" value="global" ${d.trip_id === null ? 'checked' : ''}><span>Notfallmappe – immer dabei<small>Für jede Reise sichtbar, z. B. Pässe, Ausweise, Versicherungskarten</small></span></label>
+            <label><input type="radio" name="scope" value="trip" ${d.trip_id !== null ? 'checked' : ''} ${tripChoices.length ? '' : 'disabled'}><span>Nur für einen Urlaub<small>z. B. Buchungsbestätigung, Tickets</small>
+              <select name="trip_id" style="margin-top:6px;min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface)">${tripChoices.map((x) => `<option value="${x.id}" ${x.id === scopeTrip ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></span></label>
+          </div>
+        </div>
+        <div class="field"><span class="label">Datei</span>
+          ${doc?.has_file ? `<div class="file-current">${icon('paperclip', 'icon icon--sm')}<span>${esc(doc.file_name || 'Datei')}</span><a class="btn btn--sm btn--ghost" href="files.php?id=${doc.id}" target="_blank" rel="noopener">Öffnen</a>
+            <label class="btn btn--sm btn--ghost"><input type="checkbox" name="remove_file" value="1" style="accent-color:var(--danger)"> Entfernen</label></div>` : ''}
+          <label class="drop" id="drop">${icon('upload')}<strong id="drop-label">${doc?.has_file ? 'Andere Datei wählen' : 'Datei wählen oder hierher ziehen'}</strong><small>PDF, JPG, PNG, WEBP, HEIC · max. 15 MB · auf dem Handy auch direkt per Kamera</small>
+            <input type="file" name="file" accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
+        </div>
+        <div class="field"><label for="doc-notes">Notiz</label><textarea id="doc-notes" name="notes" maxlength="5000" placeholder="z. B. Buchungsnummer, Notfall-Hotline der Versicherung …">${esc(d.notes || '')}</textarea></div>`,
+      onOpen: (form) => {
+        const drop = $('#drop', form), inp = $('input[type=file]', drop);
+        const show = () => { const f = inp.files[0]; $('#drop-label', form).textContent = f ? `${f.name} (${(f.size / 1048576).toFixed(1).replace('.', ',')} MB)` : 'Datei wählen oder hierher ziehen'; };
+        inp.addEventListener('change', show);
+        ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('is-over'); }));
+        ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('is-over')));
+        drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { inp.files = e.dataTransfer.files; show(); } });
+        form.addEventListener('change', (e) => {
+          if (e.target.name === 'kind') { const ti = $('#doc-title', form); ti.placeholder = TITLE_SUGGEST[e.target.value] || ''; }
+          if (e.target.name === 'trip_id') $('input[name=scope][value=trip]', form).checked = true;
+        });
+      },
+      onSubmit: async (fd) => {
+        if (!String(fd.get('title') || '').trim()) {
+          const ph = $('#doc-title').placeholder;
+          if (ph && !ph.startsWith('z. B.')) fd.set('title', ph); else throw new Error('Bitte gib einen Titel an.');
+        }
+        const f = fd.get('file');
+        if (f && f.size > 15 * 1048576) throw new Error('Die Datei ist größer als 15 MB.');
+        if (f && !f.size) fd.delete('file');
+        if (doc) fd.set('id', doc.id);
+        await upload(fd);
+        toast(doc ? 'Dokument gespeichert' : 'Dokument abgelegt', { type: 'ok' });
+        await refreshDocs();
+      },
+    });
+    dialog._dangerHandler = async () => {
+      const ok = await confirmDialog({ title: `„${doc.title}“ löschen?`, lead: 'Der Eintrag und die hochgeladene Datei werden endgültig gelöscht.', confirmLabel: 'Dokument löschen' });
+      if (!ok) return;
+      try { await api('doc.delete', { id: doc.id }); toast('Dokument gelöscht'); await refreshDocs(); } catch (err) { fail(err); }
+    };
+  }
+
+  let docsCache = [];
+  async function refreshDocs() {
+    if (state.view === 'docs') return renderDocsView();
+    if (!state.trip) return;
+    const { documents } = await api('docs.list', { trip_id: state.trip.id });
+    state.trip.documents = documents;
+    renderTrip({ animate: false });
+  }
+
+  async function renderDocsView() {
+    state.view = 'docs';
+    state.trip = null;
+    delete appEl.dataset.world;
+    $('#mobile-title').textContent = 'Notfallmappe';
+    document.title = 'Notfallmappe · Packliste';
+    renderNav();
+    let documents;
+    try { ({ documents } = await api('docs.list', {})); } catch (err) { return fail(err); }
+    docsCache = documents;
+    const global = documents.filter((d) => d.trip_id === null);
+    const byTrip = new Map();
+    for (const d of documents.filter((x) => x.trip_id !== null)) { if (!byTrip.has(d.trip_id)) byTrip.set(d.trip_id, []); byTrip.get(d.trip_id).push(d); }
+    const tripName = (id) => state.trips.find((t) => t.id === id)?.name || 'Urlaub';
+    view.innerHTML = `
+      <header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen an einem Ort. Die Dateien sind nur nach Anmeldung abrufbar – Gültigkeiten werden geprüft.</p></div>
+        <button class="btn btn--accent" type="button" data-action="doc-new-global">${icon('upload', 'icon icon--sm')}<span>Dokument ablegen</span></button>
+      </header>
+      <div class="section-head"><h2>Immer dabei</h2><span>${plural(global.length, 'Dokument', 'Dokumente')}</span></div>
+      <div class="docs">${global.map((d) => docHtml(d, null)).join('')}
+        <button class="doc doc--new" type="button" data-action="doc-new-global">${icon('id-card')}<span>Pass oder Ausweis ablegen</span><small>Für alle Urlaube sichtbar</small></button></div>
+      ${[...byTrip.entries()].map(([id, list]) => `
+        <div class="section-head"><h2><a href="#/trip/${id}">${esc(tripName(id))}</a></h2><span>${plural(list.length, 'Dokument', 'Dokumente')}</span></div>
+        <div class="docs">${list.map((d) => docHtml(d, null)).join('')}</div>`).join('')}`;
   }
 
   const THING_SUGGEST = ['Spielzeug', 'Technik', 'Lebensmittel', 'Kleidung', 'Kulturbeutel', 'Reiseapotheke', 'Dokumente', 'Strand', 'Auto', 'Haushalt'];
@@ -927,7 +1331,19 @@
     const itemId = Number(t.closest('[data-item]')?.dataset.item);
     switch (a) {
       case 'trip-new': closeSidebar(); tripDialog(); break;
-      case 'trip-edit': tripDialog(state.trip); break;
+      case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
+      case 'pdf': pdfDialog(); break;
+      case 'days': changeDays(Number(t.dataset.delta)); break;
+      case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
+      case 'route-calc': calcRoute(true); break;
+      case 'doc-new': docDialog(null); break;
+      case 'doc-new-global': docDialog(null, { tripId: null }); break;
+      case 'doc-edit': {
+        const id = Number(t.closest('[data-doc]').dataset.doc);
+        const d = (state.trip?.documents || docsCache).find((x) => x.id === id);
+        if (d) docDialog(d);
+        break;
+      }
       case 'trip-reset': {
         dialog.close();
         try {
@@ -1016,7 +1432,7 @@
   (async () => {
     try {
       const data = await api('bootstrap');
-      Object.assign(state, { me: data.me, trips: data.trips, themes: data.themes, icons: data.icons });
+      Object.assign(state, { me: data.me, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds });
       $$('.avatar[data-name]').forEach((el) => { el.style.setProperty('--h', hue(el.dataset.name)); el.textContent = initials(el.dataset.name); });
       renderNav();
       await route();

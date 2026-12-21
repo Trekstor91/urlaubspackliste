@@ -7,6 +7,12 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Einträge** mit Häkchen „gepackt“, Menge (`2x Bikini` beim Tippen wird automatisch zu Menge 2) und **Details**:
   Ein Klick auf den Eintrag öffnet ein Seitenpanel mit einer abhakbaren Detail-Liste (z. B. *Medikamente → Ibuprofen 400, Nasenspray*) und einer Notiz.
 - Fortschritt pro Urlaub und Kategorie, Suche, Filter (Alle / Offen / Gepackt), „Liste übernehmen von …“ beim Anlegen eines neuen Urlaubs, Häkchen zurücksetzen.
+- **Urlaubs-Looks**: See & Strand, Winter, Sommer, Wald & Camping, Städtetrip, Fernreise – jeweils eigene Farbwelt und Illustration (wird beim Anlegen anhand von Ziel/Datum vorgeschlagen).
+- **Tage vor Ort** (aus den Reisedaten oder per +/− einstellbar) – Einträge können **pro Tag** rechnen und **+1 zur Sicherheit** bekommen (z. B. 14 Tage → 15 Unterhosen).
+- **Anreise**: Startadresse + Adresse der Unterkunft → Fahrzeit und Entfernung, mit Abfahrtszeit auch **Ankunftszeit** (mit Pausenpuffer) und Abgleich mit dem Check-in.
+  Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
+- **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
+- **PDF-Export**: zweispaltige Checkliste (alle oder nur offene Einträge), Anreise-Infos und optional eine Übersicht der Reiseunterlagen.
 - Hell/Dunkel automatisch nach System-Einstellung, für Handy optimiert.
 - **Setup beim ersten Aufruf** (Datenbank + erster Benutzer = Admin). Nur der Admin kann weitere Benutzer anlegen. Alle Benutzer sehen dieselben Urlaube.
 
@@ -14,7 +20,8 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 
 - PHP **8.1 oder neuer** mit `pdo_mysql`
 - MySQL 5.7+ oder MariaDB 10.3+
-- Apache empfohlen (die `.htaccess`-Dateien sperren `inc/` und `config/`). Bei nginx diese beiden Ordner per Konfiguration sperren.
+- Apache empfohlen (die `.htaccess`-Dateien sperren `inc/`, `config/` und `uploads/`). Bei nginx diese Ordner per Konfiguration sperren – sonst wären hochgeladene Pässe mit bekanntem Dateinamen direkt abrufbar.
+- Für die Fahrzeit: ausgehende HTTPS-Verbindungen (cURL oder `allow_url_fopen`)
 
 ## Installation
 
@@ -35,7 +42,8 @@ Workflow: `.github/workflows/release.yml`
 | Push auf `main` ohne neue Version | nur Prüfung, kein Tag, kein Upload |
 | *Actions → Release & FTP-Deploy → Run workflow* | aktuellen Stand erneut hochladen (ohne neues Release) |
 
-`config/config.php` auf dem Server wird beim Upload nie überschrieben oder gelöscht.
+`config/config.php` und der Ordner `uploads/` auf dem Server werden beim Upload nie überschrieben oder gelöscht.
+Datenbank-Änderungen neuer Versionen werden beim ersten Aufruf automatisch eingespielt.
 
 **Einmalig in GitHub einrichten** (*Settings → Secrets and variables → Actions*):
 

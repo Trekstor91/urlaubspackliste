@@ -83,6 +83,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 foreach (schema_sql($cfg['db_prefix']) as $sql) {
                     $pdo->exec($sql);
                 }
+                migrate($pdo, $cfg['db_prefix']);
                 $st = $pdo->prepare('INSERT INTO `' . $cfg['db_prefix'] . 'users` (username, display_name, password_hash, is_admin) VALUES (?,?,?,1)');
                 $st->execute([$v['admin_user'], $v['admin_name'], password_hash($pw, PASSWORD_DEFAULT)]);
                 $uid = (int) $pdo->lastInsertId();

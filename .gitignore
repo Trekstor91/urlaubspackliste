@@ -3,3 +3,4 @@ app/config/config.php
 .ftp-deploy-sync-state.json
 .DS_Store
 node_modules/
+app/uploads/

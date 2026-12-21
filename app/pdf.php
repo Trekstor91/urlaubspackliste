@@ -1,0 +1,398 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/inc/bootstrap.php';
+require __DIR__ . '/inc/calc.php';
+require __DIR__ . '/inc/docs.php';
+require __DIR__ . '/lib/fpdf/fpdf.php';
+
+/*
+ * PDF export of a packing list.
+ *   pdf.php?trip=ID[&filter=open][&docs=1][&download=1]
+ */
+
+require_login();
+session_write_close();
+
+$tripId = (int) ($_GET['trip'] ?? 0);
+$onlyOpen = ($_GET['filter'] ?? '') === 'open';
+$withDocs = !empty($_GET['docs']);
+
+$trip = q('SELECT * FROM {trips} WHERE id = ?', [$tripId])->fetch();
+if (!$trip) {
+    http_response_code(404);
+    exit('Urlaub nicht gefunden.');
+}
+$cats = q("SELECT * FROM {categories} WHERE trip_id = ? ORDER BY (kind = 'thing'), sort, id", [$tripId])->fetchAll();
+$itemsByCat = [];
+foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? ORDER BY i.sort, i.id', [$tripId])->fetchAll() as $i) {
+    $itemsByCat[(int) $i['category_id']][] = $i;
+}
+$detailsByItem = [];
+foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? ORDER BY d.sort, d.id', [$tripId])->fetchAll() as $d) {
+    $detailsByItem[(int) $d['item_id']][] = $d;
+}
+$days = trip_days($trip);
+
+const THEME_RGB = [
+    'sea' => [[20, 110, 150], [120, 200, 210]],
+    'snow' => [[70, 100, 150], [190, 210, 235]],
+    'sun' => [[215, 100, 35], [250, 200, 90]],
+    'forest' => [[40, 110, 75], [150, 195, 120]],
+    'city' => [[75, 65, 115], [200, 110, 160]],
+    'dusk' => [[170, 55, 105], [245, 160, 90]],
+];
+[$c1, $c2] = THEME_RGB[$trip['theme']] ?? THEME_RGB['sea'];
+
+function tx(?string $s): string
+{
+    $s = (string) $s;
+    $out = @iconv('UTF-8', 'windows-1252//TRANSLIT', $s);
+    return $out === false ? mb_convert_encoding($s, 'Windows-1252', 'UTF-8') : $out;
+}
+
+final class PacklistePdf extends FPDF
+{
+    public string $footerText = '';
+
+    public function Footer(): void
+    {
+        $this->SetY(-12);
+        $this->SetFont('Helvetica', '', 7.5);
+        $this->SetTextColor(130, 130, 130);
+        $this->Cell(0, 5, tx($this->footerText), 0, 0, 'L');
+        $this->Cell(0, 5, tx('Seite ' . $this->PageNo() . ' von {nb}'), 0, 0, 'R');
+    }
+
+    /** Word-wrap a string into lines that fit $w mm with the current font. */
+    public function wrap(string $text, float $w): array
+    {
+        $lines = [];
+        foreach (preg_split('/\R/', $text) as $para) {
+            $line = '';
+            foreach (preg_split('/\s+/', trim($para)) as $word) {
+                $try = $line === '' ? $word : "$line $word";
+                if ($this->GetStringWidth($try) <= $w) {
+                    $line = $try;
+                    continue;
+                }
+                if ($line !== '') {
+                    $lines[] = $line;
+                }
+                // hard-break very long words
+                while ($this->GetStringWidth($word) > $w && mb_strlen($word) > 1) {
+                    $cut = mb_strlen($word);
+                    while ($cut > 1 && $this->GetStringWidth(mb_substr($word, 0, $cut)) > $w) $cut--;
+                    $lines[] = mb_substr($word, 0, $cut);
+                    $word = mb_substr($word, $cut);
+                }
+                $line = $word;
+            }
+            $lines[] = $line;
+        }
+        return $lines;
+    }
+
+    public function checkbox(float $x, float $y, float $s, bool $checked, array $rgb): void
+    {
+        $this->SetLineWidth(0.3);
+        if ($checked) {
+            $this->SetFillColor(...$rgb);
+            $this->SetDrawColor(...$rgb);
+            $this->RoundedRect($x, $y, $s, $s, $s * 0.18, 'DF');
+            $this->SetDrawColor(255, 255, 255);
+            $this->SetLineWidth(0.45);
+            $this->Line($x + $s * 0.22, $y + $s * 0.52, $x + $s * 0.42, $y + $s * 0.72);
+            $this->Line($x + $s * 0.42, $y + $s * 0.72, $x + $s * 0.8, $y + $s * 0.3);
+        } else {
+            $this->SetDrawColor(150, 150, 150);
+            $this->RoundedRect($x, $y, $s, $s, $s * 0.18, 'D');
+        }
+    }
+
+    public function RoundedRect(float $x, float $y, float $w, float $h, float $r, string $style = ''): void
+    {
+        $k = $this->k;
+        $hp = $this->h;
+        $op = $style === 'F' ? 'f' : ($style === 'FD' || $style === 'DF' ? 'B' : 'S');
+        $arc = 4 / 3 * (M_SQRT2 - 1);
+        $this->_out(sprintf('%.2F %.2F m', ($x + $r) * $k, ($hp - $y) * $k));
+        $xc = $x + $w - $r; $yc = $y + $r;
+        $this->_out(sprintf('%.2F %.2F l', $xc * $k, ($hp - $y) * $k));
+        $this->arc($xc + $r * $arc, $yc - $r, $xc + $r, $yc - $r * $arc, $xc + $r, $yc);
+        $xc = $x + $w - $r; $yc = $y + $h - $r;
+        $this->_out(sprintf('%.2F %.2F l', ($x + $w) * $k, ($hp - $yc) * $k));
+        $this->arc($xc + $r, $yc + $r * $arc, $xc + $r * $arc, $yc + $r, $xc, $yc + $r);
+        $xc = $x + $r; $yc = $y + $h - $r;
+        $this->_out(sprintf('%.2F %.2F l', $xc * $k, ($hp - ($y + $h)) * $k));
+        $this->arc($xc - $r * $arc, $yc + $r, $xc - $r, $yc + $r * $arc, $xc - $r, $yc);
+        $xc = $x + $r; $yc = $y + $r;
+        $this->_out(sprintf('%.2F %.2F l', $x * $k, ($hp - $yc) * $k));
+        $this->arc($xc - $r, $yc - $r * $arc, $xc - $r * $arc, $yc - $r, $xc, $yc - $r);
+        $this->_out($op);
+    }
+
+    private function arc(float $x1, float $y1, float $x2, float $y2, float $x3, float $y3): void
+    {
+        $h = $this->h;
+        $this->_out(sprintf('%.2F %.2F %.2F %.2F %.2F %.2F c', $x1 * $this->k, ($h - $y1) * $this->k, $x2 * $this->k, ($h - $y2) * $this->k, $x3 * $this->k, ($h - $y3) * $this->k));
+    }
+}
+
+$pdf = new PacklistePdf('P', 'mm', 'A4');
+$pdf->SetTitle(tx('Packliste – ' . $trip['name']), false);
+$pdf->SetAuthor('Packliste');
+$pdf->AliasNbPages();
+$pdf->SetMargins(14, 14, 14);
+$pdf->SetAutoPageBreak(false);
+$pdf->footerText = 'Packliste · ' . $trip['name'] . ' · erstellt am ' . date('d.m.Y H:i') . ($onlyOpen ? ' · nur offene Einträge' : '');
+$pdf->AddPage();
+
+$M = 14.0;
+$W = 210 - 2 * $M;
+$dateFmt = fn(?string $d) => $d ? (new DateTimeImmutable($d))->format('d.m.Y') : '–';
+$wd = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+// ---------- Header band ----------
+$bandH = 34.0;
+$steps = 40;
+for ($i = 0; $i < $steps; $i++) {
+    $t = $i / ($steps - 1);
+    $pdf->SetFillColor((int) ($c1[0] + ($c2[0] - $c1[0]) * $t), (int) ($c1[1] + ($c2[1] - $c1[1]) * $t), (int) ($c1[2] + ($c2[2] - $c1[2]) * $t));
+    $pdf->Rect($W / $steps * $i + $M, $M, $W / $steps + 0.2, $bandH, 'F');
+}
+$pdf->SetTextColor(255, 255, 255);
+$pdf->SetXY($M + 7, $M + 6);
+$pdf->SetFont('Helvetica', 'B', 22);
+$pdf->Cell($W - 14, 10, tx($trip['name']), 0, 2);
+$pdf->SetFont('Helvetica', '', 10.5);
+$sub = array_filter([
+    $trip['destination'],
+    ($trip['start_date'] || $trip['end_date']) ? $dateFmt($trip['start_date']) . ' – ' . $dateFmt($trip['end_date']) : null,
+    $days ? $days . ' Tage vor Ort' : null,
+]);
+$pdf->Cell($W - 14, 6, tx(implode('   ·   ', $sub)), 0, 2);
+
+// progress text
+$total = 0; $packed = 0;
+foreach ($itemsByCat as $list) foreach ($list as $i) { $total++; $packed += (int) $i['packed']; }
+$pdf->SetFont('Helvetica', 'B', 10);
+$pdf->SetXY($M + 7, $M + $bandH - 9);
+$pdf->Cell($W - 14, 5, tx("$packed von $total gepackt"), 0, 0, 'R');
+
+$y = $M + $bandH + 5;
+
+// ---------- Travel info ----------
+$info = [];
+if ($trip['house_address']) $info[] = ['Unterkunft', $trip['house_address']];
+if ($trip['departure_time'] && $trip['start_date']) {
+    $dep = new DateTimeImmutable($trip['start_date'] . ' ' . $trip['departure_time']);
+    $info[] = ['Abfahrt', $wd[(int) $dep->format('w')] . ', ' . $dep->format('d.m. H:i') . ' Uhr'];
+}
+if ($trip['route_duration_s']) {
+    $dur = (int) $trip['route_duration_s'];
+    $info[] = ['Fahrzeit', fmt_duration($dur) . ' (' . number_format($trip['route_distance_m'] / 1000, 0, ',', '.') . ' km, ohne Verkehr)'];
+    if (isset($dep)) {
+        $arr = $dep->modify('+' . $dur . ' seconds');
+        $arrB = $arr->modify('+' . break_minutes($dur) . ' minutes');
+        $info[] = ['Ankunft ca.', $arr->format('H:i') . ' Uhr' . (break_minutes($dur) ? ', mit Pausen ' . $arrB->format('H:i') . ' Uhr' : '')];
+    }
+}
+if ($trip['checkin_time']) $info[] = ['Check-in ab', substr($trip['checkin_time'], 0, 5) . ' Uhr'];
+if ($info) {
+    $pdf->SetFillColor(246, 243, 236);
+    $rows = (int) ceil(count($info) / 2);
+    $boxH = 4 + $rows * 6.2;
+    $pdf->Rect($M, $y, $W, $boxH, 'F');
+    foreach ($info as $n => [$label, $val]) {
+        $cx = $M + 5 + ($n % 2) * ($W / 2);
+        $cy = $y + 3 + intdiv($n, 2) * 6.2;
+        $pdf->SetXY($cx, $cy);
+        $pdf->SetFont('Helvetica', 'B', 7.5);
+        $pdf->SetTextColor(110, 110, 110);
+        $pdf->Cell(22, 5, tx(mb_strtoupper($label)), 0, 0);
+        $pdf->SetFont('Helvetica', '', 9.5);
+        $pdf->SetTextColor(30, 40, 50);
+        $val = tx($val);
+        while ($pdf->GetStringWidth($val) > $W / 2 - 30 && strlen($val) > 3) $val = substr($val, 0, -2);
+        $pdf->Cell($W / 2 - 28, 5, $val, 0, 0);
+    }
+    $y += $boxH + 4;
+}
+if ($trip['notes']) {
+    $pdf->SetFont('Helvetica', 'I', 9);
+    $pdf->SetTextColor(80, 80, 80);
+    foreach ($pdf->wrap(tx($trip['notes']), $W) as $line) {
+        $pdf->SetXY($M, $y);
+        $pdf->Cell($W, 4.6, $line);
+        $y += 4.6;
+    }
+    $y += 3;
+}
+
+// ---------- Two-column flow ----------
+$gap = 8.0;
+$colW = ($W - $gap) / 2;
+$col = 0;
+$top = $y;
+$bottom = 297 - 18;
+$colX = function () use (&$col, $M, $colW, $gap): float { return $M + $col * ($colW + $gap); };
+$ensure = function (float $h) use (&$y, &$col, &$top, $bottom, $pdf, $M) {
+    if ($y + $h <= $bottom) return;
+    if ($col === 0) { $col = 1; $y = $top; return; }
+    $pdf->AddPage();
+    $col = 0; $top = $M; $y = $M;
+};
+
+$lineH = 5.2;
+foreach ($cats as $c) {
+    $items = $itemsByCat[(int) $c['id']] ?? [];
+    if ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['packed']));
+    if (!$items && $onlyOpen) continue;
+    $cp = count(array_filter($itemsByCat[(int) $c['id']] ?? [], fn($i) => $i['packed']));
+    $ct = count($itemsByCat[(int) $c['id']] ?? []);
+
+    $ensure(9 + $lineH);
+    $x = $colX();
+    $pdf->SetFillColor(...$c1);
+    $pdf->RoundedRect($x, $y + 1.2, 2.2, 5, 0.6, 'F');
+    $pdf->SetXY($x + 4.5, $y);
+    $pdf->SetTextColor(25, 35, 45);
+    $pdf->SetFont('Helvetica', 'B', 12);
+    $pdf->Cell($colW - 25, 7.4, tx($c['name'] . ($c['kind'] === 'person' ? '' : '')), 0, 0);
+    $pdf->SetFont('Helvetica', '', 8.5);
+    $pdf->SetTextColor(120, 120, 120);
+    $pdf->Cell(20.5, 7.4, tx("$cp/$ct"), 0, 0, 'R');
+    $y += 8;
+    $pdf->SetDrawColor(220, 215, 205);
+    $pdf->SetLineWidth(0.2);
+    $pdf->Line($x, $y, $x + $colW, $y);
+    $y += 1.2;
+
+    if (!$items) {
+        $pdf->SetFont('Helvetica', 'I', 9);
+        $pdf->SetXY($x, $y);
+        $pdf->Cell($colW, $lineH, tx('Keine Einträge'));
+        $y += $lineH + 4;
+        continue;
+    }
+
+    foreach ($items as $i) {
+        $qty = item_qty($i, $days);
+        $pdf->SetFont('Helvetica', 'B', 9);
+        $qtyText = $qty !== '' ? tx($qty . (ctype_digit($qty) ? '×' : '')) : '';
+        $qtyW = $qtyText !== '' ? $pdf->GetStringWidth($qtyText) + 2 : 0;
+        $pdf->SetFont('Helvetica', '', 10);
+        $nameLines = $pdf->wrap(tx($i['name']), $colW - 7 - $qtyW);
+        $ensure(count($nameLines) * $lineH);
+        $x = $colX();
+        $pdf->checkbox($x, $y + 1, 3.4, (bool) $i['packed'], $c1);
+        $pdf->SetTextColor(...($i['packed'] ? [140, 140, 140] : [25, 35, 45]));
+        foreach ($nameLines as $n => $ln) {
+            $pdf->SetXY($x + 6, $y);
+            $pdf->Cell($colW - 6 - $qtyW, $lineH, $ln);
+            if ($n === 0 && $qtyText !== '') {
+                $pdf->SetFont('Helvetica', 'B', 9);
+                $pdf->SetTextColor(...$c1);
+                $pdf->Cell($qtyW, $lineH, $qtyText, 0, 0, 'R');
+                $pdf->SetFont('Helvetica', '', 10);
+                $pdf->SetTextColor(...($i['packed'] ? [140, 140, 140] : [25, 35, 45]));
+            }
+            $y += $lineH;
+        }
+        if (!empty($i['per_day']) || (int) $i['extra'] > 0) {
+            $hint = [];
+            if (!empty($i['per_day'])) $hint[] = (trim((string) $i['quantity']) ?: '1') . ' pro Tag' . ($days ? " × $days Tage" : '');
+            if ((int) $i['extra'] > 0) $hint[] = '+' . (int) $i['extra'] . ' zur Sicherheit';
+            $pdf->SetFont('Helvetica', '', 7.5);
+            $pdf->SetTextColor(130, 130, 130);
+            $ensure(3.8);
+            $pdf->SetXY($colX() + 6, $y - 0.8);
+            $pdf->Cell($colW - 6, 3.8, tx(implode(' · ', $hint)));
+            $y += 3.2;
+        }
+        foreach ($detailsByItem[(int) $i['id']] ?? [] as $d) {
+            $pdf->SetFont('Helvetica', '', 8.8);
+            $dl = $pdf->wrap(tx($d['text']), $colW - 12);
+            $ensure(count($dl) * 4.4);
+            $x = $colX();
+            $pdf->checkbox($x + 6, $y + 0.9, 2.6, (bool) $d['done'], $c1);
+            $pdf->SetTextColor(...($d['done'] ? [150, 150, 150] : [60, 70, 80]));
+            foreach ($dl as $ln) {
+                $pdf->SetXY($x + 10.5, $y);
+                $pdf->Cell($colW - 11, 4.4, $ln);
+                $y += 4.4;
+            }
+        }
+        if ($i['notes']) {
+            $pdf->SetFont('Helvetica', 'I', 8.3);
+            $pdf->SetTextColor(110, 110, 110);
+            foreach ($pdf->wrap(tx($i['notes']), $colW - 7) as $ln) {
+                $ensure(4);
+                $pdf->SetXY($colX() + 6, $y);
+                $pdf->Cell($colW - 6, 4, $ln);
+                $y += 4;
+            }
+        }
+        $y += 1;
+    }
+    $y += 4;
+}
+
+// ---------- Documents overview (no file contents) ----------
+if ($withDocs) {
+    $docs = docs_for_trip($tripId);
+    $pdf->AddPage();
+    $y = $M;
+    $pdf->SetXY($M, $y);
+    $pdf->SetTextColor(25, 35, 45);
+    $pdf->SetFont('Helvetica', 'B', 17);
+    $pdf->Cell($W, 9, tx('Reiseunterlagen & Notfallmappe'), 0, 2);
+    $pdf->SetFont('Helvetica', '', 9);
+    $pdf->SetTextColor(110, 110, 110);
+    $pdf->Cell($W, 5, tx('Übersicht der hinterlegten Dokumente. Die Dateien selbst liegen geschützt in der App.'), 0, 2);
+    $y += 18;
+    $cols = [['Art', 34], ['Titel', 52], ['Person', 28], ['Gültig bis', 22], ['Notiz', $W - 136]];
+    $pdf->SetFillColor(...$c1);
+    $pdf->SetTextColor(255, 255, 255);
+    $pdf->SetFont('Helvetica', 'B', 8.5);
+    $pdf->SetXY($M, $y);
+    foreach ($cols as [$h, $w]) $pdf->Cell($w, 7, tx($h), 0, 0, 'L', true);
+    $y += 7;
+    $endTrip = $trip['end_date'] ?: $trip['start_date'];
+    if (!$docs) {
+        $pdf->SetTextColor(110, 110, 110);
+        $pdf->SetFont('Helvetica', 'I', 9);
+        $pdf->SetXY($M, $y + 2);
+        $pdf->Cell($W, 6, tx('Noch keine Dokumente hinterlegt.'));
+    }
+    foreach ($docs as $n => $d) {
+        $pdf->SetFont('Helvetica', '', 8.8);
+        $cells = [
+            DOC_KINDS[$d['kind']] ?? 'Sonstiges',
+            $d['title'] . ($d['trip_id'] === null ? ' (immer dabei)' : ''),
+            $d['person'] ?? '–',
+            $d['valid_until'] ? $dateFmt($d['valid_until']) : '–',
+            $d['notes'] ?? '',
+        ];
+        $wrapped = [];
+        $maxL = 1;
+        foreach ($cols as $k => [, $w]) { $wrapped[$k] = $pdf->wrap(tx($cells[$k]), $w - 3); $maxL = max($maxL, count($wrapped[$k])); }
+        $rowH = $maxL * 4.4 + 3;
+        if ($y + $rowH > $bottom) { $pdf->AddPage(); $y = $M; }
+        if ($n % 2) { $pdf->SetFillColor(246, 243, 236); $pdf->Rect($M, $y, $W, $rowH, 'F'); }
+        $x = $M;
+        $expired = $d['valid_until'] && $endTrip && $d['valid_until'] < $endTrip;
+        foreach ($cols as $k => [, $w]) {
+            $pdf->SetTextColor(...(($k === 3 && $expired) ? [190, 40, 30] : [30, 40, 50]));
+            foreach ($wrapped[$k] as $li => $ln) {
+                $pdf->SetXY($x + 1.5, $y + 1.5 + $li * 4.4);
+                $pdf->Cell($w - 3, 4.4, $ln);
+            }
+            $x += $w;
+        }
+        $y += $rowH;
+    }
+}
+
+$fname = preg_replace('/[^A-Za-z0-9_-]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT', 'Packliste-' . $trip['name']) ?: 'Packliste');
+$pdf->Output(!empty($_GET['download']) ? 'D' : 'I', trim($fname, '-') . '.pdf');

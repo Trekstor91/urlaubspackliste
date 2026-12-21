@@ -25,10 +25,12 @@ function seed_example_trip(PDO $pdo, string $prefix, int $uid): void
         ['Julian', 'person', 'user', [
             ['Badehose', '2', null, []],
             ['Wanderschuhe', null, null, []],
+            ['Socken', '1', null, [], 1, 1],
             ['Buch', null, null, ['Krimi vom Nachttisch']],
         ]],
         ['Felix', 'person', 'user', [
             ['Schlafanzug', '3', null, []],
+            ['Unterhosen', '1', null, [], 1, 1],
             ['Kuscheltier', null, 'Ohne den Hasen schläft er nicht!', []],
             ['Sonnenhut', null, null, []],
         ]],
@@ -49,14 +51,15 @@ function seed_example_trip(PDO $pdo, string $prefix, int $uid): void
     ];
 
     $catSt = $pdo->prepare('INSERT INTO `' . $prefix . 'categories` (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)');
-    $itemSt = $pdo->prepare('INSERT INTO `' . $prefix . 'items` (category_id, name, quantity, notes, sort) VALUES (?,?,?,?,?)');
+    $itemSt = $pdo->prepare('INSERT INTO `' . $prefix . 'items` (category_id, name, quantity, per_day, extra, notes, sort) VALUES (?,?,?,?,?,?,?)');
     $detSt = $pdo->prepare('INSERT INTO `' . $prefix . 'item_details` (item_id, text, sort) VALUES (?,?,?)');
 
     foreach ($data as $ci => [$name, $kind, $icon, $items]) {
         $catSt->execute([$tripId, $name, $kind, $icon, $ci]);
         $catId = (int) $pdo->lastInsertId();
-        foreach ($items as $ii => [$iname, $qty, $notes, $details]) {
-            $itemSt->execute([$catId, $iname, $qty, $notes, $ii]);
+        foreach ($items as $ii => $it) {
+            [$iname, $qty, $notes, $details] = $it;
+            $itemSt->execute([$catId, $iname, $qty, $it[4] ?? 0, $it[5] ?? 0, $notes, $ii]);
             $itemId = (int) $pdo->lastInsertId();
             foreach ($details as $di => $text) {
                 $detSt->execute([$itemId, $text, $di]);
