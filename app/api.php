@@ -84,6 +84,12 @@ function money_in($v): float
     return is_numeric($s) ? (float) $s : 0.0;
 }
 
+/** Clothing that is usually changed every day (socks, underwear, shirts …). */
+function is_daily_clothing(string $name): bool
+{
+    return (bool) preg_match('/(?<!\p{L})(socke[n]?|strümpfe|strumpf|strumpfhose[n]?|kniestrümpfe|unterhose[n]?|unterhemd(en)?|unterwäsche|slips?|boxershorts|panties|t-?shirts?|shirts?|tops?|tanktops?|bodys?|bhs?)(?!\p{L})/iu', $name);
+}
+
 // ---------- Loaders ----------
 
 function trips_list(): array
@@ -604,8 +610,12 @@ try {
             if (!q('SELECT 1 FROM {categories} WHERE id = ?', [$catId])->fetchColumn()) {
                 throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
             }
-            q('INSERT INTO {items} (category_id, name, quantity, sort) VALUES (?,?,?,?)',
-                [$catId, str_in($in, 'name', 150, true, 'Der Name'), str_in($in, 'quantity', 30, false, 'Die Menge'), next_sort('items', 'category_id', $catId)]);
+            $name = str_in($in, 'name', 150, true, 'Der Name');
+            $qty = str_in($in, 'quantity', 30, false, 'Die Menge');
+            // Daily-worn clothing counts per day automatically, unless a total was typed ("14 Socken") or per_day was given.
+            $perDay = array_key_exists('per_day', $in) ? (!empty($in['per_day']) ? 1 : 0) : (($qty === null || $qty === '') && is_daily_clothing($name) ? 1 : 0);
+            q('INSERT INTO {items} (category_id, name, quantity, per_day, sort) VALUES (?,?,?,?,?)',
+                [$catId, $name, $qty, $perDay, next_sort('items', 'category_id', $catId)]);
             out(['item' => item_full((int) db()->lastInsertId())]);
         }
 
