@@ -21,7 +21,7 @@ $withTodos = !empty($_GET['todos']);
 $withPlan = !empty($_GET['plan']);
 $shopping = ($_GET['mode'] ?? '') === 'shopping';
 
-$trip = q('SELECT * FROM {trips} WHERE id = ?', [$tripId])->fetch();
+$trip = q('SELECT * FROM {trips} WHERE id = ? AND family_id = ?', [$tripId, (int) current_family_id()])->fetch();
 if (!$trip) {
     http_response_code(404);
     exit('Urlaub nicht gefunden.');
@@ -509,7 +509,7 @@ if ($withPlan && !$shopping) {
 
 // ---------- Documents overview (no file contents) ----------
 if ($withDocs && !$shopping) {
-    $docs = $vaultOpen ? docs_for_trip($tripId) : [];
+    $docs = $vaultOpen ? docs_for_trip((int) $trip['family_id'], $tripId) : [];
     $pdf->AddPage();
     $y = $M;
     $pdf->SetXY($M, $y);

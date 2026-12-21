@@ -14,7 +14,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
 - **Schlüssel abholen**: Ort (mit Kartenlink) und Hinweis zur Schlüsselübergabe, sichtbar unter der Anreise und im PDF.
 - **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
-  Die ganze Notfallmappe ist zusätzlich mit einem **eigenen Passwort** geschützt (gilt für alle Benutzer, beim ersten Öffnen festlegen). Nach dem Öffnen bleibt sie 15 Minuten offen; nach 5 Fehlversuchen wird sie gesperrt (5 Min., dann 1 Std., dann 24 Std.).
+  Die ganze Notfallmappe ist zusätzlich mit einem **eigenen Passwort** geschützt (eines pro Familie, beim ersten Öffnen festlegen). Nach dem Öffnen bleibt sie 15 Minuten offen; nach 5 Fehlversuchen wird sie gesperrt (5 Min., dann 1 Std., dann 24 Std.).
 - **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
 - **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Kasse · Unterlagen (auch per Link, z. B. `#/trip/1/cash`).
 - **Wetter am Zielort** (Open-Meteo, ab 16 Tage vor Abreise) mit Packvorschlägen wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste.
@@ -30,7 +30,13 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Handy & Desktop**: auf dem Handy im **Liquid-Glass-Stil** (schwebende Glas-Leisten oben und unten, die untere Reiterleiste verkleinert sich beim Scrollen, Glas-Sheets; bei „Transparenz reduzieren“ bzw. „Kontrast erhöhen“ automatisch deckend), große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
 - **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
 - Hell/Dunkel automatisch nach System-Einstellung.
-- **Setup beim ersten Aufruf** (Datenbank + erster Benutzer = Admin). Nur der Admin kann weitere Benutzer anlegen. Alle Benutzer sehen dieselben Urlaube.
+- **Setup beim ersten Aufruf** (Datenbank + erstes Konto). Das erste Konto ist **Betreiber** der App und Admin der ersten Familie.
+- **Familien**: Jede Familie hat ihre eigenen Urlaube, Vorlagen, „Vergessen“-Erinnerungen und ihre eigene Notfallmappe (mit eigenem Passwort). Mitglieder einer Familie sehen nur deren Daten.
+  - **Neue Familien nur per Einladung**: Der Betreiber erzeugt im *Betreiber-Bereich* einen Einladungscode (30 Tage gültig, einmal nutzbar). Wer ihn unter `join.php` einlöst, legt sein Konto mit PIN an, benennt die Familie und wird deren Admin.
+  - **Mitglieder einladen**: Der Familien-Admin erzeugt unter *Familie verwalten* einen Code bzw. Link (14 Tage, bis zu 10 Personen). Für Kinder kann er Konten auch direkt anlegen.
+  - Ein Konto kann in **mehreren Familien** sein; gewechselt wird über den Familien-Schalter oben in der Seitenleiste.
+  - Familien-Admins können Mitglieder entfernen, zu Admins machen und – nur bei Konten, die ausschließlich in ihrer Familie sind – die PIN neu setzen. Der Betreiber kann alle PINs zurücksetzen sowie Konten und Familien löschen, sieht aber keine Urlaube fremder Familien.
+  - Beim Update auf 1.5 werden alle bestehenden Daten und Benutzer automatisch zur ersten Familie; der bisherige Admin wird Betreiber und Familien-Admin.
 - **Anmeldung mit 6-stelliger PIN** statt Passwort. Nach 5 Fehlversuchen wird das Konto 5 Minuten gesperrt, nach 10 eine Stunde, ab 15 einen Tag (der Admin kann per neuer PIN entsperren). Bestehende Konten melden sich einmalig mit dem alten Passwort an („Mit bisherigem Passwort anmelden“) und legen dann ihre PIN fest.
 - **Angemeldet bleiben**: auf Wunsch ein Jahr lang per Cookie (nur ein Hash des Tokens liegt in der Datenbank; Abmelden löscht ihn, PIN-Änderung meldet andere Geräte ab).
 
@@ -94,7 +100,8 @@ app/
   index.php        App (Seitenleiste, Board, Detail-Panel)
   api.php          JSON-API (CSRF-geschützt)
   setup.php        Ersteinrichtung
-  login.php / logout.php
+  login.php / logout.php / pin.php
+  join.php         Einladungscode einlösen (Konto anlegen, Familie gründen/beitreten)
   inc/             Bootstrap, DB, Auth, Layout, Beispieldaten (per .htaccess gesperrt)
   config/          config.php wird vom Setup erzeugt (gesperrt, nicht im Repo)
   pdf.php          PDF-Export (FPDF)

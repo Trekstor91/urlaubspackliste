@@ -302,7 +302,7 @@
       <section class="empty">
         <div class="empty__art">${icon('luggage')}</div>
         <h1>Wohin geht die nächste Reise?</h1>
-        <p>Lege einen Urlaub an, füge Mitreisende wie Laura, Julian und Felix hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
+        <p>Lege einen Urlaub an, füge alle Mitreisenden hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
         <div class="empty__actions">
           <button class="btn btn--accent btn--lg" type="button" data-action="trip-new">${icon('plus')}<span>Ersten Urlaub anlegen</span></button>
         </div>
@@ -1169,6 +1169,7 @@
 
   // ---------------------------------------------------------------- routing
   async function route() {
+    if (!state.family) return renderNoFamily();
     const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|cash|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
@@ -1434,7 +1435,7 @@
       <div class="dialog__foot">
         ${danger ? `<button class="btn btn--danger" type="button" data-action="dialog-danger">${icon('trash-2', 'icon icon--sm')}<span>${esc(danger.label)}</span></button>` : ''}
         ${extraFoot}
-        <button class="btn btn--ghost" type="button" data-action="dialog-close">Abbrechen</button>
+        <button class="btn btn--ghost" type="button" data-action="dialog-close">${submitLabel ? 'Abbrechen' : 'Schließen'}</button>
         ${submitLabel ? `<button class="btn btn--primary" type="submit" value="ok"><span class="btn__label">${esc(submitLabel)}</span></button>` : ''}
       </div>`;
     dialogSubmit = onSubmit;
@@ -1882,53 +1883,275 @@
     });
   }
 
-  async function usersDialog() {
-    let users;
-    try { ({ users } = await api('users.list')); } catch (err) { return fail(err); }
-    const list = () => users.map((u) => `
-      <li data-user="${u.id}">
-        ${avatar(u.display_name)}
-        <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Admin' : ''}</small></span>
-        <button class="icon-btn" type="button" data-action="user-pw" aria-label="PIN für ${esc(u.display_name)} neu setzen" title="PIN neu setzen">${icon('key-round')}</button>
-        ${u.is_admin ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="user-del" aria-label="${esc(u.display_name)} löschen" title="Löschen">${icon('trash-2')}</button>`}
-      </li>`).join('');
-    openDialog({
-      title: 'Benutzer',
-      lead: 'Alle Benutzer sehen und bearbeiten dieselben Urlaube.',
-      submitLabel: 'Benutzer anlegen',
-      body: `
-        <ul class="user-list" id="user-list">${list()}</ul>
-        <h3 class="divider-title">Neuen Benutzer anlegen</h3>
-        <div class="grid-2">
-          <div class="field"><label for="u-name">Anzeigename</label><input id="u-name" name="display_name" maxlength="100" placeholder="z. B. Laura" autocomplete="off"></div>
-          <div class="field"><label for="u-user">Benutzername</label><input id="u-user" name="username" maxlength="60" autocapitalize="off" autocomplete="off" placeholder="z. B. laura"></div>
+  // ---------------------------------------------------------------- families
+  const joinUrl = (code) => new URL(`join.php?code=${encodeURIComponent(code)}`, location.href).href;
+  const prettyCode = (c) => String(c).replace(/(.{4})(?=.)/g, '$1-');
+  const fmtDateTime = (s) => { const d = new Date(String(s).replace(' ', 'T')); return isNaN(d) ? s : dFmtY.format(d); };
+  const ROLE_NAME = { admin: 'Admin', member: 'Mitglied' };
+
+  function renderFamilyChip() {
+    const chip = $('#fam-chip');
+    if (!chip) return;
+    const f = state.family;
+    chip.hidden = false;
+    chip.innerHTML = `<span class="ic">${icon('users')}</span>
+      <span class="fam-chip__text"><small>${state.families.length > 1 ? 'Familie · wechseln' : 'Familie'}</small><strong>${esc(f ? f.name : 'Keine Familie')}</strong></span>${icon('chevron-down', 'icon icon--sm')}`;
+    const role = $('#user-chip small');
+    if (role) role.textContent = state.me.is_admin ? 'Betreiber' + (f ? ` · ${ROLE_NAME[f.role]}` : '') : (f ? ROLE_NAME[f.role] : 'Ohne Familie');
+    $$('[data-action="trip-new"]').forEach((b) => { b.hidden = !f; });
+  }
+
+  function renderNoFamily() {
+    state.trip = null;
+    state.view = 'empty';
+    setWorld(null);
+    $('#mobile-title').textContent = 'Packliste';
+    nav.innerHTML = '<p class="trip-nav__group">Keine Familie</p>';
+    view.innerHTML = `
+      <section class="empty">
+        <div class="empty__art">${icon('users')}</div>
+        <h1>Du gehörst noch keiner Familie an</h1>
+        <p>Urlaube, Vorlagen und die Notfallmappe gehören immer einer Familie. Löse einen Einladungscode ein, um einer Familie beizutreten oder eine eigene anzulegen.</p>
+        <div class="empty__actions">
+          <a class="btn btn--accent btn--lg" href="join.php">${icon('ticket')}<span>Einladungscode einlösen</span></a>
+          ${state.me.is_admin ? `<button class="btn btn--ghost btn--lg" type="button" data-action="operator">${icon('shield')}<span>Betreiber-Bereich</span></button>` : ''}
         </div>
-        <div class="field"><label for="u-pw">Start-PIN</label><input id="u-pw" name="pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 Ziffern"><p class="field__hint">Gib sie der Person weiter – sie kann sie danach unter „PIN ändern“ selbst ändern.</p></div>`,
+      </section>`;
+  }
+
+  async function switchFamily(id) {
+    try { await api('family.switch', { id }); } catch (err) { return fail(err); }
+    location.href = location.pathname; // fresh start in the other family
+  }
+
+  async function copyText(text, what) {
+    try { await navigator.clipboard.writeText(text); toast(`${what} kopiert`, { type: 'ok' }); }
+    catch { window.prompt(`${what} zum Kopieren:`, text); }
+  }
+
+  async function familyDialog() {
+    if (!state.family) return renderNoFamily();
+    let info;
+    try { info = await api('family.info'); } catch (err) { return fail(err); }
+    const isAdmin = info.family.role === 'admin';
+    const myId = state.me.id;
+    const members = () => info.members.map((m) => `
+      <li data-member="${m.id}">
+        ${avatar(m.display_name)}
+        <span class="meta"><strong>${esc(m.display_name)}${m.id === myId ? ' (du)' : ''}</strong><small>@${esc(m.username)} · ${ROLE_NAME[m.role]}</small></span>
+        ${isAdmin ? `
+          <button class="icon-btn" type="button" data-act="role" title="${m.role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen'}" aria-label="${m.role === 'admin' ? 'Admin-Rechte entziehen' : 'Zum Admin machen'}: ${esc(m.display_name)}">${icon(m.role === 'admin' ? 'shield-check' : 'shield')}</button>
+          ${m.only_here && m.id !== myId ? `<button class="icon-btn" type="button" data-act="pin" title="PIN neu setzen" aria-label="PIN für ${esc(m.display_name)} neu setzen">${icon('key-round')}</button>` : ''}
+          ${m.id !== myId ? `<button class="icon-btn icon-btn--danger" type="button" data-act="remove" title="Aus der Familie entfernen" aria-label="${esc(m.display_name)} aus der Familie entfernen">${icon('trash-2')}</button>` : ''}` : ''}
+      </li>`).join('');
+    const invites = () => info.invites.length ? info.invites.map((i) => `
+      <li data-code="${esc(i.code)}">
+        <span class="ic">${icon('ticket')}</span>
+        <span class="meta"><strong class="num">${esc(prettyCode(i.code))}</strong><small>${i.note ? esc(i.note) + ' · ' : ''}${i.uses}/${i.max_uses} genutzt · gültig bis ${esc(fmtDateTime(i.expires_at))}</small></span>
+        <button class="icon-btn" type="button" data-act="inv-copy" title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${icon('copy')}</button>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="inv-del" title="Einladung löschen" aria-label="Einladung löschen">${icon('trash-2')}</button>
+      </li>`).join('') : '<li class="muted-row">Keine offenen Einladungen.</li>';
+    const switcher = state.families.length > 1 ? `
+      <h3 class="divider-title">Familie wechseln</h3>
+      <div class="fam-switch">${state.families.map((f) => `
+        <button class="fam-switch__btn" type="button" data-fam="${f.id}" ${f.id === state.family.id ? 'aria-current="true"' : ''}>
+          ${icon(f.id === state.family.id ? 'circle-check' : 'users')}<span>${esc(f.name)}<small>${ROLE_NAME[f.role]}</small></span></button>`).join('')}
+      </div>` : '';
+    openDialog({
+      title: info.family.name,
+      lead: isAdmin ? 'Du bist Admin dieser Familie. Nur Mitglieder sehen ihre Urlaube, Vorlagen und die Notfallmappe.' : 'Nur Mitglieder dieser Familie sehen ihre Urlaube, Vorlagen und die Notfallmappe.',
+      submitLabel: '',
+      body: `
+        ${switcher}
+        ${isAdmin ? `<div class="field"><label for="fam-name">Name der Familie</label>
+          <div class="inline-form"><input id="fam-name" name="name" maxlength="100" value="${esc(info.family.name)}"><button class="btn btn--ghost" type="button" data-act="rename">Umbenennen</button></div></div>` : ''}
+        <h3 class="divider-title">Mitglieder</h3>
+        <ul class="user-list" id="fam-members">${members()}</ul>
+        ${isAdmin ? `
+        <h3 class="divider-title">Mitglieder einladen</h3>
+        <p class="field__hint">Erzeuge einen Code und schicke ihn (oder den Link) z. B. per Messenger. Wer ihn einlöst, legt ein eigenes Konto mit PIN an – oder tritt mit seinem bestehenden Konto bei. Gültig 14 Tage, bis zu 10 Personen.</p>
+        <div class="inline-form"><input class="input" id="inv-note" maxlength="100" placeholder="Notiz, z. B. Oma & Opa" autocomplete="off"><button class="btn btn--primary" type="button" data-act="invite">${icon('ticket', 'icon icon--sm')}<span>Code erzeugen</span></button></div>
+        <ul class="user-list" id="fam-invites">${invites()}</ul>
+        <details class="fold"><summary>Konto direkt anlegen (z. B. für Kinder)</summary>
+          <div class="grid-2">
+            <div class="field"><label for="m-name">Anzeigename</label><input id="m-name" maxlength="100" autocomplete="off" placeholder="z. B. Felix"></div>
+            <div class="field"><label for="m-user">Benutzername</label><input id="m-user" maxlength="60" autocapitalize="off" autocomplete="off" placeholder="z. B. felix"></div>
+          </div>
+          <div class="field"><label for="m-pin">Start-PIN</label><input id="m-pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 Ziffern"></div>
+          <button class="btn btn--ghost" type="button" data-act="create">${icon('plus', 'icon icon--sm')}<span>Konto anlegen</span></button>
+        </details>` : ''}
+        <h3 class="divider-title">Weitere Familie</h3>
+        <p class="field__hint">Du hast einen Einladungscode einer anderen Familie? Dein Konto kann in mehreren Familien sein – du wechselst dann hier oben.</p>
+        <div class="inline-form"><input class="input" id="join-code" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button class="btn btn--ghost" type="button" data-act="join">Einlösen</button></div>
+        <h3 class="divider-title">Familie verlassen${isAdmin ? ' oder löschen' : ''}</h3>
+        <div class="inline-form">
+          <button class="btn btn--ghost" type="button" data-act="leave">${icon('log-out', 'icon icon--sm')}<span>Familie verlassen</span></button>
+          ${isAdmin ? `<button class="btn btn--danger" type="button" data-act="delete">${icon('trash-2', 'icon icon--sm')}<span>Familie löschen</span></button>` : ''}
+        </div>`,
       onOpen: (form) => {
+        const reload = async () => {
+          info = await api('family.info');
+          $('#fam-members').innerHTML = members();
+          if ($('#fam-invites')) $('#fam-invites').innerHTML = invites();
+        };
         form.addEventListener('click', async (e) => {
-          const li = e.target.closest('[data-user]');
-          if (!li) return;
-          const u = users.find((x) => x.id === Number(li.dataset.user));
-          if (e.target.closest('[data-action="user-del"]')) {
-            if (!window.confirm(`${u.display_name} wirklich löschen? Die Urlaube bleiben erhalten.`)) return;
-            try { ({ users } = await api('users.delete', { id: u.id })); $('#user-list').innerHTML = list(); toast(`${u.display_name} gelöscht`); } catch (err) { dialogError(err.message); }
-          }
-          if (e.target.closest('[data-action="user-pw"]')) {
-            const pin = window.prompt(`Neue 6-stellige PIN für ${u.display_name}:\n(Entsperrt auch ein gesperrtes Konto und meldet die Geräte von ${u.display_name} ab.)`);
-            if (!pin) return;
-            try { ({ users } = await api('users.update', { id: u.id, pin: pin.trim() })); toast('PIN neu gesetzt', { type: 'ok' }); } catch (err) { dialogError(err.message); }
-          }
+          const b = e.target.closest('[data-act], [data-fam]');
+          if (!b) return;
+          if (b.dataset.fam) { if (Number(b.dataset.fam) !== state.family.id) switchFamily(Number(b.dataset.fam)); return; }
+          const li = b.closest('[data-member]');
+          const m = li ? info.members.find((x) => x.id === Number(li.dataset.member)) : null;
+          dialogError('');
+          try {
+            switch (b.dataset.act) {
+              case 'rename': {
+                const name = $('#fam-name').value.trim();
+                await api('family.rename', { name });
+                state.family.name = name;
+                state.families.find((f) => f.id === state.family.id).name = name;
+                renderFamilyChip();
+                $('.dialog__head h2', form).textContent = name;
+                toast('Familie umbenannt', { type: 'ok' });
+                break;
+              }
+              case 'role':
+                await api('family.member_update', { user_id: m.id, role: m.role === 'admin' ? 'member' : 'admin' });
+                await reload();
+                break;
+              case 'pin': {
+                const pin = window.prompt(`Neue 6-stellige PIN für ${m.display_name}:\n(Entsperrt auch ein gesperrtes Konto und meldet die Geräte von ${m.display_name} ab.)`);
+                if (!pin) return;
+                await api('family.member_update', { user_id: m.id, pin: pin.trim() });
+                toast('PIN neu gesetzt', { type: 'ok' });
+                break;
+              }
+              case 'remove':
+                if (!window.confirm(`${m.display_name} aus der Familie entfernen? Gehört das Konto keiner anderen Familie an, wird es gelöscht. Die Urlaube bleiben erhalten.`)) return;
+                await api('family.member_remove', { user_id: m.id });
+                await reload();
+                toast(`${m.display_name} entfernt`);
+                break;
+              case 'invite': {
+                const { code } = await api('family.invite', { note: $('#inv-note').value.trim() });
+                $('#inv-note').value = '';
+                await reload();
+                copyText(joinUrl(code), 'Einladungslink');
+                break;
+              }
+              case 'inv-copy': copyText(joinUrl(b.closest('[data-code]').dataset.code), 'Einladungslink'); break;
+              case 'inv-del':
+                await api('family.invite_delete', { code: b.closest('[data-code]').dataset.code });
+                await reload();
+                break;
+              case 'create': {
+                const d = { display_name: $('#m-name').value.trim(), username: $('#m-user').value.trim(), pin: $('#m-pin').value.trim() };
+                if (!d.display_name || !d.username) throw new Error('Bitte Anzeigename und Benutzername ausfüllen.');
+                await api('family.member_create', d);
+                ['#m-name', '#m-user', '#m-pin'].forEach((s) => { $(s).value = ''; });
+                await reload();
+                toast(`${d.display_name} angelegt`, { type: 'ok' });
+                break;
+              }
+              case 'join': {
+                const code = $('#join-code').value.replace(/[^a-z0-9]/gi, '');
+                if (code.length !== 12) throw new Error('Der Code hat 12 Zeichen (Bindestriche zählen nicht).');
+                location.href = `join.php?code=${encodeURIComponent(code)}`;
+                break;
+              }
+              case 'leave':
+                if (!window.confirm(`„${info.family.name}“ wirklich verlassen? Du siehst ihre Urlaube danach nicht mehr.`)) return;
+                await api('family.leave');
+                location.href = location.pathname;
+                break;
+              case 'delete': {
+                const c = window.prompt(`Achtung: Das löscht ALLE Urlaube, Vorlagen und Dokumente von „${info.family.name}“ endgültig – für alle Mitglieder.\n\nZur Bestätigung den Namen der Familie eingeben:`);
+                if (c == null) return;
+                await api('family.delete', { confirm: c.trim() });
+                location.href = location.pathname;
+                break;
+              }
+            }
+          } catch (err) { dialogError(err.message); }
         });
       },
-      onSubmit: async (fd, form) => {
-        const d = Object.fromEntries(fd);
-        if (!d.display_name.trim() || !d.username.trim()) throw new Error('Bitte Anzeigename und Benutzername ausfüllen.');
-        ({ users } = await api('users.create', d));
-        $('#user-list').innerHTML = list();
-        form.reset();
-        $('#u-name', form).focus();
-        toast(`${d.display_name} angelegt`, { type: 'ok' });
-        return true; // keep dialog open
+    });
+  }
+
+  async function operatorDialog() {
+    let d;
+    try { d = await api('admin.overview'); } catch (err) { return fail(err); }
+    const fams = () => d.families.map((f) => `
+      <li data-fid="${f.id}"><span class="ic">${icon('users')}</span>
+        <span class="meta"><strong>${esc(f.name)}</strong><small>${f.members} Mitglied${f.members === 1 ? '' : 'er'} · ${f.trips} Urlaub${f.trips === 1 ? '' : 'e'}</small></span>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="fam-del" title="Familie löschen" aria-label="Familie ${esc(f.name)} löschen">${icon('trash-2')}</button></li>`).join('') || '<li class="muted-row">Noch keine Familien.</li>';
+    const users = () => d.users.map((u) => `
+      <li data-uid="${u.id}">${avatar(u.display_name)}
+        <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Betreiber' : ''} · ${esc(u.families || 'keine Familie')}</small></span>
+        <button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>
+        ${u.id === state.me.id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-act="u-del" title="Konto löschen" aria-label="Konto ${esc(u.display_name)} löschen">${icon('trash-2')}</button>`}</li>`).join('');
+    const invs = () => d.invites.map((i) => `
+      <li data-code="${esc(i.code)}"><span class="ic">${icon('ticket')}</span>
+        <span class="meta"><strong class="num">${esc(prettyCode(i.code))}</strong><small>${i.note ? esc(i.note) + ' · ' : ''}gültig bis ${esc(fmtDateTime(i.expires_at))}</small></span>
+        <button class="icon-btn" type="button" data-act="inv-copy" title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${icon('copy')}</button>
+        <button class="icon-btn icon-btn--danger" type="button" data-act="inv-del" title="Einladung löschen" aria-label="Einladung löschen">${icon('trash-2')}</button></li>`).join('') || '<li class="muted-row">Keine offenen Einladungen.</li>';
+    openDialog({
+      title: 'Betreiber-Bereich',
+      lead: 'Neue Familien entstehen nur über deine Einladungen. Die Urlaube der Familien siehst du hier nicht – nur, wer dazugehört.',
+      submitLabel: '',
+      body: `
+        <h3 class="divider-title">Neue Familie einladen</h3>
+        <p class="field__hint">Der Code gilt 30 Tage für genau eine Person. Sie legt ihr Konto an, gibt der Familie einen Namen und wird deren Admin.</p>
+        <div class="inline-form"><input class="input" id="op-note" maxlength="100" placeholder="Für wen? z. B. Familie Muster" autocomplete="off"><button class="btn btn--primary" type="button" data-act="invite">${icon('ticket', 'icon icon--sm')}<span>Code erzeugen</span></button></div>
+        <ul class="user-list" id="op-invites">${invs()}</ul>
+        <h3 class="divider-title">Familien</h3>
+        <ul class="user-list" id="op-fams">${fams()}</ul>
+        <h3 class="divider-title">Alle Konten</h3>
+        <ul class="user-list" id="op-users">${users()}</ul>`,
+      onOpen: (form) => {
+        const reload = async () => {
+          d = await api('admin.overview');
+          $('#op-invites').innerHTML = invs(); $('#op-fams').innerHTML = fams(); $('#op-users').innerHTML = users();
+        };
+        form.addEventListener('click', async (e) => {
+          const b = e.target.closest('[data-act]');
+          if (!b) return;
+          dialogError('');
+          try {
+            switch (b.dataset.act) {
+              case 'invite': {
+                const { code } = await api('admin.invite', { note: $('#op-note').value.trim() });
+                $('#op-note').value = '';
+                await reload();
+                copyText(joinUrl(code), 'Einladungslink');
+                break;
+              }
+              case 'inv-copy': copyText(joinUrl(b.closest('[data-code]').dataset.code), 'Einladungslink'); break;
+              case 'inv-del': await api('admin.invite_delete', { code: b.closest('[data-code]').dataset.code }); await reload(); break;
+              case 'fam-del': {
+                const f = d.families.find((x) => x.id === Number(b.closest('[data-fid]').dataset.fid));
+                if (!window.confirm(`Familie „${f.name}“ mit ${f.trips} Urlaub(en) und allen Dokumenten endgültig löschen? Die Konten bleiben bestehen.`)) return;
+                await api('admin.family_delete', { id: f.id });
+                if (f.id === state.family?.id) { location.href = location.pathname; return; }
+                await reload();
+                break;
+              }
+              case 'u-pin': {
+                const u = d.users.find((x) => x.id === Number(b.closest('[data-uid]').dataset.uid));
+                const pin = window.prompt(`Neue 6-stellige PIN für ${u.display_name}:\n(Entsperrt auch ein gesperrtes Konto und meldet die Geräte ab.)`);
+                if (!pin) return;
+                await api('admin.user_pin', { id: u.id, pin: pin.trim() });
+                toast('PIN neu gesetzt', { type: 'ok' });
+                break;
+              }
+              case 'u-del': {
+                const u = d.users.find((x) => x.id === Number(b.closest('[data-uid]').dataset.uid));
+                if (!window.confirm(`Konto ${u.display_name} (@${u.username}) endgültig löschen? Die Urlaube der Familien bleiben erhalten.`)) return;
+                await api('admin.user_delete', { id: u.id });
+                await reload();
+                break;
+              }
+            }
+          } catch (err) { dialogError(err.message); }
+        });
       },
     });
   }
@@ -2079,7 +2302,8 @@
       case 'dialog-danger': dialog._dangerHandler?.(); break;
       case 'user-menu': toggleUserMenu(t); break;
       case 'password': closeMenu(); passwordDialog(); break;
-      case 'users': closeMenu(); usersDialog(); break;
+      case 'family': closeMenu(); closeSidebar(); familyDialog(); break;
+      case 'operator': closeMenu(); closeSidebar(); operatorDialog(); break;
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
@@ -2363,11 +2587,17 @@
   (async () => {
     try {
       const data = await api('bootstrap');
-      Object.assign(state, { me: data.me, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds, vault: data.vault });
+      Object.assign(state, { me: data.me, families: data.families, family: data.family, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds, vault: data.vault });
       scheduleVaultLock();
       $$('.avatar[data-name]').forEach((el) => { el.style.setProperty('--h', hue(el.dataset.name)); el.textContent = initials(el.dataset.name); });
+      renderFamilyChip();
+      if (!state.family) return renderNoFamily();
       renderNav();
       await route();
+      if (new URLSearchParams(location.search).get('family')) {
+        toast(`Willkommen in „${state.family.name}“!`, { type: 'ok' });
+        history.replaceState(null, '', location.pathname + location.hash);
+      }
       if (new URLSearchParams(location.search).get('pin')) {
         toast('PIN gespeichert – ab jetzt meldest du dich damit an.', { type: 'ok' });
         history.replaceState(null, '', location.pathname + location.hash);

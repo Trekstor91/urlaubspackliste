@@ -4,8 +4,11 @@ require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/layout.php';
 
 require_installed();
+// Coming from an invitation: after signing in, continue there.
+$code = normalize_code((string) ($_POST['code'] ?? $_GET['code'] ?? ''));
+$after = $code !== '' ? 'join.php?code=' . $code : 'index.php';
 if (current_user()) {
-    redirect('index.php');
+    redirect($after);
 }
 
 $error = '';
@@ -21,7 +24,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } else {
         $res = attempt_login($username, $usePassword ? $secret : preg_replace('/\D/', '', $secret), $remember);
         if ($res['ok']) {
-            redirect(empty($_SESSION['must_set_pin']) ? 'index.php' : 'pin.php');
+            redirect(empty($_SESSION['must_set_pin']) ? $after : 'pin.php');
         }
         $error = $res['error'];
     }
@@ -36,6 +39,7 @@ auth_shell_start('Schön, dass du da bist', 'Melde dich mit deinem Benutzernamen
     <form method="post" class="setup" data-busy-form>
       <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">
       <?php if ($usePassword): ?><input type="hidden" name="legacy" value="1"><?php endif; ?>
+      <?php if ($code !== ''): ?><input type="hidden" name="code" value="<?= e($code) ?>"><?php endif; ?>
       <div class="field">
         <label for="f-username">Benutzername</label>
         <input id="f-username" name="username" type="text" value="<?= e($username) ?>" autocomplete="username" autocapitalize="off" required <?= $username === '' ? 'autofocus' : '' ?>>
@@ -62,6 +66,7 @@ auth_shell_start('Schön, dass du da bist', 'Melde dich mit deinem Benutzernamen
         <?php if ($usePassword): ?><a href="login.php">Mit PIN anmelden</a>
         <?php else: ?>Noch keine PIN? <a href="login.php?passwort=1">Mit bisherigem Passwort anmelden</a><?php endif; ?>
       </p>
+      <p class="setup__note"><?= icon('users', 'icon icon--sm') ?> Neu hier? <a href="join.php">Einladungscode einlösen</a></p>
     </form>
 <?php
 auth_shell_end();

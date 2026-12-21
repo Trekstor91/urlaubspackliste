@@ -90,8 +90,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $st->execute([$v['admin_user'], $v['admin_name'], password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT), password_hash($pw, PASSWORD_DEFAULT)]);
                 $uid = (int) $pdo->lastInsertId();
 
+                // The admin runs the app (operator) and is admin of the first family.
+                $pre = $cfg['db_prefix'];
+                $pdo->prepare('INSERT INTO `' . $pre . 'families` (name) VALUES (?)')->execute(['Familie ' . $v['admin_name']]);
+                $fid = (int) $pdo->lastInsertId();
+                $pdo->prepare('INSERT INTO `' . $pre . 'family_members` (family_id, user_id, role) VALUES (?,?,\'admin\')')->execute([$fid, $uid]);
+                $pdo->prepare('UPDATE `' . $pre . 'users` SET last_family_id = ? WHERE id = ?')->execute([$fid, $uid]);
+
                 if ($v['seed']) {
                     seed_example_trip($pdo, $cfg['db_prefix'], $uid);
+                    $pdo->prepare('UPDATE `' . $pre . 'trips` SET family_id = ? WHERE family_id IS NULL')->execute([$fid]);
                 }
 
                 if (!is_dir($configDir)) {
