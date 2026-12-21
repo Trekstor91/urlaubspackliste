@@ -1,0 +1,61 @@
+<?php
+declare(strict_types=1);
+
+function page_head(string $title, string $bodyClass = ''): void
+{
+    ?><!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f6f1e7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#11181a" media="(prefers-color-scheme: dark)">
+<title><?= e($title) ?> · Packliste</title>
+<link rel="preload" href="assets/fonts/geist-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="assets/fonts/bricolage-grotesque-latin-standard-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="<?= e(asset('app.css')) ?>">
+</head>
+<body class="<?= e($bodyClass) ?>">
+<?= icon_sprite() ?>
+<?php
+}
+
+function page_foot(array $scripts = []): void
+{
+    foreach ($scripts as $s) {
+        echo '<script src="' . e(asset($s)) . '" defer></script>' . "\n";
+    }
+    echo "</body>\n</html>\n";
+}
+
+function auth_shell_start(string $title, string $lead): void
+{
+    ?>
+<main class="auth">
+  <section class="auth__art" aria-hidden="true">
+    <div class="tag-art">
+      <div class="tag-art__hole"></div>
+      <div class="tag-art__string"></div>
+      <p class="tag-art__label">Packliste</p>
+      <p class="tag-art__route"><span>ZUHAUSE</span><?= icon('plane', 'icon icon--sm') ?><span>URLAUB</span></p>
+      <ul class="tag-art__ticks">
+        <li><?= icon('check', 'icon icon--xs') ?> Badesachen</li>
+        <li><?= icon('check', 'icon icon--xs') ?> Ladekabel</li>
+        <li><?= icon('check', 'icon icon--xs') ?> Kuscheltier</li>
+        <li class="is-open">Sonnencreme</li>
+      </ul>
+    </div>
+  </section>
+  <section class="auth__panel">
+    <div class="auth__brand"><span class="brand-mark"><?= icon('luggage') ?></span> Packliste <span class="auth__ver">v<?= e(APP_VERSION) ?></span></div>
+    <h1 class="auth__title"><?= e($title) ?></h1>
+    <p class="auth__lead"><?= e($lead) ?></p>
+<?php
+}
+
+function auth_shell_end(): void
+{
+    echo "  </section>\n</main>\n";
+}

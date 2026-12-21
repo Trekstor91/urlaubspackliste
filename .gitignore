@@ -1,0 +1,5 @@
+# Wird von setup.php auf dem Server erzeugt – enthält Zugangsdaten
+app/config/config.php
+.ftp-deploy-sync-state.json
+.DS_Store
+node_modules/

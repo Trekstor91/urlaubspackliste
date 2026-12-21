@@ -1,0 +1,104 @@
+name: Release & FTP-Deploy
+
+# Läuft bei jedem Merge/Push auf main.
+# - Ist die Version aus app/VERSION neu (kein Tag vX.Y.Z vorhanden), wird
+#   ein Git-Tag + GitHub-Release erzeugt und danach per FTP hochgeladen.
+# - Existiert der Tag schon, passiert nichts (kein Deploy ohne Release).
+# - Manuell (workflow_dispatch) kann der aktuelle Stand jederzeit erneut
+#   hochgeladen werden.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_deploy:
+        description: "Aktuellen Stand erneut per FTP hochladen (ohne neues Release)"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-deploy
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.ver.outputs.version }}
+      is_new: ${{ steps.ver.outputs.is_new }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: PHP-Syntax prüfen
+        run: |
+          find app -name '*.php' -print0 | xargs -0 -n1 php -l > /dev/null
+
+      - name: Version ermitteln
+        id: ver
+        run: |
+          VERSION="$(tr -d '[:space:]' < app/VERSION)"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::app/VERSION enthält keine gültige Version (X.Y.Z): '$VERSION'"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "is_new=false" >> "$GITHUB_OUTPUT"
+            echo "Tag v$VERSION existiert bereits – kein neues Release."
+          else
+            echo "is_new=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Tag und GitHub-Release anlegen
+        if: steps.ver.outputs.is_new == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "v$VERSION" -m "Release v$VERSION" "$GITHUB_SHA"
+          git push origin "v$VERSION"
+          gh release create "v$VERSION" --title "v$VERSION" --generate-notes --verify-tag
+
+  deploy:
+    needs: release
+    if: (needs.release.outputs.is_new == 'true' && github.event_name == 'push') || (github.event_name == 'workflow_dispatch' && inputs.force_deploy)
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Zugangsdaten prüfen
+        env:
+          FTP_SERVER: ${{ secrets.FTP_SERVER }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          missing=0
+          for v in FTP_SERVER FTP_USERNAME FTP_PASSWORD; do
+            if [ -z "${!v}" ]; then echo "::error::Secret $v fehlt (Settings → Secrets and variables → Actions)."; missing=1; fi
+          done
+          exit $missing
+
+      - name: Per FTP hochladen
+        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ${{ vars.FTP_PROTOCOL || 'ftps' }}
+          port: ${{ vars.FTP_PORT || 21 }}
+          local-dir: ./app/
+          server-dir: ${{ vars.FTP_SERVER_DIR || './' }}
+          # config/config.php wird beim Setup auf dem Server erzeugt und darf nie überschrieben/gelöscht werden.
+          exclude: |
+            **/.git*
+            **/.git*/**
+            config/config.php
