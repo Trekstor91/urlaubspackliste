@@ -1,7 +1,7 @@
 {
   "name": "Urlaubspackliste",
   "short_name": "Packliste",
-  "description": "Gemeinsame Packliste für den Familienurlaub – mit Einkaufsliste, Aufgaben, Urlaubskasse und Notfallmappe.",
+  "description": "Gemeinsame Packliste für den Familienurlaub – mit Einkaufsliste, Aufgaben, Tagesplan und Notfallmappe.",
   "lang": "de",
   "dir": "ltr",
   "start_url": "./index.php?source=homescreen",

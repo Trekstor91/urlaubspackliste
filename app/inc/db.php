@@ -262,12 +262,9 @@ function migrations(string $prefix): array
             "UPDATE {$p('forgot_memory')} SET family_id = 1 WHERE family_id IS NULL AND EXISTS (SELECT 1 FROM {$p('families')} f WHERE f.id = 1)",
             "UPDATE {$p('meta')} SET k = CONCAT(k, ':1') WHERE k IN ('vault_hash', 'vault_fails', 'vault_locked_until')",
         ],
-        // Desired arrival (departure is calculated backwards), cost splitting and editable expenses.
+        // Desired arrival: the departure is calculated backwards from it.
         7 => [
-            "ALTER TABLE {$p('trips')} ADD COLUMN arrive_by TIME NULL AFTER checkin_time, ADD COLUMN cash_people TEXT NULL AFTER budget",
-            "ALTER TABLE {$p('expenses')}
-                ADD COLUMN split_with TEXT NULL AFTER paid_by,
-                ADD COLUMN updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP AFTER created_at",
+            "ALTER TABLE {$p('trips')} ADD COLUMN arrive_by TIME NULL AFTER checkin_time",
         ],
     ];
 }

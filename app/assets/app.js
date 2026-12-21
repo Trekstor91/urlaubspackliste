@@ -362,14 +362,13 @@
 
   const TABS = [
     ['pack', 'Packliste', 'luggage'], ['plan', 'Tagesplan', 'calendar-days'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
-    ['cash', 'Kasse', 'wallet'], ['docs', 'Unterlagen', 'folder-lock'],
+    ['docs', 'Unterlagen', 'folder-lock'],
   ];
   function tabCount(k) {
     const t = state.trip;
     if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
     if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
-    if (k === 'cash') return '';
     if (k === 'docs') return state.vault.unlocked ? (t.documents || []).length || '' : icon('lock', 'icon icon--xs');
     return '';
   }
@@ -388,7 +387,6 @@
     if (state.tab === 'plan') { panel.innerHTML = planHtml(); loadWeather(); }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
-    else if (state.tab === 'cash') panel.innerHTML = cashHtml();
     else if (state.tab === 'docs') panel.innerHTML = !state.vault.unlocked ? vaultHtml() : `
       <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung · ${vaultBadge()}</span></div>
       <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
@@ -995,185 +993,6 @@
   }
   const todoHtml = () => `<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
 
-  // ---------------------------------------------------------------- cash
-  const EXP_CATS = { food: ['Essen & Trinken', 'utensils'], groceries: ['Lebensmittel', 'shopping-cart'], trip: ['Ausflüge & Eintritt', 'ticket'], fuel: ['Tanken & Fahrt', 'car-front'], stay: ['Unterkunft', 'house'], shopping: ['Shopping & Souvenirs', 'tag'], other: ['Sonstiges', 'receipt'] };
-  const money = (v) => { let x = String(v || '').replace(/[\s€]/g, ''); if (x.includes(',')) x = x.replace(/\./g, '').replace(',', '.'); else if (/^\d{1,3}(\.\d{3})+$/.test(x)) x = x.replace(/\./g, ''); return x; };
-  const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
-  const cents = (v) => Math.round(v * 100) / 100;
-  const personNames = (t) => t.categories.filter((c) => c.kind === 'person').map((c) => c.name);
-  /** Who shares the costs by default: the chosen group, otherwise all travellers. */
-  const cashGroup = (t) => (t.cash_people?.length ? t.cash_people : personNames(t));
-  const defExpDate = (t) => {
-    const s = parseD(t.start_date), e = parseD(t.end_date), d = today();
-    if (s && d < s) return t.start_date;
-    if (e && d > e) return t.end_date;
-    return isoD(d);
-  };
-
-  /** Balances (paid − share) and the fewest transfers to settle up. Expenses without "paid by" are not settled. */
-  function settlement(t) {
-    const group = cashGroup(t);
-    const paid = new Map(), share = new Map();
-    const add = (m, k, v) => m.set(k, (m.get(k) || 0) + v);
-    let open = 0;
-    for (const e of t.expenses || []) {
-      if (!e.paid_by) { open += e.amount; continue; }
-      let who = e.split_with?.length ? e.split_with : group;
-      if (!who.length) who = [e.paid_by];
-      // Work in whole cents; leftover cents go to the first persons so the shares add up exactly.
-      const c = Math.round(e.amount * 100), base = Math.floor(c / who.length);
-      add(paid, e.paid_by, c);
-      who.forEach((n, k) => add(share, n, base + (k < c - base * who.length ? 1 : 0)));
-    }
-    const names = [...new Set([...group, ...paid.keys(), ...share.keys()])];
-    const rows = names.map((n) => ({ name: n, paid: (paid.get(n) || 0) / 100, share: (share.get(n) || 0) / 100 }))
-      .map((r) => ({ ...r, bal: cents(r.paid - r.share) }));
-    const debt = rows.filter((r) => r.bal < -0.004).map((r) => ({ n: r.name, v: -r.bal })).sort((a, b) => b.v - a.v);
-    const cred = rows.filter((r) => r.bal > 0.004).map((r) => ({ n: r.name, v: r.bal })).sort((a, b) => b.v - a.v);
-    const transfers = [];
-    while (debt.length && cred.length) {
-      const d = debt[0], c = cred[0], v = cents(Math.min(d.v, c.v));
-      if (v >= 0.01) transfers.push({ from: d.n, to: c.n, amount: v });
-      d.v = cents(d.v - v); c.v = cents(c.v - v);
-      if (d.v < 0.01) debt.shift();
-      if (c.v < 0.01) cred.shift();
-    }
-    return { rows: rows.filter((r) => r.paid || r.share), transfers, open, payers: paid.size };
-  }
-
-  const splitPick = (names, checked, id) => names.length ? `<fieldset class="split-pick"><legend>Für wen?</legend>${names.map((n, k) => `<label class="pchip"><input type="checkbox" name="split" value="${esc(n)}" ${checked.includes(n) ? 'checked' : ''} id="${id}-${k}">${avatar(n, 'avatar--xs')}<span>${esc(n)}</span></label>`).join('')}</fieldset>` : '';
-  /** Split list to send: null when it equals the default group. */
-  function splitValue(fd, group) {
-    const list = fd.getAll('split').map(String);
-    if (!list.length && group.length) throw new Error('Bitte mindestens eine Person auswählen, für die die Ausgabe war.');
-    const same = list.length === group.length && list.every((n) => group.includes(n));
-    return same ? null : list;
-  }
-
-  function cashHtml() {
-    const t = state.trip;
-    const ex = t.expenses || [];
-    const total = cents(ex.reduce((n, e) => n + e.amount, 0));
-    const s = parseD(t.start_date), e = parseD(t.end_date);
-    const days = tripDays(t);
-    let daysSoFar = days || 1;
-    if (s && today() >= s) daysSoFar = Math.max(1, Math.min(days || 999, daysBetween(s, today()) + 1));
-    const daysLeft = !days ? null : !s || today() < s ? days : e && today() > e ? 0 : Math.max(0, days - daysSoFar + 1);
-    const byCat = {};
-    for (const x of ex) byCat[x.category] = (byCat[x.category] || 0) + x.amount;
-    const maxCat = Math.max(1, ...Object.values(byCat));
-    const filter = state.cashCat && byCat[state.cashCat] ? state.cashCat : null;
-    const shown = filter ? ex.filter((x) => x.category === filter) : ex;
-    const byDay = new Map();
-    for (const x of shown) { if (!byDay.has(x.spent_on)) byDay.set(x.spent_on, []); byDay.get(x.spent_on).push(x); }
-    const dayTotals = [...byDay.entries()].map(([d, l]) => [d, l.reduce((n, x) => n + x.amount, 0)]).sort((a, b) => a[0].localeCompare(b[0]));
-    const maxDay = Math.max(1, ...dayTotals.map((x) => x[1]));
-    const persons = personNames(t);
-    const group = cashGroup(t);
-    const payers = [...new Set([...persons, ...ex.map((x) => x.paid_by).filter(Boolean)])];
-    const budget = t.budget;
-    const left = budget != null ? cents(budget - total) : null;
-    const pct = budget ? Math.min(100, Math.round((total / budget) * 100)) : 0;
-    const st = settlement(t);
-
-    const budgetCard = budget != null
-      ? `<div class="cash-stat${left < 0 ? ' is-over' : ''}"><small>Budget ${eur.format(budget)}</small><strong>${eur.format(Math.abs(left))}</strong><span>${left < 0 ? 'über dem Budget' : 'übrig'}${daysLeft && left > 0 ? ` · ${eur.format(left / daysLeft)} pro Tag für ${plural(daysLeft, 'Tag', 'Tage')}` : ''}</span>
-          <div class="meter meter--cash${left < 0 ? ' is-over' : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}" aria-label="Budget verbraucht"><i style="width:${pct}%"></i></div>
-          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" value="${esc(String(budget).replace('.', ','))}" aria-label="Budget in Euro"><button class="btn btn--sm" type="submit">Ändern</button></form></div>`
-      : `<div class="cash-stat"><small>Budget</small><strong class="muted-strong">–</strong><span>Wie viel darf der Urlaub kosten?</span>
-          <form class="budget-in" data-form="budget"><input name="budget" inputmode="decimal" placeholder="z. B. 1.500" aria-label="Budget in Euro"><button class="btn btn--sm btn--primary" type="submit">Festlegen</button></form></div>`;
-
-    return `
-      <div class="cash-top">
-        <div class="cash-stat"><small>Ausgegeben</small><strong>${eur.format(total)}</strong><span>${plural(ex.length, 'Ausgabe', 'Ausgaben')}</span></div>
-        ${budgetCard}
-        <div class="cash-stat"><small>Pro Tag (Ø)</small><strong>${eur.format(total / daysSoFar)}</strong><span>bei ${plural(daysSoFar, 'Tag', 'Tagen')}</span></div>
-      </div>
-      <div class="two-col">
-        <section class="panel">
-          <h3>${icon('receipt')}Ausgabe erfassen</h3>
-          <form class="addbar addbar--cash" data-form="expense" style="margin-top:12px">
-            <input class="amount-in" name="amount" inputmode="decimal" placeholder="0,00 €" aria-label="Betrag in Euro" required>
-            <input name="text" maxlength="150" placeholder="Wofür? z. B. Fischbrötchen" aria-label="Wofür?">
-            <select name="category" aria-label="Kategorie">${Object.entries(EXP_CATS).map(([k, [l]]) => `<option value="${k}">${l}</option>`).join('')}</select>
-            <input name="spent_on" type="date" value="${defExpDate(t)}" aria-label="Datum">
-            <input name="paid_by" list="payers" maxlength="100" placeholder="Bezahlt von" aria-label="Bezahlt von" value="${esc(state.lastPayer && payers.includes(state.lastPayer) ? state.lastPayer : '')}"><datalist id="payers">${payers.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
-            ${splitPick(persons, group, 'xs')}
-            <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Erfassen</button>
-          </form>
-          ${Object.keys(byCat).length ? `<h4 class="plan__h">${icon('tag')}Nach Kategorie <span class="field__hint" style="font-weight:400">– antippen zum Filtern</span></h4>
-            <div class="bars">${Object.entries(byCat).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<button type="button" class="bar bar--btn${filter === k ? ' is-on' : ''}" data-action="cash-filter" data-cat="${k}" aria-pressed="${filter === k}"><span>${esc(EXP_CATS[k]?.[0] || k)}</span><span class="bar__track"><i style="width:${(v / maxCat) * 100}%"></i></span><b>${eur.format(v)}</b></button>`).join('')}</div>` : ''}
-          ${dayTotals.length > 1 ? `<h4 class="plan__h">${icon('calendar-days')}Pro Tag${filter ? ` · ${esc(EXP_CATS[filter][0])}` : ''}</h4>
-            <div class="daybars">${dayTotals.map(([d, v]) => `<span class="daybar" title="${esc(dFmtY.format(parseD(d)))}: ${eur.format(v)}"><i style="height:${Math.max(4, (v / maxDay) * 100)}%"></i><small>${parseD(d).getDate()}.</small></span>`).join('')}</div>` : ''}
-        </section>
-        <section class="panel">
-          <div class="panel__headrow"><h3>${icon('wallet')}Verlauf</h3>${ex.length ? `<button class="link-btn" type="button" data-action="exp-csv">${icon('download', 'icon icon--xs')} CSV</button>` : ''}</div>
-          ${filter ? `<p class="cash-filter">${esc(EXP_CATS[filter][0])}: ${eur.format(byCat[filter])} <button class="link-btn" type="button" data-action="cash-filter" data-cat="">Filter aufheben</button></p>` : ''}
-          ${shown.length ? [...byDay.entries()].map(([day, list]) => `<div class="exp-day"><h4><span>${esc(wdFmt.format(parseD(day)))}, ${esc(dFmtY.format(parseD(day)))}</span><span class="num">${eur.format(list.reduce((n, x) => n + x.amount, 0))}</span></h4>
-            ${list.map((x) => `<div class="exp" data-exp="${x.id}"><span class="exp__ic">${icon(EXP_CATS[x.category]?.[1] || 'receipt')}</span>
-              <button type="button" class="exp__tap" data-action="exp-edit" aria-label="Ausgabe bearbeiten"><strong>${esc(x.text || EXP_CATS[x.category]?.[0] || 'Ausgabe')}</strong><small>${esc([EXP_CATS[x.category]?.[0], x.paid_by && 'bezahlt von ' + x.paid_by, x.split_with?.length ? 'für ' + x.split_with.join(', ') : ''].filter(Boolean).join(' · '))}</small></button>
-              <b>${eur.format(x.amount)}</b><button class="icon-btn icon-btn--danger" type="button" data-action="exp-del" aria-label="Ausgabe löschen">${icon('trash-2', 'icon icon--sm')}</button></div>`).join('')}</div>`).join('')
-            : `<p class="empty-mini">Noch keine Ausgaben erfasst.</p>`}
-        </section>
-      </div>
-      <section class="panel settle">
-        <h3>${icon('arrow-right-left')}Abrechnung</h3>
-        <p class="panel__lead">Wer hat wie viel bezahlt, und wer bekommt noch Geld? Ausgaben werden auf die gewählten Personen aufgeteilt – pro Ausgabe lässt sich das unter „Für wen?“ ändern.</p>
-        ${persons.length ? `<div class="settle__group"><span>Kosten teilen sich standardmäßig:</span>${persons.map((n) => `<label class="pchip"><input type="checkbox" data-change="cash-people" value="${esc(n)}" ${group.includes(n) ? 'checked' : ''}>${avatar(n, 'avatar--xs')}<span>${esc(n)}</span></label>`).join('')}</div>` : ''}
-        ${st.rows.length ? `<div class="settle__table"><table class="ovt"><thead><tr><th>Person</th><th class="num">Bezahlt</th><th class="num">Anteil</th><th class="num">Saldo</th></tr></thead><tbody>
-          ${st.rows.map((r) => `<tr><th>${avatar(r.name, 'avatar--xs')} ${esc(r.name)}</th><td class="num">${eur.format(r.paid)}</td><td class="num">${eur.format(r.share)}</td><td class="num ${r.bal > 0.004 ? 'is-plus' : r.bal < -0.004 ? 'is-minus' : ''}">${r.bal > 0 ? '+' : ''}${eur.format(r.bal)}</td></tr>`).join('')}
-          </tbody></table></div>` : `<p class="empty-mini">Trage bei Ausgaben „Bezahlt von“ ein, dann rechnet die App aus, wer wem noch etwas schuldet.</p>`}
-        ${st.transfers.length ? `<ul class="transfers">${st.transfers.map((x) => `<li>${avatar(x.from, 'avatar--xs')}<strong>${esc(x.from)}</strong>${icon('chevron-right', 'icon icon--sm')}${avatar(x.to, 'avatar--xs')}<strong>${esc(x.to)}</strong><b class="num">${eur.format(x.amount)}</b></li>`).join('')}</ul>`
-          : st.rows.length && st.payers ? `<p class="settle__ok">${icon('circle-check', 'icon icon--sm')}Alles ausgeglichen – niemand schuldet jemandem etwas.</p>` : ''}
-        ${st.open ? `<p class="field__hint">${eur.format(st.open)} ohne „Bezahlt von“ sind in der Abrechnung nicht enthalten.</p>` : ''}
-      </section>`;
-  }
-
-  function expenseDialog(x) {
-    const t = state.trip;
-    const persons = personNames(t);
-    const group = cashGroup(t);
-    const payers = [...new Set([...persons, ...(t.expenses || []).map((e) => e.paid_by).filter(Boolean)])];
-    openDialog({
-      title: 'Ausgabe bearbeiten',
-      submitLabel: 'Speichern',
-      danger: { label: 'Löschen' },
-      body: `
-        <div class="grid-2">
-          <div class="field"><label for="x-amount">Betrag</label><input id="x-amount" name="amount" inputmode="decimal" required value="${esc(String(x.amount.toFixed(2)).replace('.', ','))}"></div>
-          <div class="field"><label for="x-date">Datum</label><input id="x-date" name="spent_on" type="date" value="${esc(x.spent_on)}"></div>
-        </div>
-        <div class="field"><label for="x-text">Wofür?</label><input id="x-text" name="text" maxlength="150" value="${esc(x.text || '')}"></div>
-        <div class="grid-2">
-          <div class="field"><label for="x-cat">Kategorie</label><select id="x-cat" name="category">${Object.entries(EXP_CATS).map(([k, [l]]) => `<option value="${k}" ${k === x.category ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
-          <div class="field"><label for="x-paid">Bezahlt von</label><input id="x-paid" name="paid_by" list="x-payers" maxlength="100" value="${esc(x.paid_by || '')}"><datalist id="x-payers">${payers.map((p) => `<option value="${esc(p)}">`).join('')}</datalist></div>
-        </div>
-        ${splitPick(persons, x.split_with?.length ? x.split_with : group, 'xd')}`,
-      onSubmit: async (fd) => {
-        const res = await api('expense.update', { id: x.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by'), split_with: persons.length ? splitValue(fd, group) : null });
-        t.expenses = res.expenses; renderTab(false);
-      },
-    });
-    dialog._dangerHandler = async () => {
-      try { const res = await api('expense.delete', { id: x.id }); t.expenses = res.expenses; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
-    };
-  }
-
-  function expensesCsv(t) {
-    const cell = (v) => { const s2 = String(v ?? ''); return /[;"\n]/.test(s2) ? `"${s2.replace(/"/g, '""')}"` : s2; };
-    const group = cashGroup(t);
-    const lines = [['Datum', 'Betrag (EUR)', 'Kategorie', 'Wofür', 'Bezahlt von', 'Für'].join(';')];
-    for (const x of [...(t.expenses || [])].sort((a, b) => a.spent_on.localeCompare(b.spent_on))) {
-      lines.push([x.spent_on, x.amount.toFixed(2).replace('.', ','), EXP_CATS[x.category]?.[0] || x.category, x.text || '', x.paid_by || '', (x.split_with?.length ? x.split_with : group).join(', ')].map(cell).join(';'));
-    }
-    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = `Kasse ${t.name}.csv`.replace(/[\\/:*?"<>|]/g, '-');
-    document.body.append(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  }
-
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
   const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
@@ -1469,7 +1288,7 @@
   // ---------------------------------------------------------------- routing
   async function route() {
     if (!state.family) return renderNoFamily();
-    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|cash|docs))?/);
+    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
@@ -2833,15 +2652,6 @@
         } catch (err) { fail(err); }
         break;
       }
-      case 'exp-edit': { const x = (state.trip.expenses || []).find((e) => e.id === Number(t.closest('[data-exp]').dataset.exp)); if (x) expenseDialog(x); break; }
-      case 'exp-csv': expensesCsv(state.trip); break;
-      case 'cash-filter': state.cashCat = t.dataset.cat && state.cashCat !== t.dataset.cat ? t.dataset.cat : null; renderTab(false); break;
-      case 'exp-del': {
-        const id = Number(t.closest('[data-exp]').dataset.exp);
-        try { const { expenses } = await api('expense.delete', { id }); state.trip.expenses = expenses; renderTab(false); }
-        catch (err) { fail(err); }
-        break;
-      }
       case 'tpl-into': case 'tpl-new': {
         const tplId = Number(t.dataset.tpl);
         const typed = a === 'tpl-new' ? $('#c-name')?.value.trim() : '';
@@ -2913,21 +2723,6 @@
           $(`[data-form="todo"][data-phase="${f.dataset.phase}"] input[name=text]`)?.focus();
           break;
         }
-        case 'budget': {
-          const { budget } = await api('trip.budget', { id: t.id, budget: money(fd.get('budget')) });
-          t.budget = budget; renderTab(false);
-          toast(budget != null ? `Budget: ${eur.format(budget)}` : 'Budget entfernt', { type: 'ok' });
-          break;
-        }
-        case 'expense': {
-          const persons = personNames(t);
-          const split = persons.length ? splitValue(fd, cashGroup(t)) : null;
-          state.lastPayer = String(fd.get('paid_by') || '').trim() || null;
-          const { expenses } = await api('expense.create', { trip_id: t.id, amount: money(fd.get('amount')), text: fd.get('text'), category: fd.get('category'), spent_on: fd.get('spent_on'), paid_by: fd.get('paid_by'), split_with: split });
-          t.expenses = expenses; renderTab(false);
-          $('[data-form="expense"] input[name=amount]')?.focus();
-          break;
-        }
         case 'idea': {
           t.plan = (await api('activity.save', { trip_id: t.id, title: fd.get('title'), bad_weather: !!fd.get('bad_weather') })).plan;
           renderTab(false); $('[data-form="idea"] input[name=title]')?.focus();
@@ -2959,18 +2754,6 @@
       t.persons_closed = closed; renderTab(false);
       try { await api('trip.persons_closed', { id: t.id, closed }); }
       catch (err) { t.persons_closed = !closed; renderTab(false); fail(err); }
-      return;
-    }
-    if (e.target.dataset.change === 'cash-people') {
-      const t = state.trip;
-      const picked = $$('[data-change="cash-people"]:checked').map((x) => x.value);
-      if (!picked.length) { e.target.checked = true; toast('Mindestens eine Person muss die Kosten tragen.', { type: 'error' }); return; }
-      const all = personNames(t);
-      const people = picked.length === all.length ? null : picked;
-      const prev = t.cash_people;
-      t.cash_people = people; renderTab(false);
-      try { await api('trip.cash_people', { id: t.id, people }); }
-      catch (err) { t.cash_people = prev; renderTab(false); fail(err); }
       return;
     }
     if (e.target.dataset.change !== 'act-day' || !e.target.value) return;
