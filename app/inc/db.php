@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 14;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -322,6 +322,25 @@ function migrations(string $prefix): array
             "ALTER TABLE {$p('categories')} ADD COLUMN by_family TINYINT(1) NOT NULL DEFAULT 0 AFTER shared",
             "ALTER TABLE {$p('items')} ADD COLUMN family_id INT UNSIGNED NULL AFTER category_id, ADD INDEX (family_id),
                 ADD CONSTRAINT {$p('fk_item_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE SET NULL",
+        ],
+        // Optional separate children's menu of a meal (kids_title NULL = none) with its own ingredients.
+        12 => [
+            "ALTER TABLE {$p('meals')} ADD COLUMN kids_title VARCHAR(150) NULL AFTER title",
+            "ALTER TABLE {$p('local_shop')} ADD COLUMN kids TINYINT(1) NOT NULL DEFAULT 0 AFTER meal_id",
+        ],
+        // To-dos can be common to all families of a trip. The common shopping list before departure (1.8) is gone:
+        // every family shops for itself; what was on that list becomes common to-dos.
+        13 => [
+            "ALTER TABLE {$p('todos')} ADD COLUMN shared TINYINT(1) NOT NULL DEFAULT 0 AFTER family_id",
+            "INSERT INTO {$p('todos')} (trip_id, family_id, shared, phase, text, done, sort)
+                SELECT s.trip_id, t.family_id, EXISTS (SELECT 1 FROM {$p('trip_families')} x WHERE x.trip_id = t.id), 'before', CONCAT('Besorgen: ', s.text), s.bought, 1000 + s.sort
+                FROM {$p('local_shop')} s JOIN {$p('trips')} t ON t.id = s.trip_id WHERE s.phase = 'before'",
+            "DELETE FROM {$p('local_shop')} WHERE phase = 'before'",
+            "ALTER TABLE {$p('local_shop')} DROP COLUMN phase",
+        ],
+        // Department chosen by hand for grouping the shopping list (NULL = assigned by name, see inc/shop.php).
+        14 => [
+            "ALTER TABLE {$p('local_shop')} ADD COLUMN dept VARCHAR(20) NULL AFTER text",
         ],
     ];
 }
