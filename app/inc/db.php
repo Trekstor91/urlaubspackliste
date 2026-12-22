@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 17;
+const SCHEMA_VERSION = 18;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -372,6 +372,17 @@ function migrations(string $prefix): array
                 INDEX (category_id),
                 CONSTRAINT {$p('fk_ap_activity')} FOREIGN KEY (activity_id) REFERENCES {$p('activities')}(id) ON DELETE CASCADE,
                 CONSTRAINT {$p('fk_ap_category')} FOREIGN KEY (category_id) REFERENCES {$p('categories')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        // Family members without a packing list of their own can take part in schedule entries, too.
+        18 => [
+            "CREATE TABLE IF NOT EXISTS {$p('activity_users')} (
+                activity_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (activity_id, user_id),
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_au_activity')} FOREIGN KEY (activity_id) REFERENCES {$p('activities')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_au_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];

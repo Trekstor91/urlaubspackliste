@@ -344,8 +344,8 @@ function trip_full(int $id): array
     $trip['plan'] = plan_for($id);
     $trip['stores'] = stores_for($id);
     $trip['families'] = trip_families($id);
-    // Names only, so that entries of the schedule can be planned for people of the other families, too.
-    $trip['other_people'] = array_values(array_filter(trip_people($id), fn($p) => $p['family_id'] !== fid()));
+    // Names only, for planning schedule entries: people of the other families and members without a packing list.
+    $trip['other_people'] = array_values(array_filter(trip_people($id), fn($p) => $p['id'] < 0 || $p['family_id'] !== fid()));
     $trip['memory'] = memory_list();
     $trip['fp'] = trip_fingerprint($id);
     return $trip;
@@ -468,15 +468,13 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(dept,''),COALESCE(store_id,0),offer,COALESCE(offer_price,''),COALESCE(offer_from,''),COALESCE(offer_until,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(id,name))),0)) FROM {stores} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(day_no,0),kind,COALESCE(start_time,''),COALESCE(end_time,''),title))),0)) FROM {activities} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(ap.activity_id,'-',ap.category_id))),0)) FROM {activity_persons} ap JOIN {activities} a ON a.id = ap.activity_id WHERE a.trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(c.id,c.name))),0)) FROM {categories} c WHERE c.trip_id = t.id AND c.kind = 'person'),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
         t.family_id,
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1((string) $row);
+    return sha1($row . json_encode([trip_people($id), activity_people($id)]));
 }
 
 function item_full(int $id): array

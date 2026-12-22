@@ -1150,7 +1150,7 @@
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
-  /** Everyone travelling along: the own person lists plus the names from the other families. */
+  /** Everyone travelling along: the own person lists plus the people of the other families and members without a list (id < 0). */
   const people = (t = state.trip) => {
     const own = t.categories.filter((c) => c.kind === 'person').map((c) => ({ id: c.id, name: c.name, family_id: state.family.id }));
     const all = [...own, ...(t.other_people || [])];
