@@ -171,30 +171,70 @@ function drop_organized_trip(int $tripId, int $fid): array
     return $files;
 }
 
-/** Everyone travelling along (the person lists of all families of the trip, organizer first). */
-function trip_people(int $tripId): array
+/** "Julian" (packing list) and "Julian Brand" (account) are the same person within a family. */
+function same_person(string $a, string $b): bool
 {
-    $order = array_flip(array_column(trip_families($tripId), 'id'));
-    $people = array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'family_id' => (int) $r['family_id']],
-        q("SELECT id, name, family_id FROM {categories} WHERE trip_id = ? AND kind = 'person' ORDER BY sort, id", [$tripId])->fetchAll());
-    $people = array_values(array_filter($people, fn($p) => isset($order[$p['family_id']])));
-    usort($people, fn($a, $b) => $order[$a['family_id']] <=> $order[$b['family_id']]); // stable
-    return $people;
+    $a = preg_split('/\s+/u', mb_strtolower(trim($a)));
+    $b = preg_split('/\s+/u', mb_strtolower(trim($b)));
+    return $a === $b || ((count($a) === 1 || count($b) === 1) && $a[0] === $b[0]);
 }
 
-/** activity id => ids of the people taking part. Activities without an entry are for everyone. */
+/**
+ * Everyone from all families of the trip, organizer first: the person lists (id = category id) and the
+ * family members without such a list (id = minus user id).
+ * $listOf receives user id => category id of the members who do have a list.
+ */
+function trip_people(int $tripId, ?array &$listOf = null): array
+{
+    $listOf = [];
+    $members = [];
+    $by = [];
+    foreach (array_column(trip_families($tripId), 'id') as $f) {
+        $by[$f] = [];
+        $members[$f] = q('SELECT u.id, u.display_name FROM {family_members} m JOIN {users} u ON u.id = m.user_id WHERE m.family_id = ? ORDER BY m.joined_at, u.id', [$f])->fetchAll();
+    }
+    foreach (q("SELECT id, name, family_id FROM {categories} WHERE trip_id = ? AND kind = 'person' ORDER BY sort, id", [$tripId])->fetchAll() as $c) {
+        $f = (int) $c['family_id'];
+        if (!isset($by[$f])) continue;
+        $by[$f][] = ['id' => (int) $c['id'], 'name' => $c['name'], 'family_id' => $f];
+        foreach ($members[$f] as $m) {
+            if (!isset($listOf[(int) $m['id']]) && same_person($m['display_name'], $c['name'])) {
+                $listOf[(int) $m['id']] = (int) $c['id'];
+                break;
+            }
+        }
+    }
+    $seen = $listOf; // someone can belong to several families
+    foreach ($members as $f => $list) {
+        foreach ($list as $m) {
+            if (isset($seen[(int) $m['id']])) continue;
+            $seen[(int) $m['id']] = true;
+            $by[$f][] = ['id' => -(int) $m['id'], 'name' => $m['display_name'], 'family_id' => $f];
+        }
+    }
+    return array_merge(...array_values($by));
+}
+
+/** activity id => sorted ids (see trip_people) of those taking part. Activities without an entry are for everyone. */
 function activity_people(int $tripId): array
 {
+    $known = array_flip(array_column(trip_people($tripId, $listOf), 'id'));
     $by = [];
-    foreach (q("SELECT ap.activity_id, ap.category_id FROM {activity_persons} ap JOIN {activities} a ON a.id = ap.activity_id JOIN {categories} c ON c.id = ap.category_id AND c.trip_id = a.trip_id
-                WHERE a.trip_id = ? AND c.kind = 'person' ORDER BY ap.category_id", [$tripId])->fetchAll() as $r) {
-        $by[(int) $r['activity_id']][] = (int) $r['category_id'];
+    foreach (q('SELECT ap.activity_id, ap.category_id AS pid FROM {activity_persons} ap JOIN {activities} a ON a.id = ap.activity_id WHERE a.trip_id = ?
+                UNION ALL SELECT au.activity_id, -CAST(au.user_id AS SIGNED) FROM {activity_users} au JOIN {activities} a ON a.id = au.activity_id WHERE a.trip_id = ?', [$tripId, $tripId])->fetchAll() as $r) {
+        $p = (int) $r['pid'];
+        if ($p < 0) $p = $listOf[-$p] ?? $p; // got a packing list in the meantime
+        if (isset($known[$p])) $by[(int) $r['activity_id']][$p] = $p;
     }
-    return $by;
+    return array_map(function ($ids) { sort($ids); return $ids; }, $by);
 }
 
 function set_activity_people(int $activityId, array $people): void
 {
     q('DELETE FROM {activity_persons} WHERE activity_id = ?', [$activityId]);
-    foreach ($people as $c) q('INSERT INTO {activity_persons} (activity_id, category_id) VALUES (?,?)', [$activityId, $c]);
+    q('DELETE FROM {activity_users} WHERE activity_id = ?', [$activityId]);
+    foreach ($people as $p) {
+        if ($p > 0) q('INSERT INTO {activity_persons} (activity_id, category_id) VALUES (?,?)', [$activityId, $p]);
+        else q('INSERT INTO {activity_users} (activity_id, user_id) VALUES (?,?)', [$activityId, -$p]);
+    }
 }
