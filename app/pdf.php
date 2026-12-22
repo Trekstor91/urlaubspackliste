@@ -582,7 +582,7 @@ if ($withPlan && !$shopping) {
 
 // ---------- Documents overview (no file contents) ----------
 if ($withDocs && !$shopping) {
-    $docs = $vaultOpen ? docs_for_trip($fid, $tripId) : [];
+    $docs = docs_for_trip($fid, $tripId);
     $pdf->AddPage();
     $y = $M;
     $pdf->SetXY($M, $y);
@@ -591,7 +591,7 @@ if ($withDocs && !$shopping) {
     $pdf->Cell($W, 9, tx('Reiseunterlagen & Notfallmappe'), 0, 2);
     $pdf->SetFont('Helvetica', '', 9);
     $pdf->SetTextColor(110, 110, 110);
-    $pdf->Cell($W, 5, tx($vaultOpen ? 'Übersicht der hinterlegten Dokumente. Die Dateien selbst liegen geschützt in der App.' : 'Die Notfallmappe ist gesperrt – zuerst in der App mit dem Passwort öffnen, dann das PDF erneut erstellen.'), 0, 2);
+    $pdf->Cell($W, 5, tx($vaultOpen ? 'Übersicht der hinterlegten Dokumente. Die Dateien selbst liegen geschützt in der App.' : 'Nur Buchungen und Tickets. Für Pässe, Ausweise und Karten zuerst die Notfallmappe in der App öffnen, dann das PDF erneut erstellen.'), 0, 2);
     $y += 18;
     $cols = [['Art', 34], ['Titel', 52], ['Person', 28], ['Gültig bis', 22], ['Notiz', $W - 136]];
     $pdf->SetFillColor(...$c1);
@@ -611,7 +611,7 @@ if ($withDocs && !$shopping) {
         $pdf->SetFont('Helvetica', '', 8.8);
         $cells = [
             DOC_KINDS[$d['kind']] ?? 'Sonstiges',
-            $d['title'] . ($d['trip_id'] === null ? ' (immer dabei)' : ''),
+            $d['title'] . ($d['trip_id'] === null ? ' (immer dabei)' : '') . ($d['family'] ? ' (von ' . $d['family'] . ')' : ''),
             $d['person'] ?? '–',
             $d['valid_until'] ? $dateFmt($d['valid_until']) : '–',
             $d['notes'] ?? '',

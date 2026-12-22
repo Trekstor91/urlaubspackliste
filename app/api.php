@@ -341,7 +341,7 @@ function trip_full(int $id): array
         return $s;
     }, $cats);
     $trip['docs_locked'] = !vault_unlocked();
-    $trip['documents'] = $trip['docs_locked'] ? [] : docs_for_trip(fid(), $id);
+    $trip['documents'] = docs_for_trip(fid(), $id);
     $trip['todos'] = todos_for($id);
     $trip['plan'] = plan_for($id);
     $trip['stores'] = stores_for($id);
@@ -476,7 +476,7 @@ function trip_fingerprint(int $id): string
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id)]));
+    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), docs_for_trip($f, $id)]));
 }
 
 function item_full(int $id): array
@@ -585,7 +585,7 @@ try {
             foreach ($fams as $f) if ($f['id'] === $fid) $cur = $f;
             out(['me' => ['id' => (int) $me['id'], 'username' => $me['username'], 'display_name' => $me['display_name'], 'is_admin' => (bool) $me['is_admin']],
                  'families' => $fams, 'family' => $cur,
-                 'trips' => $fid ? trips_list() : [], 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'shop_depts' => SHOP_DEPTS, 'version' => APP_VERSION, 'vault' => vault_state()]);
+                 'trips' => $fid ? trips_list() : [], 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'doc_open_kinds' => DOC_OPEN_KINDS, 'shop_depts' => SHOP_DEPTS, 'version' => APP_VERSION, 'vault' => vault_state()]);
         }
 
         case 'trips.list':
@@ -753,16 +753,15 @@ try {
         }
 
         case 'docs.list':
-            require_vault();
             $docTrip = isset($in['trip_id']) && $in['trip_id'] ? id_in($in, 'trip_id') : null;
             if ($docTrip) trip_row($docTrip);
             out(['documents' => docs_for_trip(fid(), $docTrip),
                  'trips' => array_map(fn($t) => ['id' => $t['id'], 'name' => $t['name']], trips_list())]);
 
         case 'doc.delete': {
-            require_vault();
             $id = id_in($in);
-            $d = q('SELECT stored_name FROM {documents} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
+            $d = q('SELECT stored_name, kind FROM {documents} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
+            if ($d && doc_protected($d)) require_vault();
             if ($d) {
                 delete_doc_file($d['stored_name']);
                 q('DELETE FROM {documents} WHERE id = ?', [$id]);

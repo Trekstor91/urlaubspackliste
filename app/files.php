@@ -24,13 +24,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     if (!$me) {
         redirect('login.php');
     }
-    if (!vault_unlocked()) {
+    $id = (int) ($_GET['id'] ?? 0);
+    $fid = (int) current_family_id();
+    $d = q('SELECT * FROM {documents} WHERE id = ?', [$id])->fetch();
+    // Other families: only bookings and tickets of a trip they take part in.
+    if ($d && (int) $d['family_id'] !== $fid && (doc_protected($d) || !$d['trip_id'] || !$fid || !family_trip((int) $d['trip_id'], $fid))) {
+        $d = null;
+    }
+    if ($d && doc_protected($d) && !vault_unlocked()) {
         http_response_code(423);
         header('Content-Type: text/plain; charset=utf-8');
         exit('Die Notfallmappe ist gesperrt. Bitte in der App mit dem Passwort öffnen und die Datei erneut aufrufen.');
     }
-    $id = (int) ($_GET['id'] ?? 0);
-    $d = q('SELECT * FROM {documents} WHERE id = ? AND family_id = ?', [$id, (int) current_family_id()])->fetch();
     if (!$d || !$d['stored_name'] || !preg_match('/^[a-f0-9]{64}$/', $d['stored_name'])) {
         http_response_code(404);
         exit('Datei nicht gefunden.');
@@ -62,9 +67,7 @@ if (!$me) {
 if (!check_csrf($_POST['csrf'] ?? null)) {
     fail_json('Sicherheits-Token ungültig. Bitte lade die Seite neu.', 419);
 }
-if (!vault_unlocked()) {
-    fail_json('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
-}
+$unlocked = vault_unlocked();
 $fid = (int) current_family_id();
 session_write_close();
 
@@ -80,6 +83,9 @@ try {
         fail_json('Bitte einen Titel angeben (max. 150 Zeichen).');
     }
     $kind = array_key_exists($_POST['kind'] ?? '', DOC_KINDS) ? $_POST['kind'] : 'other';
+    if (!$unlocked && (doc_protected(['kind' => $kind]) || ($existing && doc_protected($existing)))) {
+        fail_json('Die Notfallmappe ist gesperrt. Bitte zuerst mit dem Passwort öffnen.', 423);
+    }
     $person = trim((string) ($_POST['person'] ?? ''));
     $person = $person === '' ? null : mb_substr($person, 0, 100);
     $notes = trim((string) ($_POST['notes'] ?? ''));
