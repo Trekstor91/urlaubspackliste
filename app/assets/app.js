@@ -404,7 +404,12 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
-    if (state.tab === 'plan') { panel.innerHTML = scopeHtml(true, 'Essen und Unternehmungen plant ihr mit allen Familien zusammen.') + planHtml(); loadWeather(); }
+    if (state.tab === 'plan') {
+      const at = ['.daystrip', '.tt__scroll'].map((q) => $(q, panel)?.scrollLeft);
+      panel.innerHTML = scopeHtml(true, 'Den Tagesplan mit Essen und allen Terminen macht ihr mit allen Familien zusammen.') + planHtml();
+      ['.daystrip', '.tt__scroll'].forEach((q, i) => { const el = $(q, panel); if (el && at[i]) el.scrollLeft = at[i]; });
+      loadWeather();
+    }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
     else if (state.tab === 'docs') panel.innerHTML = scopeHtml(false, 'die anderen Familien sehen eure Unterlagen nicht.') + (!state.vault.unlocked ? vaultHtml() : `
@@ -844,13 +849,13 @@
         const m = meals.find((x) => x.slot === slot);
         return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}${m.kids_title != null ? ` · ${esc(kidsLabel(m))}` : ''}</span></li>` : '';
       }).join('');
-      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon('compass', 'icon icon--xs')}<span>${esc(a.title)}</span></li>`).join('')
+      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}</span></li>`).join('')
         + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
       const rainNote = rainy(wd) && !acts.some((a) => a.bad_weather) ? `<span class="dcard__hint">${icon('cloud-rain', 'icon icon--xs')}Regen – Schlechtwetter-Idee?</span>` : '';
       return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
         <span class="dcard__head"><span><small>${isToday ? 'Heute' : `Tag ${k}`}</small><strong>${esc(d ? `${wdFmt.format(d)} ${d.getDate()}.${d.getMonth() + 1}.` : `Tag ${k}`)}</strong></span>${wHtml}</span>
         <span class="dcard__sec"><span class="dcard__label">${icon('utensils', 'icon icon--xs')}Essen</span>${mealLines ? `<ul>${mealLines}</ul>` : '<span class="dcard__empty">+ planen</span>'}</span>
-        <span class="dcard__sec"><span class="dcard__label">${icon('compass', 'icon icon--xs')}Unternehmungen</span>${actLines ? `<ul>${actLines}</ul>` : '<span class="dcard__empty">frei</span>'}</span>
+        <span class="dcard__sec"><span class="dcard__label">${icon('compass', 'icon icon--xs')}Programm</span>${actLines ? `<ul>${actLines}</ul>` : '<span class="dcard__empty">frei</span>'}</span>
         ${rainNote}
       </button>`;
     }).join('');
@@ -876,7 +881,7 @@
     state.weatherLoading = null;
     const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = dayHubHtml();
     const se = $('#season'); if (se && state.trip?.id === t.id) se.innerHTML = seasonHtml();
-    if (state.tab === 'plan' && state.trip?.id === t.id && !dialog.open && !$('#tab-panel')?.contains(document.activeElement)) renderTab(false);
+    if (state.tab === 'plan' && state.trip?.id === t.id && !dialog.open && !state.dragging && !$('#tab-panel')?.contains(document.activeElement)) renderTab(false);
   }
 
   /** Add an item by name into the best-matching category (creates "Kleidung" if there is none). */
@@ -1111,9 +1116,271 @@
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
       <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
         ${when ? `<span class="time-chip">${icon('clock', 'icon icon--xs')}${esc(when)}</span>` : ''}
-        <strong>${esc(a.title)}</strong><small>${[a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
+        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong><small>${[a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
       ${idea && n ? `<span class="crow__side"><select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></span>` : ''}
     </li>`;
+  }
+
+  // ---------------------------------------------------------------- schedule: day/week as a time grid
+  const ACT_KIND = { // label, icon, suggested title, start, minutes
+    nap: ['Mittagsschlaf', 'bed', 'Mittagsschlaf', '13:00', 90],
+    groceries: ['Einkaufen', 'shopping-cart', 'Einkaufen', '10:00', 60],
+    shopping: ['Shoppen', 'shopping-bag', 'Shoppen gehen', '15:00', 120],
+    trip: ['Unternehmung', 'compass', '', '10:00', 120],
+    other: ['Eigener Eintrag', 'tag', '', '10:00', 60],
+  };
+  const MEAL_PLAN = { morning: ['Frühstück', '08:00', 45], noon: ['Mittagessen', '12:00', 60], afternoon: ['Kaffee & Snack', '15:00', 45], evening: ['Abendessen', '18:00', 60] };
+  const TT_SNAP = 15;
+  const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
+  const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  const kindIcon = (a) => ACT_KIND[a.kind]?.[1] || 'compass';
+  const stored = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback; } catch { return fallback; } };
+  const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+  const planView = () => state.planView || (state.planView = stored('pl-plan-view', matchMedia('(max-width: 860px)').matches ? 'day' : 'week'));
+  const mealHints = () => (state.mealHints ??= stored('pl-meal-hints', '1') !== '0');
+
+  /** Everything on the schedule of a day. Meals without a clock time (or not planned yet) stand at their suggested time. */
+  function ttItems(day, hints = mealHints()) {
+    const p = plan();
+    const meals = Object.entries(MEAL_PLAN).map(([slot, [label, at, dur]]) => {
+      const m = p.meals.find((x) => x.day_no === day && x.slot === slot);
+      if (!m && !hints) return null;
+      return { key: `meal-${day}-${slot}`, type: 'meal', day, slot, m, label, title: m?.title || (m?.eat_out ? 'Auswärts essen' : ''), icon: MEAL_SLOT[slot][1], start: toMin(m?.time || at), dur, fixed: !!m?.time };
+    }).filter(Boolean);
+    const acts = p.activities.filter((a) => a.day_no === day).map((a) => {
+      const start = a.start_time ? toMin(a.start_time) : null;
+      return { key: `act-${a.id}`, type: 'act', day, a, title: a.title, icon: kindIcon(a), start, dur: a.end_time ? toMin(a.end_time) - start : 60, fixed: true };
+    });
+    return [...meals, ...acts];
+  }
+  const ttFind = (key) => { const m = /^meal-(\d+)-/.exec(key); const day = m ? Number(m[1]) : plan().activities.find((a) => `act-${a.id}` === key)?.day_no; return day ? ttItems(day, true).find((x) => x.key === key) : null; };
+  const ttRange = (it, start = it.start) => (it.type === 'act' && it.a.end_time ? `${toTime(start)}–${toTime(start + it.dur)}` : toTime(start));
+
+  /** Entries at the same time stand side by side. */
+  function ttLayout(items) {
+    const list = items.filter((x) => x.start !== null).sort((a, b) => a.start - b.start || b.dur - a.dur);
+    const height = (x) => Math.max(30, x.dur);
+    let cluster = [], end = -1;
+    const flush = () => { const n = Math.max(0, ...cluster.map((x) => x.col + 1)); cluster.forEach((x) => { x.cols = n; }); cluster = []; };
+    for (const x of list) {
+      if (x.start >= end) { flush(); end = -1; }
+      const busy = new Set(cluster.filter((y) => y.start + height(y) > x.start).map((y) => y.col));
+      x.col = 0; while (busy.has(x.col)) x.col++;
+      cluster.push(x); end = Math.max(end, x.start + height(x));
+    }
+    flush();
+    return list;
+  }
+  function ttEvent(it, lo) {
+    const kind = it.type === 'meal' ? 'meal' : it.a.kind;
+    const name = it.type === 'meal' ? it.label : it.title;
+    const sub = it.type === 'meal' ? it.title : '';
+    const timed = it.start !== null;
+    const len = Math.max(30, it.dur);
+    return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
+      ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
+      aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, sub].filter(Boolean).join(', '))}">
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${sub ? `<small>${escBreak(sub)}</small>` : ''}</button>`;
+  }
+  function timetableHtml(t, n, day) {
+    const week = planView() === 'week';
+    const first = week ? Math.floor((day - 1) / 7) * 7 + 1 : day;
+    const last = week ? Math.min(n, first + 6) : day;
+    const days = Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    const items = new Map(days.map((k) => [k, ttItems(k)]));
+    const timed = [...items.values()].flat().filter((x) => x.start !== null);
+    const lo = Math.min(6, ...timed.map((x) => Math.floor(x.start / 60)));
+    const hi = Math.min(24, Math.max(23, ...timed.map((x) => Math.ceil((x.start + Math.max(30, x.dur)) / 60))));
+    const now = new Date();
+    const isToday = (k) => { const d = dayDate(t, k); return d && daysBetween(today(), d) === 0; };
+    const head = days.map((k) => {
+      const d = dayDate(t, k), w = dayWeather(t, k);
+      return `<button type="button" class="tt__day${isToday(k) ? ' is-today' : ''}" data-action="plan-day-view" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} als Tagesansicht öffnen">
+        <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? `${d.getDate()}.${d.getMonth() + 1}.` : k}</strong>${w ? `<span title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0], 'icon icon--xs')}${Math.round(w.tmax)}°</span>` : ''}</button>`;
+    }).join('');
+    const w = !week && dayWeather(t, day);
+    const nav = (to, ic, label) => `<button class="icon-btn" type="button" data-action="plan-day" data-day="${to}" aria-label="${label}" title="${label}" ${to < 1 || to > n ? 'disabled' : ''}>${icon(ic)}</button>`;
+    return `<section class="panel tt" aria-label="Zeitplan">
+      <div class="tt__top">
+        <div class="tt__nav">${week ? nav(first - 7, 'chevron-left', 'Vorherige Woche') : nav(day - 1, 'chevron-left', 'Vorheriger Tag')}
+          <div><small>${week ? `Woche ${Math.floor((first - 1) / 7) + 1} von ${Math.ceil(n / 7)}` : `Tag ${day} von ${n}`}</small><h3>${esc(week ? `${dayLabel(t, first)} – ${dayLabel(t, last)}` : dayLabel(t, day, true))}</h3></div>
+          ${week ? nav(first + 7, 'chevron-right', 'Nächste Woche') : nav(day + 1, 'chevron-right', 'Nächster Tag')}</div>
+        ${w ? `<span class="dayhead__w" title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0])}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>` : ''}
+        <div class="seg" role="group" aria-label="Ansicht">${[['day', 'Tag'], ['week', 'Woche']].map(([k, l]) => `<button type="button" data-action="plan-view" data-view="${k}" aria-pressed="${planView() === k}">${l}</button>`).join('')}</div>
+      </div>
+      <div class="tt__add" role="group" aria-label="Eintrag einplanen">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<button type="button" class="tt__chip" data-kind="${k}" data-action="act-new">${icon(ic, 'icon icon--sm')}${l}</button>`).join('')}</div>
+      <div class="tt__scroll"><div class="tt__grid${week ? ' is-week' : ''}" style="--n:${days.length};--hours:${hi - lo}" data-lo="${lo}" data-hi="${hi}">
+        ${week ? `<span class="tt__corner"></span>${head}` : ''}
+        <span class="tt__corner tt__corner--free">ohne Zeit</span>${days.map((k) => `<div class="tt__free" data-ttfree="${k}">${items.get(k).filter((x) => x.start === null).map((x) => ttEvent(x, lo)).join('')}</div>`).join('')}
+        <div class="tt__hours" aria-hidden="true">${Array.from({ length: hi - lo }, (_, i) => `<span>${i ? `${lo + i}:00` : ''}</span>`).join('')}</div>
+        ${days.map((k) => `<div class="tt__col${isToday(k) ? ' is-today' : ''}" data-ttcol="${k}">${ttLayout(items.get(k)).map((x) => ttEvent(x, lo)).join('')}${isToday(k) && now.getHours() >= lo && now.getHours() < hi ? `<i class="tt__now" style="--s:${now.getHours() + now.getMinutes() / 60 - lo}"></i>` : ''}</div>`).join('')}
+      </div></div>
+      <div class="tt__foot"><p class="field__hint"><span class="mouse-only">Einträge mit der Maus auf eine andere Uhrzeit${week ? ' oder einen anderen Tag' : ''} ziehen, freie Stelle anklicken für einen neuen Eintrag.</span><span class="touch-only">Eintrag kurz gedrückt halten, dann ziehen. Freie Stelle antippen für einen neuen Eintrag.</span></p>
+        <label class="switch"><input type="checkbox" data-change="meal-hints" ${mealHints() ? 'checked' : ''}><i></i>Essensvorschläge</label></div>
+    </section>`;
+  }
+
+  /** New day and/or start (minutes, null = without time) for an entry; offers undo. */
+  async function ttMove(it, day, start) {
+    const t = state.trip;
+    const put = async (to, time, end) => {
+      if (it.type === 'act') return api('activity.update', { id: it.a.id, day_no: to, start_time: time, end_time: end });
+      if (to === (it.at ?? it.day)) return api('meal.time', { trip_id: t.id, day_no: to, slot: it.slot, time });
+      return api('meal.move', { id: it.m.id, day_no: to, slot: it.slot, time });
+    };
+    const time = start === null ? null : toTime(start);
+    const end = it.type === 'act' && it.a.end_time && start !== null ? toTime(start + it.dur) : null;
+    const swap = it.type === 'meal' && day !== it.day && plan().meals.some((m) => m.day_no === day && m.slot === it.slot);
+    const name = it.type === 'meal' ? it.label : it.title;
+    try {
+      t.plan = (await put(day, time, end)).plan;
+      it.at = day;
+      toast(`„${name}“: ${[day !== it.day ? dayLabel(t, day) : '', time ? `${time} Uhr` : 'ohne Uhrzeit'].filter(Boolean).join(', ')}${swap ? ' (Tage getauscht)' : ''}`, {
+        type: 'ok', ms: 6000, actionLabel: 'Rückgängig',
+        onAction: async () => {
+          try {
+            t.plan = (await put(it.day, it.type === 'act' ? it.a.start_time : it.m?.time ?? null, it.a?.end_time ?? null)).plan;
+            if (state.trip === t && state.tab === 'plan') renderTab(false);
+          } catch (err) { fail(err); }
+        },
+      });
+    } catch (err) { fail(err); }
+  }
+
+  /** Mouse: drag right away. Finger: hold briefly, then drag (so the page still scrolls). */
+  function bindTimetable() {
+    let d = null, wait = null, saving = false, justDragged = 0;
+    const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
+    const startOf = (grid, it, y, col) => {
+      const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hi = Math.min(1439, Number(grid.dataset.hi) * 60);
+      const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
+      return Math.max(lo, Math.min(Math.floor((hi - it.dur) / TT_SNAP) * TT_SNAP, Math.round(raw / TT_SNAP) * TT_SNAP));
+    };
+    function place() {
+      const { it, grid, ghost } = d;
+      view.querySelectorAll('.is-drop').forEach((el) => el.classList.remove('is-drop'));
+      d.target = null; ghost.hidden = true;
+      if (!grid.isConnected) return;
+      const canMoveDay = it.type === 'act' || it.m;
+      const chip = document.elementFromPoint(d.x, d.y)?.closest('.dchip');
+      if (chip) {
+        if (!canMoveDay) return;
+        chip.classList.add('is-drop');
+        d.target = { day: Number(chip.dataset.day), start: it.type === 'meal' && !it.fixed ? undefined : it.start };
+        return;
+      }
+      const box = grid.getBoundingClientRect();
+      if (d.y < box.top - 40 || d.y > box.bottom + 40 || d.x < box.left - 40 || d.x > box.right + 40) return;
+      const cols = $$('[data-ttcol]', grid);
+      const col = canMoveDay ? cols.reduce((a, b) => { const gap = (el) => { const r = el.getBoundingClientRect(); return Math.max(r.left - d.x, d.x - r.right, 0); }; return gap(b) < gap(a) ? b : a; }) : cols.find((c) => Number(c.dataset.ttcol) === it.day);
+      const day = Number(col.dataset.ttcol);
+      if (it.type === 'act' && d.y < col.getBoundingClientRect().top) {
+        $(`[data-ttfree="${day}"]`, grid).classList.add('is-drop');
+        d.target = { day, start: null };
+        return;
+      }
+      const start = startOf(grid, it, d.y - d.oy, col);
+      if (ghost.parentNode !== col) col.append(ghost);
+      ghost.hidden = false;
+      ghost.style.setProperty('--s', (start - Number(grid.dataset.lo) * 60) / 60);
+      $('[data-tt-time]', ghost).textContent = ttRange(it, start);
+      d.target = { day, start };
+    }
+    function step() {
+      if (!d) return;
+      const edge = 90, h = window.innerHeight, sc = $('.tt__scroll', view);
+      const v = d.y < edge ? (d.y - edge) / 6 : d.y > h - edge ? (d.y - h + edge) / 6 : 0;
+      const r = sc?.getBoundingClientRect();
+      const side = r && sc.scrollWidth > sc.clientWidth ? (d.x < r.left + 50 ? -7 : d.x > r.right - 40 ? 7 : 0) : 0;
+      if (v) window.scrollBy(0, v);
+      if (side) sc.scrollLeft += side;
+      if (v || side) place();
+      d.raf = requestAnimationFrame(step);
+    }
+    function begin({ el, it, id, x, y }) {
+      stopWait();
+      const r = el.getBoundingClientRect(), ghost = el.cloneNode(true);
+      ghost.classList.add('is-ghost'); ghost.classList.remove('is-hint');
+      ghost.removeAttribute('data-tt'); ghost.removeAttribute('data-action');
+      ghost.tabIndex = -1; ghost.setAttribute('aria-hidden', 'true');
+      if (it.start === null) $('.tt__t', ghost).insertAdjacentHTML('beforeend', '<span data-tt-time></span>');
+      ghost.style.setProperty('--l', Math.max(30, it.dur) / 60); ghost.style.setProperty('--c', 0); ghost.style.setProperty('--cs', 1);
+      el.classList.add('is-dragged'); document.body.classList.add('is-dragging');
+      state.dragging = true;
+      d = { el, it, id, x, y, ghost, grid: el.closest('.tt__grid'), oy: it.start === null ? 12 : y - r.top, target: null };
+      place();
+      d.raf = requestAnimationFrame(step);
+    }
+    async function end(drop) {
+      const { it, target, raf, ghost, el } = d;
+      cancelAnimationFrame(raf);
+      d = null; justDragged = Date.now();
+      document.body.classList.remove('is-dragging');
+      const start = target && (target.start === undefined ? it.start : target.start);
+      const changed = drop && target && (target.day !== it.day || start !== it.start);
+      if (changed) {
+        saving = true; // the preview stays until the server has answered
+        if (target.start === undefined) await moveMeal(it.m, target.day, it.slot);
+        else await ttMove(it, target.day, target.start);
+        saving = false;
+      }
+      state.dragging = false;
+      ghost.remove(); el.classList.remove('is-dragged');
+      if (changed && state.tab === 'plan') renderTab(false);
+      else view.querySelectorAll('.is-drop').forEach((x) => x.classList.remove('is-drop'));
+    }
+    view.addEventListener('pointerdown', (e) => {
+      const el = e.target.closest('[data-tt]');
+      if (!el || d || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
+      const it = ttFind(el.dataset.tt);
+      if (!it) return;
+      stopWait();
+      const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+      if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (wait && e.pointerId === wait.id) {
+        const far = Math.hypot(e.clientX - wait.x, e.clientY - wait.y);
+        if (wait.mouse && far > 4) begin(wait);
+        else if (!wait.mouse && far > 8) stopWait();
+      }
+      if (!d || e.pointerId !== d.id) return;
+      d.x = e.clientX; d.y = e.clientY;
+      place();
+    });
+    window.addEventListener('pointerup', (e) => { stopWait(); if (d && e.pointerId === d.id) end(true); });
+    window.addEventListener('pointercancel', (e) => { stopWait(); if (d && e.pointerId === d.id) end(false); });
+    window.addEventListener('keydown', (e) => { if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
+    view.addEventListener('touchmove', (e) => { if (d) e.preventDefault(); }, { passive: false });
+    view.addEventListener('contextmenu', (e) => { if (d || (wait && !wait.mouse)) e.preventDefault(); });
+    // The click that follows a drag must not open the entry.
+    view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
+    view.addEventListener('click', (e) => {
+      if (!e.target.matches('[data-ttcol]')) return;
+      const grid = e.target.closest('.tt__grid'), r = e.target.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60;
+      const at = lo + ((e.clientY - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
+      activityDialog(null, { day: Number(e.target.dataset.ttcol), start: Math.floor(at / 30) * 30, kind: 'other' });
+    });
+    // Keyboard: up/down = 15 minutes, left/right = day.
+    view.addEventListener('keydown', async (e) => {
+      const el = e.target.closest?.('[data-tt]');
+      const dir = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0] }[e.key];
+      if (!el || !dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+      e.preventDefault();
+      const it = ttFind(el.dataset.tt);
+      if (!it || saving || d) return;
+      const day = it.day + dir[0];
+      if (day < 1 || day > planDayCount(state.trip) || (dir[0] && it.type === 'meal' && !it.m)) return;
+      const start = !dir[1] ? it.start : it.start === null ? 600 : it.start + dir[1] * TT_SNAP;
+      if (start !== null && (start < 0 || start + it.dur > 1439)) return;
+      saving = state.dragging = true;
+      await ttMove(it, day, start);
+      saving = state.dragging = false;
+      if (state.tab !== 'plan') return;
+      if (dir[0]) { state.planDay = day; state.planFor = state.trip.id; }
+      renderTab(false);
+      $(`[data-tt="${it.type === 'meal' ? `meal-${day}-${it.slot}` : it.key}"]`)?.focus();
+    });
   }
 
   function planHtml() {
@@ -1153,25 +1420,26 @@
         ${(() => { const wk = dayWeather(t, k); return wk ? `<span class="dchip__w">${icon(WMO(wk.code)[0])}${Math.round(wk.tmax)}°</span>` : ''; })()}
         <span class="dchip__dots">${'<i></i>'.repeat(Math.min(4, mc))}${ac ? '<i class="is-act"></i>' : ''}</span></button>`;
     }).join('');
-    const wHtml = w ? (() => { const [ic, lbl] = WMO(w.code); return `<span class="dayhead__w" title="${lbl}">${icon(ic)}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>`; })() : '';
+    const week = planView() === 'week';
     return `
-      <div class="daystrip" role="tablist" aria-label="Urlaubstage">${strip}</div>
-      <div class="two-col">
-        <section class="panel">
-          <div class="dayhead"><div><small>Tag ${day} von ${n}</small><h3>${esc(dayLabel(t, day, true))}</h3></div>${wHtml}</div>
-          <h4 class="plan__h">${icon('utensils')}Essen</h4>
+      ${week ? '' : `<div class="daystrip" role="tablist" aria-label="Urlaubstage">${strip}</div>`}
+      ${week ? timetableHtml(t, n, day) : ''}
+      ${week ? `<div class="two-col">${ideasPanel}</div>` : `<div class="two-col">
+        ${timetableHtml(t, n, day)}
+        <div class="stack"><section class="panel">
+          <h4 class="plan__h" style="margin-top:0">${icon('utensils')}Essen</h4>
           <div class="meals">${Object.entries(MEAL_SLOT).map(([k, [lbl, ic]]) => {
             const m = meals.find((x) => x.slot === k);
             const ing = m ? shopByMeal(m.id) : [];
             return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}"${m ? ` draggable="true" data-meal="${m.id}"` : ''}>
               <span class="meal__slot">${icon(ic)}${lbl}${m?.time ? ` <b class="meal__time">${esc(m.time)} Uhr</b>` : ''}</span>
-              <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
+              <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Gericht noch offen')) : 'Noch nichts geplant'}</strong>
               ${m && m.kids_title != null ? `<span class="meal__kids">${icon('baby', 'icon icon--xs')}<span>${escBreak(kidsLabel(m))}</span></span>` : ''}
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
             </button>`;
           }).join('')}</div>
           ${meals.length ? '<p class="field__hint" style="margin-top:6px">Verschieben: Gericht antippen und Tag oder Mahlzeit ändern.<span class="mouse-only"> Mit der Maus geht es auch per Ziehen, auf ein anderes Feld oder oben auf einen Tag.</span></p>' : ''}
-          <h4 class="plan__h">${icon('compass')}Unternehmungen</h4>
+          <h4 class="plan__h">${icon('compass')}Programm</h4>
           ${rainIdeas.length ? `<div class="rain-hint">${icon('cloud-rain')}<span>Regen angesagt – passende Ideen:</span>${rainIdeas.map((a) => `<button type="button" data-action="act-assign" data-id="${a.id}">+ ${esc(a.title)}</button>`).join('')}</div>` : ''}
           ${acts.length ? `<ul class="clist">${acts.map((a) => actRow(a)).join('')}</ul>` : '<p class="empty-mini">Noch nichts geplant – ein Ruhetag ist auch schön.</p>'}
           <form class="addbar" data-form="activity">
@@ -1179,20 +1447,25 @@
             <input class="time-in" name="start_time" type="time" aria-label="Uhrzeit (optional)" title="Uhrzeit (optional)">
             <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Planen</button>
           </form>
-          <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf eine Unternehmung tippen.</p>
-          <div class="panel__foot"><button class="link-btn" type="button" data-action="plan-day" data-day="${day > 1 ? day - 1 : n}">← ${esc(dayLabel(t, day > 1 ? day - 1 : n))}</button>
-            <button class="link-btn" type="button" data-action="plan-day" data-day="${day < n ? day + 1 : 1}">${esc(dayLabel(t, day < n ? day + 1 : 1))} →</button></div>
+          <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf einen Eintrag tippen.</p>
         </section>
-        ${ideasPanel}
-      </div>
+        ${ideasPanel}</div>
+      </div>`}
       <section class="panel overview">
         <h3>${icon('calendar-days')}Überblick</h3>
-        <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Unternehmungen</th></tr></thead><tbody>
+        <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Programm</th></tr></thead><tbody>
         ${Array.from({ length: n }, (_, i) => { const k = i + 1; return `<tr${k === day ? ' class="is-cur"' : ''}><th><button type="button" class="link-btn" data-action="plan-day" data-day="${k}">${esc(dayLabel(t, k))}</button></th>
           ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}${m.kids_title != null ? `<br><small>${esc(kidsLabel(m))}</small>` : ''}` : '<span class="muted">–</span>'}</td>`; }).join('')}
           <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
       </section>`;
+  }
+
+  /** Scrolls the day strip and – on phones – the week to the selected day. */
+  function showPlanDay() {
+    $('.dchip[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
+    const sc = $('.tt__scroll'), col = $(`[data-ttcol="${currentPlanDay(state.trip)}"]`);
+    if (sc && col) sc.scrollLeft = col.offsetLeft - 52;
   }
 
   /** Moves a meal to another day/time of day; a meal already planned there changes places with it. */
@@ -1248,15 +1521,14 @@
     });
     view.addEventListener('dragend', () => { clear(); dragged = null; });
   }
-  function mealDialog(slot) {
+  function mealDialog(slot, day = currentPlanDay(state.trip), fromGrid = false) {
     const t = state.trip;
-    const day = currentPlanDay(t);
     const m = plan().meals.find((x) => x.day_no === day && x.slot === slot);
     const ingText = (kids) => (m ? plan().shop.filter((s) => s.meal_id === m.id && s.kids === kids).map((s) => s.text).join('\n') : '');
     const kids = m?.kids_title != null;
     openDialog({
       title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
-      returnTo: `[data-action="meal-edit"][data-slot="${slot}"]`,
+      returnTo: fromGrid ? `[data-tt="meal-${day}-${slot}"]` : `[data-action="meal-edit"][data-slot="${slot}"]`,
       lead: 'Die Zutaten landen automatisch auf der Einkaufsliste am Urlaubsort.',
       submitLabel: 'Speichern',
       danger: m ? { label: 'Entfernen' } : null,
@@ -1268,7 +1540,7 @@
         <p class="field__hint" data-move-hint style="margin:-6px 0 14px" hidden></p>` : ''}
         <div class="grid-2 grid-2--time">
           <div class="field"><label for="m-title">Gericht</label><input id="m-title" name="title" maxlength="150" value="${esc(m?.title || '')}" placeholder="${{ morning: 'z. B. Brötchen & Rührei', noon: 'z. B. Nudeln mit Tomatensoße', afternoon: 'z. B. Kuchen, Obst', evening: 'z. B. Grillen' }[slot]}" autocomplete="off"></div>
-          <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || '')}"></div>
+          <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || (m ? '' : MEAL_PLAN[slot][1]))}"></div>
         </div>
         <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
         <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ingText(false))}</textarea></div>
@@ -1310,32 +1582,63 @@
     };
   }
 
-  function activityDialog(a) {
+  /** a = null: new entry, preset = { kind, day, start (minutes) }. */
+  function activityDialog(a, preset = {}, fromGrid = false) {
     const t = state.trip;
     const n = planDayCount(t);
+    const isNew = !a;
+    const kind = a?.kind || preset.kind || 'trip';
+    const suggest = (k) => {
+      const [, , title, at, dur] = ACT_KIND[k];
+      const start = preset.start ?? toMin(at);
+      return { title, start_time: toTime(start), end_time: toTime(Math.min(1439, start + dur)) };
+    };
+    const v = a || { ...suggest(kind), day_no: preset.day || currentPlanDay(t) };
+    const twins = a?.day_no ? plan().activities.filter((x) => x.id !== a.id && x.day_no && x.title === a.title && x.kind === a.kind).length : 0;
+    const check = (name, label, on = false) => `<label class="check-row"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>${label}</span></label>`;
     openDialog({
-      title: a.title,
-      returnTo: `[data-act="${a.id}"] [data-action="act-edit"]`,
-      submitLabel: 'Speichern',
-      danger: { label: 'Löschen' },
+      title: isNew ? 'Neuer Eintrag' : a.title,
+      returnTo: isNew ? null : fromGrid ? `[data-tt="act-${a.id}"]` : `[data-act="${a.id}"] [data-action="act-edit"]`,
+      submitLabel: isNew ? 'Einplanen' : 'Speichern',
+      danger: isNew ? null : { label: 'Löschen' },
       body: `
-        <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" maxlength="150" value="${esc(a.title)}" required></div>
-        <div class="field"><label for="a-day">Tag</label><select id="a-day" name="day_no"><option value="">Noch kein Tag (Ideen-Sammlung)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${a.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
+        <div class="field"><span class="label">Art</span><div class="chip-radio" role="radiogroup" aria-label="Art">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<label><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${icon(ic)}${l}</span></label>`).join('')}</div></div>
+        <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" type="text" maxlength="150" value="${esc(v.title)}" placeholder="z. B. Strandtag, Friseur, Oma anrufen" autocomplete="off" required></div>
+        <div class="field"><label for="a-day">Tag</label><select id="a-day" name="day_no"><option value="">Noch kein Tag (Ideen-Sammlung)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${v.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
+        ${isNew && n > 1 ? `<div class="field">${check('every', `Jeden Urlaubstag einplanen (${n} Tage)`)}</div>` : ''}
         <div class="grid-2 grid-2--times">
-          <div class="field"><label for="a-start">Von</label><input id="a-start" name="start_time" type="time" value="${esc(a.start_time || '')}"></div>
-          <div class="field"><label for="a-end">Bis <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="a-end" name="end_time" type="time" value="${esc(a.end_time || '')}"></div>
+          <div class="field"><label for="a-start">Von</label><input id="a-start" name="start_time" type="time" value="${esc(v.start_time || '')}"></div>
+          <div class="field"><label for="a-end">Bis <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="a-end" name="end_time" type="time" value="${esc(v.end_time || '')}"></div>
         </div>
-        <div class="field"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="2" maxlength="2000" placeholder="Treffpunkt, Preise, Adresse …">${esc(a.notes || '')}</textarea></div>
-        <label class="check-row"><input type="checkbox" name="bad_weather" value="1" ${a.bad_weather ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Geht auch bei Regen</span></label>`,
+        <div class="field"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="2" maxlength="2000" placeholder="Treffpunkt, Preise, Adresse …">${esc(a?.notes || '')}</textarea></div>
+        ${check('bad_weather', 'Geht auch bei Regen', a?.bad_weather)}
+        ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Uhrzeit, Löschen)`)}</div>` : ''}`,
+      onOpen: (form) => {
+        const el = form.elements;
+        form.addEventListener('change', (e) => {
+          if (e.target.name === 'every') el.day_no.disabled = e.target.checked;
+          if (e.target.name !== 'kind' || !isNew) return;
+          // Suggestions follow the type as long as they were not changed by hand.
+          const old = form._suggest || suggest(kind), next = form._suggest = suggest(e.target.value);
+          if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
+          if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
+        }, { signal: dialog._scope.signal });
+        form._suggest = null;
+      },
       onSubmit: async (fd) => {
         if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
         if (fd.get('end_time') && fd.get('end_time') <= fd.get('start_time')) throw new Error('Das Ende liegt vor dem Beginn.');
-        const res = await api('activity.save', { id: a.id, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a.slot, start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes') });
-        t.plan = res.plan; renderTab(false);
+        const every = !!fd.get('every');
+        const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: fd.get('kind'), title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
+          ...(every ? { days: Array.from({ length: n }, (_, i) => i + 1) } : {}) });
+        t.plan = res.plan;
+        if (isNew && !every && fd.get('day_no')) { state.planDay = Number(fd.get('day_no')); state.planFor = t.id; }
+        renderTab(false);
+        if (every) toast(`„${String(fd.get('title')).trim()}“ steht jetzt an jedem Urlaubstag im Plan`, { type: 'ok' });
       },
     });
     dialog._dangerHandler = async () => {
-      try { const res = await api('activity.delete', { id: a.id }); t.plan = res.plan; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
+      try { const res = await api('activity.delete', { id: a.id, same: !!dialogForm.elements.same?.checked }); t.plan = res.plan; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
     };
   }
 
@@ -1726,6 +2029,7 @@
   (() => {
     let s = null;
     bindMealDrag();
+    bindTimetable();
     bindDocDrop();
     bindItemDrag();
     view.addEventListener('pointerdown', (e) => {
@@ -3218,10 +3522,18 @@
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
-      case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); $('.dchip[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' }); break;
+      case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
       case 'meal-edit': mealDialog(t.dataset.slot); break;
-      case 'plan-open': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; break;
-      case 'meal-open': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; setTimeout(() => mealDialog(t.dataset.slot), 80); break;
+      case 'plan-view': state.planView = t.dataset.view; store('pl-plan-view', state.planView); renderTab(false); showPlanDay(); $(`[data-action="plan-view"][data-view="${state.planView}"]`)?.focus({ preventScroll: true }); break;
+      case 'plan-day-view': state.planView = 'day'; state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
+      case 'act-new': activityDialog(null, { kind: t.dataset.kind }); break;
+      case 'tt-open': {
+        const it = ttFind(t.dataset.tt);
+        if (it) it.type === 'meal' ? mealDialog(it.slot, it.day, true) : activityDialog(it.a, {}, true);
+        break;
+      }
+      case 'plan-open': state.planView = 'day'; state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; break;
+      case 'meal-open': state.planView = 'day'; state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; location.hash = `#/trip/${state.trip.id}/plan`; setTimeout(() => mealDialog(t.dataset.slot), 80); break;
       case 'act-edit': { const a = plan().activities.find((x) => x.id === Number(t.closest('[data-act]').dataset.act)); if (a) activityDialog(a); break; }
       case 'act-toggle': {
         const a = plan().activities.find((x) => x.id === Number(t.closest('[data-act]').dataset.act));
@@ -3459,6 +3771,7 @@
       catch (err) { t.persons_closed = !closed; renderTab(false); fail(err); }
       return;
     }
+    if (e.target.dataset.change === 'meal-hints') { state.mealHints = e.target.checked; store('pl-meal-hints', state.mealHints ? '1' : '0'); renderTab(false); return; }
     if (e.target.dataset.change !== 'act-day' || !e.target.value) return;
     const id = Number(e.target.closest('[data-act]').dataset.act);
     try {

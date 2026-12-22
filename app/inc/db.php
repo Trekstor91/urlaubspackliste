@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -341,6 +341,10 @@ function migrations(string $prefix): array
         // Department chosen by hand for grouping the shopping list (NULL = assigned by name, see inc/shop.php).
         14 => [
             "ALTER TABLE {$p('local_shop')} ADD COLUMN dept VARCHAR(20) NULL AFTER text",
+        ],
+        // Day/week schedule: type of an entry (outing, nap, groceries, shopping, other).
+        15 => [
+            "ALTER TABLE {$p('activities')} ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'trip' AFTER slot",
         ],
     ];
 }

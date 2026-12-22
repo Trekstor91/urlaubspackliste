@@ -298,6 +298,7 @@ function trip_full(int $id): array
 
 const MEAL_SLOTS = ['morning', 'noon', 'afternoon', 'evening'];
 const ACT_SLOTS = ['day', 'morning', 'noon', 'afternoon', 'evening'];
+const ACT_KINDS = ['trip', 'nap', 'groceries', 'shopping', 'other'];
 
 /** Ingredients typed one per line, without bullets and duplicates. */
 function ingredient_lines(mixed $text): array
@@ -323,7 +324,7 @@ function plan_for(int $tripId): array
             'dept' => $r['dept'] ?? shop_dept($r['text']), 'dept_set' => $r['dept'] !== null,
         ], q('SELECT * FROM {local_shop} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll()),
         'activities' => array_map(fn($r) => [
-            'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'title' => $r['title'],
+            'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'kind' => $r['kind'], 'title' => $r['title'],
             'notes' => $r['notes'], 'bad_weather' => (bool) $r['bad_weather'], 'done' => (bool) $r['done'],
             'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
         ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
@@ -388,9 +389,9 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(id*(1+shared)),0)) FROM {todos} WHERE trip_id = t.id AND (family_id = $f OR shared = 1)),
         COALESCE(t.departure_time, ''),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(CRC32(CONCAT(id,'-',day_no,slot,title,COALESCE(kids_title,'')))),0)) FROM {meals} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(CRC32(CONCAT(id,'-',day_no,slot,title,COALESCE(kids_title,''),COALESCE(meal_time,'')))),0)) FROM {meals} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT(id,COALESCE(dept,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(day_no,0),kind,COALESCE(start_time,''),COALESCE(end_time,''),title))),0)) FROM {activities} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
         t.family_id,
@@ -913,6 +914,23 @@ try {
             out(['plan' => plan_for($tripId)]);
         }
 
+        // Sets only the clock time of a meal (schedule); a meal without a dish yet is created for it and removed again without time.
+        case 'meal.time': {
+            $tripId = id_in($in, 'trip_id');
+            trip_row($tripId);
+            $day = day_in($in, false);
+            $slot = in_array($in['slot'] ?? '', MEAL_SLOTS, true) ? $in['slot'] : throw new ApiError('Unbekannte Mahlzeit.');
+            $time = time_in($in, 'time');
+            if ($time !== null) {
+                q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time)', [$tripId, $day, $slot, $time]);
+            } else {
+                q('UPDATE {meals} SET meal_time = NULL WHERE trip_id = ? AND day_no = ? AND slot = ?', [$tripId, $day, $slot]);
+                q("DELETE FROM {meals} WHERE trip_id = ? AND day_no = ? AND slot = ? AND title = '' AND kids_title IS NULL AND COALESCE(notes, '') = '' AND eat_out = 0
+                    AND NOT EXISTS (SELECT 1 FROM {local_shop} s WHERE s.meal_id = {meals}.id)", [$tripId, $day, $slot]);
+            }
+            out(['plan' => plan_for($tripId)]);
+        }
+
         case 'meal.delete': {
             $tripId = plan_trip_of('meals', id_in($in));
             q('DELETE FROM {meals} WHERE id = ?', [id_in($in)]);
@@ -956,12 +974,29 @@ try {
             $end = $start ? time_in($in, 'end_time') : null;
             if ($start && $end && $end <= $start) throw new ApiError('Das Ende liegt vor dem Beginn.');
             if ($start) $slot = act_slot_for($start);
-            $vals = [day_in($in, true), $slot, $start, $end, str_in($in, 'title', 150, true, 'Die Unternehmung'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
+            $old = $id ? q('SELECT * FROM {activities} WHERE id = ?', [$id])->fetch() : null;
+            // Not sent by pages still open from before the update = keep it.
+            $kind = in_array($in['kind'] ?? '', ACT_KINDS, true) ? $in['kind'] : ($old['kind'] ?? 'trip');
+            $vals = [day_in($in, true), $slot, $kind, $start, $end, str_in($in, 'title', 150, true, 'Der Titel'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
             if ($id) {
-                q('UPDATE {activities} SET day_no = ?, slot = ?, start_time = ?, end_time = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
+                q('UPDATE {activities} SET day_no = ?, slot = ?, kind = ?, start_time = ?, end_time = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
+                // The same entry on the other days (e.g. the daily nap) follows; day and note stay individual.
+                if (!empty($in['same'])) {
+                    q('UPDATE {activities} SET slot = ?, kind = ?, start_time = ?, end_time = ?, title = ?, bad_weather = ? WHERE trip_id = ? AND day_no IS NOT NULL AND title = ? AND kind = ?',
+                        [$slot, $kind, $start, $end, $vals[5], $vals[7], $tripId, $old['title'], $old['kind']]);
+                }
             } else {
                 $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activities} WHERE trip_id = ?', [$tripId])->fetchColumn();
-                q('INSERT INTO {activities} (trip_id, day_no, slot, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort]);
+                // days = plan the entry on several days at once; days that already have it are skipped.
+                $days = is_array($in['days'] ?? null) ? array_slice(array_values(array_unique(array_map(fn($d) => day_in(['day_no' => $d], false), $in['days']))), 0, 365) : null;
+                if ($days) {
+                    $have = array_map('intval', q('SELECT day_no FROM {activities} WHERE trip_id = ? AND title = ? AND kind = ? AND day_no IS NOT NULL', [$tripId, $vals[5], $kind])->fetchAll(PDO::FETCH_COLUMN));
+                    $days = array_diff($days, $have);
+                }
+                foreach ($days ?? [$vals[0]] as $d) {
+                    $vals[0] = $d;
+                    q('INSERT INTO {activities} (trip_id, day_no, slot, kind, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort++]);
+                }
             }
             out(['plan' => plan_for($tripId)]);
         }
@@ -971,11 +1006,21 @@ try {
             $tripId = plan_trip_of('activities', $id);
             if (array_key_exists('done', $in)) q('UPDATE {activities} SET done = ? WHERE id = ?', [!empty($in['done']) ? 1 : 0, $id]);
             if (array_key_exists('day_no', $in)) q('UPDATE {activities} SET day_no = ? WHERE id = ?', [day_in($in, true), $id]);
+            if (array_key_exists('start_time', $in)) {
+                $start = time_in($in, 'start_time');
+                $end = $start ? time_in($in, 'end_time') : null;
+                if ($start && $end && $end <= $start) throw new ApiError('Das Ende liegt vor dem Beginn.');
+                q('UPDATE {activities} SET start_time = ?, end_time = ?, slot = ? WHERE id = ?', [$start, $end, $start ? act_slot_for($start) : 'day', $id]);
+            }
             out(['plan' => plan_for($tripId)]);
         }
 
         case 'activity.delete': {
             $tripId = plan_trip_of('activities', id_in($in));
+            if (!empty($in['same'])) {
+                $a = q('SELECT title, kind FROM {activities} WHERE id = ?', [id_in($in)])->fetch();
+                q('DELETE FROM {activities} WHERE trip_id = ? AND day_no IS NOT NULL AND title = ? AND kind = ?', [$tripId, $a['title'], $a['kind']]);
+            }
             q('DELETE FROM {activities} WHERE id = ?', [id_in($in)]);
             out(['plan' => plan_for($tripId)]);
         }
