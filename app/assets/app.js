@@ -658,6 +658,8 @@
   }
 
   const isOpenDoc = (d) => state.docOpen.includes(d.kind);
+  /** Marks a link to a document's file so that PDFs open in the viewer. */
+  const pdfAttrs = (d) => (d.mime === 'application/pdf' ? ` data-pdf="${esc(d.title)}"${isOpenDoc(d) ? '' : ' data-pdf-locked'}` : '');
   /** Bookings and tickets (no password, for all families of the trip) and below them the protected documents of the own family. */
   function docSectionsHtml(docs, trip) {
     const open = docs.filter(isOpenDoc), safe = docs.filter((d) => !isOpenDoc(d));
@@ -693,7 +695,7 @@
       ${isOpenDoc(d) && d.notes ? `<span class="doc__notes">${esc(d.notes)}</span>` : ''}
       ${badges.length ? `<span class="doc__badges">${badges.join('')}</span>` : ''}
       <span class="doc__actions">
-        ${d.has_file ? `<a class="icon-btn" href="files.php?id=${d.id}" target="_blank" rel="noopener" aria-label="${esc(d.title)} öffnen" title="Öffnen">${icon('external-link')}</a>` : ''}
+        ${d.has_file ? `<a class="icon-btn" href="files.php?id=${d.id}"${pdfAttrs(d)} target="_blank" rel="noopener" aria-label="${esc(d.title)} öffnen" title="Öffnen">${icon('external-link')}</a>` : ''}
         ${d.family ? '' : `<button class="icon-btn" type="button" data-action="doc-edit" aria-label="${esc(d.title)} bearbeiten" title="Bearbeiten">${icon('pencil')}</button>`}
       </span>
     </article>`;
@@ -1120,7 +1122,7 @@
         ${purchaseFields('shop')}
         <button class="btn btn--sm btn--primary" type="submit" ${own.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
-      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'day' ? '' : `&group=${shopGroup()}`}" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
+      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'day' ? '' : `&group=${shopGroup()}`}" data-pdf="Einkaufslisten – ${esc(t.name)}" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
     </section>${localShopHtml()}</div>`;
   }
   const lshopRow = (s, where = '', withStore = true) => `<li class="crow${s.bought ? ' is-done' : ''}" data-lshop="${s.id}">
@@ -1962,7 +1964,7 @@
   const live = { ok: true, busy: false };
   const strip = (t) => JSON.stringify({ ...t, fp: null });
   async function syncTick() {
-    if (live.busy || document.hidden || state.view !== 'trip' || !state.trip || dialog.open || state.dragging) return;
+    if (live.busy || document.hidden || state.view !== 'trip' || !state.trip || dialog.open || PdfViewer.isOpen || state.dragging) return;
     const ae = document.activeElement;
     live.busy = true;
     try {
@@ -2583,12 +2585,23 @@
     document.body.classList.add('is-scroll-locked');
   }
   function unlockScroll() {
-    if (lockY === null) return;
+    if (lockY === null || dialog.open || PdfViewer.isOpen) return; // the PDF viewer can lie on top of a dialog
     document.body.classList.remove('is-scroll-locked');
     document.body.style.top = '';
     window.scrollTo(0, lockY);
     lockY = null;
   }
+  function openPdf(url, title, locked = false) {
+    lockScroll();
+    PdfViewer.open({ url, title, locked, onClose: unlockScroll });
+  }
+  // Links to PDFs open in the viewer (Ctrl/Cmd/Shift + click still gives a tab of its own).
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[data-pdf]');
+    if (!a || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    openPdf(a.href, a.dataset.pdf, 'pdfLocked' in a.dataset);
+  });
   if (window.visualViewport) {
     const vv = window.visualViewport;
     const sync = () => {
@@ -2960,7 +2973,9 @@
         if (fd.get('docs')) q.set('docs', '1');
         if (fd.get('todos')) q.set('todos', '1');
         if (fd.get('plan')) q.set('plan', '1');
-        window.open(`pdf.php?${q}`, '_blank', 'noopener');
+        dialog.close();
+        openPdf(`pdf.php?${q}`, `${f === 'shopping' ? 'Einkaufslisten' : 'Packliste'} – ${t.name}`);
+        return true;
       },
     });
   }
@@ -3000,7 +3015,7 @@
           </div>
         </div>
         <div class="field" ${doc?.has_file ? '' : `data-no-portal ${d.kind === 'portal' ? 'hidden' : ''}`}><span class="label">Datei</span>
-          ${doc?.has_file ? `<div class="file-current">${icon('paperclip', 'icon icon--sm')}<span>${esc(doc.file_name || 'Datei')}</span><a class="btn btn--sm btn--ghost" href="files.php?id=${doc.id}" target="_blank" rel="noopener">Öffnen</a>
+          ${doc?.has_file ? `<div class="file-current">${icon('paperclip', 'icon icon--sm')}<span>${esc(doc.file_name || 'Datei')}</span><a class="btn btn--sm btn--ghost" href="files.php?id=${doc.id}"${pdfAttrs(doc)} target="_blank" rel="noopener">Öffnen</a>
             <label class="btn btn--sm btn--ghost"><input type="checkbox" name="remove_file" value="1" style="accent-color:var(--danger)"> Entfernen</label></div>` : ''}
           <label class="drop" id="drop">${icon('upload')}<strong id="drop-label">${doc?.has_file ? 'Andere Datei wählen' : doc ? 'Datei wählen oder hierher ziehen' : 'Datei(en) wählen oder hierher ziehen'}</strong><small>PDF, JPG, PNG, WEBP, HEIC · max. 15 MB · auf dem Handy auch direkt per Kamera</small>
             <input type="file" name="file" ${doc ? '' : 'multiple'} accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
@@ -3069,7 +3084,7 @@
     let seq = 0;
     const scopeOptions = (sel) => `<option value="" ${sel ? '' : 'selected'}>Notfallmappe – immer dabei</option>${state.trips.map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>Nur: ${esc(t.name)}</option>`).join('')}`;
     const rowHtml = (r) => `<li class="batch__row${r.error ? ' is-error' : ''}" data-row="${r.id}">
-      <a class="batch__thumb" href="${r.url}" target="_blank" rel="noopener" title="Datei ansehen">${r.image ? `<img src="${r.url}" alt="">` : icon('file-text')}</a>
+      <a class="batch__thumb" href="${r.url}"${r.pdf ? ` data-pdf="${esc(r.file.name)}"` : ''} target="_blank" rel="noopener" title="Datei ansehen">${r.image ? `<img src="${r.url}" alt="">` : icon('file-text')}</a>
       <div class="batch__file"><strong>${esc(r.file.name)}</strong><small>${r.file.size < 104858 ? `${Math.ceil(r.file.size / 1024)} KB` : `${(r.file.size / 1048576).toFixed(1).replace('.', ',')} MB`}</small></div>
       <button class="icon-btn icon-btn--danger" type="button" data-batch-remove aria-label="${esc(r.file.name)} nicht ablegen" title="Nicht ablegen">${icon('x')}</button>
       ${r.bad ? '' : `<div class="batch__fields">
@@ -3096,7 +3111,7 @@
         const bad = !okType ? 'Geht nicht: Erlaubt sind PDF, JPG, PNG, WEBP und HEIC.' : file.size > DOC_MAX ? 'Geht nicht: Die Datei ist größer als 15 MB.' : !file.size ? 'Geht nicht: Die Datei ist leer.' : '';
         const url = URL.createObjectURL(file);
         urls.push(url);
-        const r = { id: ++seq, file, url, image: /^image\/(jpeg|png|webp)$/.test(file.type), bad: !!bad, error: bad, valid_until: '', trip: tripId, ...guessDoc(file, persons) };
+        const r = { id: ++seq, file, url, image: /^image\/(jpeg|png|webp)$/.test(file.type), pdf: !bad && (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)), bad: !!bad, error: bad, valid_until: '', trip: tripId, ...guessDoc(file, persons) };
         rows.push(r);
         $('[data-batch-list]', dialogForm).insertAdjacentHTML('beforeend', rowHtml(r));
       }
@@ -3200,7 +3215,7 @@
     document.addEventListener('dragover', (e) => {
       if (!hasFiles(e) || !onDocs()) return;
       e.preventDefault();
-      mark(!dialog.open);
+      mark(!dialog.open && !PdfViewer.isOpen);
     });
     document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) mark(false); });
     document.addEventListener('drop', (e) => {
@@ -3208,7 +3223,7 @@
       if (!hasFiles(e) || !onDocs() || e.defaultPrevented) return;
       e.preventDefault(); // otherwise the browser would open the file
       const files = [...e.dataTransfer.files];
-      if (!files.length) return;
+      if (!files.length || PdfViewer.isOpen) return;
       if (dialog.open) return dialog._addFiles?.(files);
       docBatchDialog(files, { tripId: state.view === 'trip' ? state.trip.id : pickDefaultTrip()?.id ?? null });
     });
@@ -3240,6 +3255,7 @@
   }
   const VAULT_MIN = 15;
   function rerenderDocs() {
+    if (!state.vault.unlocked) PdfViewer.closeLocked();
     if (state.view === 'docs') renderDocsView();
     else if (state.view === 'trip') { if (state.tab === 'docs') renderTab(false); else refreshTabs(); }
   }
@@ -4153,6 +4169,7 @@
   });
 
   document.addEventListener('keydown', (e) => {
+    if (PdfViewer.isOpen) return;
     if (e.key === 'Escape') {
       if (openMenuEl) { const tr = openMenuEl.trigger; closeMenu(); tr.focus(); return; }
       if (dialog.open) return;

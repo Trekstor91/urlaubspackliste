@@ -1617,3 +1617,46 @@ button.scope-btn:hover { color: var(--ink); }
 @media (pointer: coarse) { .doc__link { min-height: 36px; padding: 0 12px; } }
 @media (max-width: 860px) { .budget__mode .seg { width: 100%; } .budget__mode .seg button { flex: 1; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat:first-child { grid-column: 1 / -1; } }
 @media (max-width: 380px) { .tab { font-size: 9.5px; } .stats { gap: 8px; } .stat { padding: 12px; } .stat strong { font-size: 21px; } }
+
+/* PDF viewer */
+.pdfv { width: min(1000px, calc(100vw - 32px)); max-width: none; height: calc(100dvh - 32px); max-height: none; overflow: hidden; }
+.pdfv[open] { display: flex; flex-direction: column; }
+.pdfv__head { display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 20px; border-bottom: 1px solid var(--line); }
+.pdfv__head h2 { flex: 1; min-width: 0; font-size: 18px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pdfv__close { flex: none; min-height: 40px; }
+.pdfv__close .icon { width: 18px; height: 18px; }
+.pdfv__body { position: relative; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 16px; background: var(--bg-sunk); }
+.pdfv__body:focus { outline: none; }
+.pdfv__body:focus-visible { box-shadow: inset 0 0 0 2px var(--focus); }
+.pdfv__page { position: relative; margin: 0 auto 14px; background: white; color: #444; box-shadow: var(--shadow-md); overflow: hidden; }
+.pdfv__page:last-child { margin-bottom: 0; }
+.pdfv__page canvas { display: block; width: 100%; height: 100%; }
+.pdfv__bar { display: flex; align-items: center; gap: 4px; padding: 8px 14px; border-top: 1px solid var(--line); }
+.pdfv__count { flex: 1; font-size: 13.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; padding-left: 6px; }
+.pdfv__zoom { min-width: 58px; min-height: 36px; border: 0; border-radius: 10px; background: transparent; color: var(--ink-2); font: 600 13.5px/1 var(--font-body); font-variant-numeric: tabular-nums; }
+.pdfv__zoom:hover { background: var(--bg-sunk); color: var(--ink); }
+.pdfv__bar button:disabled { opacity: .35; pointer-events: none; }
+.pdfv__bar [hidden] { display: none; }
+.pdfv__msg { min-height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; color: var(--ink-2); padding: 20px; }
+.pdfv__msg.is-error .icon { width: 28px; height: 28px; color: var(--danger); }
+.pdfv__spin { width: 30px; height: 30px; border-radius: 50%; border: 3px solid var(--line-strong); border-top-color: var(--accent); animation: spin 900ms linear infinite; }
+.pdfv__pw { display: grid; gap: 12px; width: min(320px, 100%); }
+.pdfv__pw p { color: var(--danger); font-size: 14px; }
+.pdfv__print { position: absolute; width: 1px; height: 1px; border: 0; opacity: 0; pointer-events: none; }
+.pdfv__link { position: absolute; border-radius: 3px; }
+.pdfv__link:hover { background: rgb(255 214 0 / .25); }
+/* Invisible but selectable text over the page picture (rules PDF.js expects for its text layer) */
+.pdfv__text { position: absolute; inset: 0; overflow: clip; color-scheme: only light; line-height: 1; text-align: initial; letter-spacing: normal; word-spacing: normal; -webkit-text-size-adjust: none; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.pdfv__text :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; -webkit-user-select: text; user-select: text; }
+.pdfv__text > :not(.markedContent), .pdfv__text .markedContent span:not(.markedContent) { --font-height: 0; --scale-x: 1; --rotate: 0deg; font-size: calc(var(--text-scale-factor) * var(--font-height)); transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.pdfv__text .markedContent { display: contents; }
+.pdfv__text ::selection { background: rgb(0 90 255 / .28); }
+@media (max-width: 860px) {
+  .pdfv, .pdfv[open] { width: 100%; height: 100dvh; margin: 0; border: 0; border-radius: 0; background: var(--surface); }
+  .pdfv__head { padding: calc(8px + var(--sat)) calc(10px + var(--sar)) 8px calc(16px + var(--sal)); }
+  .pdfv__close { min-height: 44px; }
+  .pdfv__body { padding: 8px; scrollbar-gutter: auto; }
+  .pdfv__bar { padding: 4px calc(8px + var(--sar)) calc(4px + var(--sab)) calc(8px + var(--sal)); }
+  .pdfv__zoom { min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) { .pdfv__spin { animation-duration: 3s; } }
