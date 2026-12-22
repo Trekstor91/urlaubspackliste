@@ -21,6 +21,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   **Buchungen, Tickets und die übrigen Einträge dieses Bereichs** sind ohne Passwort zugänglich; sind sie einem gemeinsamen Urlaub zugeordnet, sehen und öffnen sie alle mitreisenden Familien (ändern und löschen kann nur die Familie, die sie abgelegt hat).
   Alles andere (Ausweise, Pässe, Krankenkasse, Versicherungen, Führerschein, Sonstiges) sieht nur die eigene Familie, zusätzlich geschützt mit einem **eigenen Passwort** (eines pro Familie, beim ersten Öffnen festlegen). Nach dem Öffnen bleibt sie 15 Minuten offen; nach 5 Fehlversuchen wird sie gesperrt (5 Min., dann 1 Std., dann 24 Std.).
 - **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
+- **PDF-Anzeige in der App**: PDFs (Unterlagen, Export, Einkaufslisten) öffnen sich in einem eigenen Fenster über der Seite – mit Schließen-Knopf, Zoom, Herunterladen und (am Computer) Drucken. Fotos öffnen weiterhin in einem neuen Tab.
 - **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Budget · Unterlagen (auch per Link, z. B. `#/trip/1/plan`).
 - **Eure Urlaubstage**: eine Karte pro Urlaubstag als Zentrale – **Wetter** (Open-Meteo, ab 16 Tage vor Abreise), geplantes **Essen** und **Unternehmungen** (mit Uhrzeit), Hinweis bei Regen ohne Schlechtwetter-Programm. Antippen öffnet den Tag im Tagesplan. Dazu Packvorschläge aus dem Wetter wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste. Die Vorschläge zum Wetter und zur Jahreszeit lassen sich pro Urlaub ausblenden und wieder einblenden (gilt für das jeweilige Gerät).
 - **Vorschläge zur Jahreszeit** (Winter, Frühling, Sommer, Herbst – nach Reisedatum; auf der Südhalbkugel um ein halbes Jahr versetzt, in den Tropen „Sommer“): Kleidung landet per Klick in der Liste **jeder Person**, der Rest in der passenden Kategorie. Einzelne Vorschläge lassen sich ausblenden (pro Gerät).
@@ -136,6 +137,7 @@ app/
   files.php        geschützter Up-/Download der Reiseunterlagen
   manifest.webmanifest, sw.php, offline.html   Homescreen-App (PWA)
   assets/          CSS, JS, Schriften (Bricolage Grotesque, Geist – OFL), Icons (Lucide – ISC)
+  assets/pdfjs/    PDF.js (Mozilla, Apache-2.0) für die PDF-Anzeige in assets/pdf-viewer.js
   assets/app-icons App-Logo (SVG + PNG für iOS/Android, icon-1024.png als Vorlage)
   uploads/         hochgeladene Dokumente (gesperrt, nicht im Repo, wird beim Deploy nie überschrieben)
   VERSION          aktuelle Version
