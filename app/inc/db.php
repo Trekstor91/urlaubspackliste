@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -345,6 +345,23 @@ function migrations(string $prefix): array
         // Day/week schedule: type of an entry (outing, nap, groceries, shopping, other).
         15 => [
             "ALTER TABLE {$p('activities')} ADD COLUMN kind VARCHAR(20) NOT NULL DEFAULT 'trip' AFTER slot",
+        ],
+        // Stores of a trip; entries of both shopping lists can belong to one and be marked as an offer (price, valid from/until).
+        16 => [
+            "CREATE TABLE IF NOT EXISTS {$p('stores')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                name VARCHAR(60) NOT NULL,
+                UNIQUE KEY {$p('uq_store')} (trip_id, name),
+                CONSTRAINT {$p('fk_store_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            ...array_map(fn($table) => "ALTER TABLE {$p($table)}
+                ADD COLUMN store_id INT UNSIGNED NULL,
+                ADD COLUMN offer TINYINT(1) NOT NULL DEFAULT 0,
+                ADD COLUMN offer_price DECIMAL(8,2) NULL,
+                ADD COLUMN offer_from DATE NULL,
+                ADD COLUMN offer_until DATE NULL,
+                ADD CONSTRAINT {$p('fk_' . $table . '_store')} FOREIGN KEY (store_id) REFERENCES {$p('stores')}(id) ON DELETE SET NULL", ['local_shop', 'items']),
         ],
     ];
 }

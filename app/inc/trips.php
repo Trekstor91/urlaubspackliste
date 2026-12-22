@@ -5,7 +5,7 @@ declare(strict_types=1);
  * Trips shared by several families.
  *
  * trips.family_id is the organizing family; every further family has a row in {trip_families}.
- *   Shared:     name, dates, destination, accommodation, meals, shopping at the destination, activities,
+ *   Shared:     name, dates, destination, accommodation, meals, shopping at the destination, stores, activities,
  *               to-dos marked as common (todos.shared) and
  *               packing categories marked as common (categories.shared; family_id = who may unmark or delete them). With
  *               categories.by_family they have a section per family (items.family_id, NULL = for everyone).
@@ -108,6 +108,17 @@ function unmark_common_if_alone(int $tripId): void
     }
 }
 
+/** Entries that moved into trip $to with a leaving family keep their store: it is copied to that trip. */
+function take_stores(int $to): void
+{
+    $used = q('SELECT DISTINCT s.id, s.name FROM {items} i JOIN {categories} c ON c.id = i.category_id JOIN {stores} s ON s.id = i.store_id
+               WHERE c.trip_id = ? AND s.trip_id <> ?', [$to, $to])->fetchAll();
+    foreach ($used as $s) {
+        q('INSERT INTO {stores} (trip_id, name) VALUES (?,?)', [$to, $s['name']]);
+        q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.store_id = ? WHERE c.trip_id = ? AND i.store_id = ?', [(int) db()->lastInsertId(), $to, $s['id']]);
+    }
+}
+
 /**
  * A family leaves a trip organized by another one. Its packing list, to-dos and documents
  * move into a trip of its own, so nothing is lost; common categories stay, except for its own sections. Returns the id of that trip.
@@ -128,6 +139,7 @@ function detach_family_trip(int $tripId, int $fid): int
         q("UPDATE {{$table}} SET trip_id = ? WHERE trip_id = ? AND family_id = ?", [$new, $tripId, $fid]);
     }
     q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.family_id = NULL WHERE c.trip_id = ?', [$new]);
+    take_stores($new);
     q('DELETE FROM {trip_families} WHERE trip_id = ? AND family_id = ?', [$tripId, $fid]);
     unmark_common_if_alone($tripId);
     return $new;
