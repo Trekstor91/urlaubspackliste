@@ -387,7 +387,7 @@
   function tabCount(k) {
     const t = state.trip;
     if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
-    if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
+    if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy && isOurs(c, i)).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
     if (k === 'docs') return state.vault.unlocked ? (t.documents || []).length || '' : icon('lock', 'icon icon--xs');
     return '';
@@ -696,6 +696,7 @@
           ${qtyChip(i)}
           <span class="item__meta">${meta.join('')}${icon('chevron-right', 'icon item__chev')}</span>
         </button>
+        <button class="icon-btn icon-btn--danger item__del" type="button" data-action="swipe-del" aria-label="${esc(i.name)} löschen" title="Löschen">${icon('trash-2', 'icon icon--sm')}</button>
       </li>`;
   }
 
@@ -830,7 +831,7 @@
         : `<span class="dcard__w is-none">${icon('cloud-sun')}<span>${past ? 'vorbei' : 'noch kein Wetter'}</span></span>`;
       const mealLines = Object.entries(MEAL_SLOT).map(([slot, [lbl, ic]]) => {
         const m = meals.find((x) => x.slot === slot);
-        return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}</span></li>` : '';
+        return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}${m.kids_title != null ? ` · ${esc(kidsLabel(m))}` : ''}</span></li>` : '';
       }).join('');
       const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon('compass', 'icon icon--xs')}<span>${esc(a.title)}</span></li>`).join('')
         + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
@@ -984,22 +985,19 @@
   // ---------------------------------------------------------------- shopping
   function shopHtml() {
     const t = state.trip;
-    const rows = [], commonRows = [];
-    for (const c of t.categories) for (const i of c.items) if (i.to_buy) (isCommon(c) ? commonRows : rows).push({ i, c });
+    const rows = [];
+    for (const c of t.categories) for (const i of c.items) if (i.to_buy && isOurs(c, i)) rows.push({ i, c });
     const own = t.categories.filter((c) => !isCommon(c));
     const days = tripDays(t);
     const buyRow = ({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${hasSections(c) && i.family_id ? ` · ${esc(sectionsOf().find((s) => s.id === i.family_id)?.name || '')}` : ''}</small></span>
+        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${isCommon(c) && !(hasSections(c) && i.family_id) ? ' · gemeinsam, für alle Familien' : ''}</small></span>
         <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
     return `<div class="two-col"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
-      ${scopeHtml(false, 'kommt aus eurer Packliste.')}
+      ${scopeHtml(false, 'jede Familie besorgt ihre Sachen selbst.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
-      ${rows.length ? `<ul class="clist">${rows.map(({ i, c }) => `<li class="crow" data-item="${i.id}">
-        <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${hasSections(c) && i.family_id ? ` · ${esc(sectionsOf().find((s) => s.id === i.family_id)?.name || '')}` : ''}</small></span>
-        <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`).join('')}</ul>`
+      ${rows.length ? `<ul class="clist">${rows.map(buyRow).join('')}</ul>`
         : `<p class="empty-mini">Nichts zu kaufen. Markiere im Eintrag „Muss noch gekauft werden“ oder füge hier etwas hinzu.</p>`}
       <form class="addbar" data-form="shop">
         <input name="name" maxlength="150" placeholder="Was muss gekauft werden?" aria-label="Was muss gekauft werden?" required>
@@ -1007,27 +1005,12 @@
         <button class="btn btn--sm btn--primary" type="submit" ${own.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
       <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
-    </section>${commonShopHtml(commonRows.map(buyRow))}${localShopHtml()}</div>`;
+    </section>${localShopHtml()}</div>`;
   }
   const lshopRow = (s) => `<li class="crow${s.bought ? ' is-done' : ''}" data-lshop="${s.id}">
       <button class="pack" type="button" role="checkbox" aria-checked="${s.bought}" aria-label="${esc(s.text)} gekauft" data-action="lshop-toggle"><span class="pack__box">${checkSvg}</span></button>
-      <span class="crow__text"><strong>${esc(s.text)}</strong></span>
+      <span class="crow__text"><strong>${esc(s.text)}</strong>${s.kids ? '<small>Kindermenü</small>' : ''}</span>
       ${s.meal_id ? '' : `<span class="crow__side"><button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(s.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button></span>`}</li>`;
-  /** What the families buy together before departure: free entries plus things to buy from common categories. */
-  function commonShopHtml(fromPacking) {
-    const list = plan().shop.filter((s) => s.phase === 'before');
-    if (!isShared(state.trip) && !list.length) return '';
-    return `<section class="panel">
-      <h3>${icon('users')}Gemeinsam vor der Reise besorgen</h3>
-      ${scopeHtml(true, 'alle Familien sehen diese Liste und haken hier ab.')}
-      ${fromPacking.length ? `<div class="lgroup"><h4><span>Aus „Gemeinsam packen“</span></h4><ul class="clist">${fromPacking.join('')}</ul></div>` : ''}
-      ${list.length ? `<ul class="clist">${list.map(lshopRow).join('')}</ul>` : ''}
-      ${!list.length && !fromPacking.length ? '<p class="empty-mini">Noch leer. Zum Beispiel: Grillkohle, Getränke, Sonnensegel.</p>' : ''}
-      <form class="addbar" data-form="lshop" data-phase="before"><input name="text" maxlength="150" placeholder="z. B. Grillkohle, Getränke" aria-label="Gemeinsam vor der Reise besorgen" required>
-        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button></form>
-      ${list.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset" data-phase="before">Alle Häkchen zurücksetzen</button></div>' : ''}
-    </section>`;
-  }
 
   // ---------------------------------------------------------------- todos
   function dueInfo(td) {
@@ -1042,6 +1025,12 @@
     if (diff === 1) return { cls: 'due--today', text: 'morgen' };
     return { cls: '', text: diff <= 14 ? `in ${diff} Tagen` : dFmt.format(due) };
   }
+  /** Who a to-do is for; the family that created it switches it by tapping. */
+  function todoScope(td) {
+    if (!isShared(state.trip)) return '';
+    const label = `${icon(td.shared ? 'users' : 'lock', 'icon icon--xs')}${td.shared ? 'Für alle Familien' : 'Nur unsere Familie'}`;
+    return td.own ? `<button class="scope-btn${td.shared ? ' is-common' : ''}" type="button" data-action="todo-scope" title="Antippen zum Umstellen">${label}</button>` : `<span class="scope-btn is-common">${label}</span>`;
+  }
   function todoListHtml(phase) {
     const list = (state.trip.todos || []).filter((x) => x.phase === phase);
     const done = list.filter((x) => x.done).length;
@@ -1052,21 +1041,23 @@
       ${list.length ? `<div class="progress-line"><i style="width:${Math.round((done / list.length) * 100)}%"></i></div>` : ''}
       ${list.length ? `<ul class="clist">${list.map((td) => { const di = dueInfo(td); return `<li class="crow${td.done ? ' is-done' : ''}" data-todo="${td.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="${td.done}" aria-label="${esc(td.text)} erledigt" data-action="todo-toggle"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(td.text)}</strong></span>
-        <span class="crow__side">${di ? `<span class="due ${di.cls}">${esc(di.text)}</span>` : ''}<button class="icon-btn icon-btn--danger" type="button" data-action="todo-del" aria-label="${esc(td.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button></span></li>`; }).join('')}</ul>`
+        <span class="crow__text"><strong>${esc(td.text)}</strong>${todoScope(td)}</span>
+        <span class="crow__side">${di ? `<span class="due ${di.cls}">${esc(di.text)}</span>` : ''}${td.own ? `<button class="icon-btn icon-btn--danger" type="button" data-action="todo-del" aria-label="${esc(td.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button>` : ''}</span></li>`; }).join('')}</ul>`
         : `<p class="empty-mini">Noch keine Aufgaben.</p>`}
       <form class="addbar" data-form="todo" data-phase="${phase}">
         <input name="text" maxlength="200" placeholder="${isBefore ? 'z. B. Blumen gießen lassen' : 'z. B. Strandspielzeug aus dem Schuppen'}" aria-label="Neue Aufgabe" required>
         ${isBefore ? `<select name="days_before" aria-label="Fällig"><option value="0">am Abreisetag</option><option value="1">1 Tag vorher</option><option value="2">2 Tage vorher</option><option value="3">3 Tage vorher</option><option value="7">1 Woche vorher</option><option value="14">2 Wochen vorher</option><option value="30">1 Monat vorher</option><option value="">ohne Termin</option></select>` : ''}
+        ${isShared(state.trip) ? '<select name="shared" aria-label="Für wen?"><option value="">Nur unsere Familie</option><option value="1">Für alle Familien</option></select>' : ''}
         <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
       <div class="panel__foot"><button class="link-btn" type="button" data-action="todo-defaults" data-phase="${phase}">${list.length ? 'Fehlende Standard-Aufgaben ergänzen' : 'Standard-Aufgaben einfügen'}</button></div>
     </section>`;
   }
-  const todoHtml = () => `${scopeHtml(false, 'jede Familie hat ihre eigenen Aufgaben.')}<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
+  const todoHtml = () => `${(isShared(state.trip) ? `<p class="scope">${icon('users', 'icon icon--sm')}<span><strong>Pro Aufgabe einstellbar</strong> – nur für eure Familie oder für alle. Gemeinsame Aufgaben sehen alle und haken sie ab.</span></p>` : '')}<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
+  const kidsLabel = (m) => `Kinder: ${m.kids_title || 'eigenes Menü'}`;
   const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const plan = () => state.trip.plan || (state.trip.plan = { meals: [], shop: [], activities: [] });
@@ -1161,12 +1152,14 @@
           <div class="meals">${Object.entries(MEAL_SLOT).map(([k, [lbl, ic]]) => {
             const m = meals.find((x) => x.slot === k);
             const ing = m ? shopByMeal(m.id) : [];
-            return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}">
+            return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}"${m ? ` draggable="true" data-meal="${m.id}"` : ''}>
               <span class="meal__slot">${icon(ic)}${lbl}${m?.time ? ` <b class="meal__time">${esc(m.time)} Uhr</b>` : ''}</span>
               <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Ohne Titel')) : 'Noch nichts geplant'}</strong>
+              ${m && m.kids_title != null ? `<span class="meal__kids">${icon('baby', 'icon icon--xs')}<span>${escBreak(kidsLabel(m))}</span></span>` : ''}
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
             </button>`;
           }).join('')}</div>
+          ${meals.length ? '<p class="field__hint" style="margin-top:6px">Verschieben: Gericht antippen und Tag oder Mahlzeit ändern.<span class="mouse-only"> Mit der Maus geht es auch per Ziehen, auf ein anderes Feld oder oben auf einen Tag.</span></p>' : ''}
           <h4 class="plan__h">${icon('compass')}Unternehmungen</h4>
           ${rainIdeas.length ? `<div class="rain-hint">${icon('cloud-rain')}<span>Regen angesagt – passende Ideen:</span>${rainIdeas.map((a) => `<button type="button" data-action="act-assign" data-id="${a.id}">+ ${esc(a.title)}</button>`).join('')}</div>` : ''}
           ${acts.length ? `<ul class="clist">${acts.map((a) => actRow(a)).join('')}</ul>` : '<p class="empty-mini">Noch nichts geplant – ein Ruhetag ist auch schön.</p>'}
@@ -1185,17 +1178,71 @@
         <h3>${icon('calendar-days')}Überblick</h3>
         <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Unternehmungen</th></tr></thead><tbody>
         ${Array.from({ length: n }, (_, i) => { const k = i + 1; return `<tr${k === day ? ' class="is-cur"' : ''}><th><button type="button" class="link-btn" data-action="plan-day" data-day="${k}">${esc(dayLabel(t, k))}</button></th>
-          ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}` : '<span class="muted">–</span>'}</td>`; }).join('')}
+          ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}${m.kids_title != null ? `<br><small>${esc(kidsLabel(m))}</small>` : ''}` : '<span class="muted">–</span>'}</td>`; }).join('')}
           <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
       </section>`;
   }
 
+  /** Moves a meal to another day/time of day; a meal already planned there changes places with it. */
+  async function moveMeal(m, day, slot) {
+    if (m.day_no === day && m.slot === slot) return;
+    const t = state.trip;
+    const other = plan().meals.find((x) => x.day_no === day && x.slot === slot);
+    try {
+      const res = await api('meal.move', { id: m.id, day_no: day, slot });
+      t.plan = res.plan;
+      renderTab(false);
+      const where = `${day !== m.day_no ? `${dayLabel(t, day)}, ` : ''}${MEAL_SLOT[slot][0]}`;
+      const lostTime = m.time && !t.plan.meals.find((x) => x.id === m.id)?.time;
+      toast(`${other ? 'Getauscht' : 'Verschoben'}: „${m.title || 'Mahlzeit'}“ ist jetzt ${where}${lostTime ? ' (ohne Uhrzeit)' : ''}`, {
+        type: 'ok', ms: 6000, actionLabel: 'Rückgängig',
+        onAction: async () => {
+          try {
+            const back = await api('meal.move', { id: m.id, day_no: m.day_no, slot: m.slot, time: m.time });
+            t.plan = back.plan;
+            if (state.trip === t) renderTab(false);
+          } catch (err) { fail(err); }
+        },
+      });
+    } catch (err) { fail(err); }
+  }
+  // Dragging with the mouse: onto another meal field of the day or onto a day in the strip above.
+  function bindMealDrag() {
+    let dragged = null;
+    const target = (e) => dragged && e.target.closest?.('.meal, .dchip');
+    const clear = () => view.querySelectorAll('.is-drop').forEach((el) => el.classList.remove('is-drop'));
+    view.addEventListener('dragstart', (e) => {
+      const el = e.target.closest?.('[data-meal]');
+      dragged = el ? plan().meals.find((m) => m.id === Number(el.dataset.meal)) : null;
+      if (!dragged) return;
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', dragged.title || 'Mahlzeit');
+    });
+    view.addEventListener('dragover', (e) => {
+      const el = target(e);
+      clear();
+      if (!el) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      el.classList.add('is-drop');
+    });
+    view.addEventListener('drop', (e) => {
+      const el = target(e), m = dragged;
+      clear(); dragged = null;
+      if (!el) return;
+      e.preventDefault();
+      if (el.matches('.dchip')) moveMeal(m, Number(el.dataset.day), m.slot);
+      else moveMeal(m, m.day_no, el.dataset.slot);
+    });
+    view.addEventListener('dragend', () => { clear(); dragged = null; });
+  }
   function mealDialog(slot) {
     const t = state.trip;
     const day = currentPlanDay(t);
     const m = plan().meals.find((x) => x.day_no === day && x.slot === slot);
-    const ing = m ? plan().shop.filter((s) => s.meal_id === m.id).map((s) => s.text).join('\n') : '';
+    const ingText = (kids) => (m ? plan().shop.filter((s) => s.meal_id === m.id && s.kids === kids).map((s) => s.text).join('\n') : '');
+    const kids = m?.kids_title != null;
     openDialog({
       title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
       returnTo: `[data-action="meal-edit"][data-slot="${slot}"]`,
@@ -1203,16 +1250,48 @@
       submitLabel: 'Speichern',
       danger: m ? { label: 'Entfernen' } : null,
       body: `
+        ${m ? `<div class="grid-2 grid-2--times">
+          <div class="field"><label for="m-day">Tag</label><select id="m-day" name="day_no">${Array.from({ length: planDayCount(t) }, (_, i) => `<option value="${i + 1}" ${i + 1 === day ? 'selected' : ''}>${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></div>
+          <div class="field"><label for="m-slot">Mahlzeit</label><select id="m-slot" name="slot">${Object.entries(MEAL_SLOT).map(([k, [l]]) => `<option value="${k}" ${k === slot ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        </div>
+        <p class="field__hint" data-move-hint style="margin:-6px 0 14px" hidden></p>` : ''}
         <div class="grid-2 grid-2--time">
           <div class="field"><label for="m-title">Gericht</label><input id="m-title" name="title" maxlength="150" value="${esc(m?.title || '')}" placeholder="${{ morning: 'z. B. Brötchen & Rührei', noon: 'z. B. Nudeln mit Tomatensoße', afternoon: 'z. B. Kuchen, Obst', evening: 'z. B. Grillen' }[slot]}" autocomplete="off"></div>
           <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || '')}"></div>
         </div>
         <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
-        <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ing)}</textarea></div>
+        <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ingText(false))}</textarea></div>
+        <div class="field"><label class="switch"><input type="checkbox" name="kids" value="1" ${kids ? 'checked' : ''}><i></i>Separates Kindermenü</label></div>
+        <div data-kids ${kids ? '' : 'hidden'}>
+          <div class="field"><label for="m-kids">Gericht für die Kinder</label><input id="m-kids" name="kids_title" maxlength="150" value="${esc(m?.kids_title || '')}" placeholder="z. B. Nudeln mit Butter" autocomplete="off"></div>
+          <div class="field"><label for="m-kids-ing">Zutaten fürs Kindermenü – eine pro Zeile</label><textarea id="m-kids-ing" name="kids_ingredients" rows="3" placeholder="250 g Nudeln&#10;Butter">${esc(ingText(true))}</textarea></div>
+        </div>
         <div class="field"><label for="m-notes">Notiz</label><input id="m-notes" name="notes" maxlength="2000" value="${esc(m?.notes || '')}" placeholder="z. B. Felix ohne Zwiebeln"></div>`,
+      onOpen: (form) => {
+        form.addEventListener('change', (e) => {
+          if (e.target.name === 'kids') {
+            $('[data-kids]', form).hidden = !e.target.checked;
+            if (e.target.checked) $('#m-kids', form).focus();
+          }
+          if (e.target.name !== 'day_no' && e.target.name !== 'slot') return;
+          const fd = new FormData(form), toDay = Number(fd.get('day_no')), toSlot = fd.get('slot');
+          const other = plan().meals.find((x) => x.id !== m.id && x.day_no === toDay && x.slot === toSlot);
+          // The clock time belongs to the old time of day – unless it was typed in just now.
+          const time = $('#m-time', form), auto = form._autoTime ?? (m.time || '');
+          if (time.value === auto) form._autoTime = time.value = (toSlot === slot ? m.time : other?.time) || '';
+          const hint = $('[data-move-hint]', form);
+          hint.hidden = !other;
+          hint.textContent = other ? `Dort ist schon „${other.title || 'eine Mahlzeit'}“ geplant – die beiden tauschen die Plätze.` : '';
+        }, { signal: dialog._scope.signal });
+      },
       onSubmit: async (fd) => {
-        const res = await api('meal.save', { trip_id: t.id, day_no: day, slot, time: fd.get('time'), title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients') });
+        const toDay = Number(fd.get('day_no') || day), toSlot = fd.get('slot') || slot;
+        const moved = m && (toDay !== day || toSlot !== slot);
+        if (moved) t.plan = (await api('meal.move', { id: m.id, day_no: toDay, slot: toSlot })).plan;
+        const res = await api('meal.save', { trip_id: t.id, day_no: toDay, slot: toSlot, time: fd.get('time'), title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients'),
+          kids_title: fd.get('kids') ? fd.get('kids_title') : null, kids_ingredients: fd.get('kids_ingredients') });
         t.plan = res.plan; renderTab(false);
+        if (moved) toast(`Verschoben auf ${dayLabel(t, toDay)}, ${MEAL_SLOT[toSlot][0]}`, { type: 'ok' });
       },
     });
     dialog._dangerHandler = async () => {
@@ -1251,7 +1330,7 @@
 
   function localShopHtml() {
     const t = state.trip;
-    const p = { ...plan(), shop: plan().shop.filter((x) => x.phase !== 'before') };
+    const p = plan();
     const open = p.shop.filter((s) => !s.bought).length;
     const groups = p.meals.filter((m) => p.shop.some((s) => s.meal_id === m.id)).map((m) => `
       <div class="lgroup"><h4><span>${esc(dayLabel(t, m.day_no))} · ${MEAL_SLOT[m.slot][0]}</span><button type="button" class="link-btn" data-action="meal-open" data-day="${m.day_no}" data-slot="${m.slot}">${esc(m.title || 'Mahlzeit')}</button></h4>
@@ -1264,9 +1343,9 @@
       ${groups}
       ${extra.length ? `<div class="lgroup"><h4><span>Außerdem</span></h4><ul class="clist">${extra.map(lshopRow).join('')}</ul></div>` : ''}
       ${!p.shop.length ? '<p class="empty-mini">Noch leer. Trage im Tagesplan Gerichte mit Zutaten ein oder füge hier etwas hinzu.</p>' : ''}
-      <form class="addbar" data-form="lshop" data-phase="local"><input name="text" maxlength="150" placeholder="z. B. Wasser, Kaffee, Brötchen" aria-label="Für den Einkauf vor Ort" required>
+      <form class="addbar" data-form="lshop"><input name="text" maxlength="150" placeholder="z. B. Wasser, Kaffee, Brötchen" aria-label="Für den Einkauf vor Ort" required>
         <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button></form>
-      ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset" data-phase="local">Alle Häkchen zurücksetzen</button></div>' : ''}
+      ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alle Häkchen zurücksetzen</button></div>' : ''}
     </section>`;
   }
 
@@ -1516,6 +1595,7 @@
   }
   (() => {
     let s = null;
+    bindMealDrag();
     view.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'mouse' || !e.isPrimary) return;
       const li = e.target.closest('.item[data-item]');
@@ -1912,7 +1992,7 @@
       extraFoot: t.organizer ? '' : `<button class="btn btn--danger" type="button" data-action="share-leave">${icon('log-out', 'icon icon--sm')}<span>Aussteigen</span></button>`,
       body: `
         <div class="share-split">
-          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Essensplan, gemeinsame Einkaufslisten, Unternehmungen, Reisedaten, Notizen und als gemeinsam markierte Packkategorien</p></div>
+          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
           <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Unterlagen und Anreise</p></div>
         </div>
         <h3 class="divider-title">Dabei</h3>
@@ -1980,7 +2060,7 @@
       lead: [t.destination, dateRange(t), `mit ${info.families.map((f) => f.name).join(', ')}`].filter(Boolean).join(' · '),
       submitLabel: 'Mitfahren',
       body: `
-        <p class="dialog-text">Du meldest <strong>„${esc(state.family.name)}“</strong> an. Essen, gemeinsame Einkaufslisten und Unternehmungen plant ihr zusammen. Eure Packliste, Aufgaben, Unterlagen und Anreise sieht nur eure Familie.</p>
+        <p class="dialog-text">Du meldest <strong>„${esc(state.family.name)}“</strong> an. Essen, Einkauf am Urlaubsort und Unternehmungen plant ihr zusammen. Eure Packliste, Aufgaben, Unterlagen und Anreise sieht nur eure Familie.</p>
         ${state.families.length > 1 ? '<p class="field__hint">Falsche Familie? Brich ab, wechsle oben in der Seitenleiste die Familie und öffne den Link noch einmal.</p>' : ''}
         ${state.trips.length ? `<div class="field"><label for="j-copy">Packliste und Aufgaben übernehmen von</label>
           <select id="j-copy" name="copy_from"><option value="">Leer starten</option>${state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('')}</select></div>` : ''}
@@ -2046,7 +2126,7 @@
             const r = w && $(`input[name=theme][value="${w}"]`, form);
             if (r) r.checked = true;
           }
-        });
+        }, { signal: dialog._scope.signal });
         if (focusId) setTimeout(() => { const f = $('#' + focusId, form); f?.scrollIntoView({ block: 'center' }); f?.focus(); }, 30);
       },
       onSubmit: async (fd) => {
@@ -2161,7 +2241,7 @@
         form.addEventListener('change', (e) => {
           if (e.target.name === 'kind') { const ti = $('#doc-title', form); ti.placeholder = TITLE_SUGGEST[e.target.value] || ''; }
           if (e.target.name === 'trip_id') $('input[name=scope][value=trip]', form).checked = true;
-        });
+        }, { signal: dialog._scope.signal });
       },
       onSubmit: async (fd) => {
         if (!String(fd.get('title') || '').trim()) {
@@ -2338,7 +2418,7 @@
             if (!cat) $('[data-suggest]', form).hidden = person;
             $('#c-name', form).placeholder = person ? 'z. B. Laura' : 'z. B. Technik';
           }
-        });
+        }, { signal: dialog._scope.signal });
         form.addEventListener('click', (e) => {
           const b = e.target.closest('[data-suggest-val]');
           if (!b) return;
@@ -2346,7 +2426,7 @@
           const ic = SUGGEST_ICON[b.dataset.suggestVal];
           const r = ic && $(`input[name=icon][value="${ic}"]`, form);
           if (r) r.checked = true;
-        });
+        }, { signal: dialog._scope.signal });
       },
       onSubmit: async (fd) => {
         const data = Object.fromEntries(fd);
@@ -2865,7 +2945,7 @@
         break;
       }
       case 'lshop-reset': {
-        try { state.trip.plan = (await api('lshop.reset', { trip_id: state.trip.id, phase: t.dataset.phase })).plan; renderTab(false); } catch (err) { fail(err); }
+        try { state.trip.plan = (await api('lshop.reset', { trip_id: state.trip.id })).plan; renderTab(false); } catch (err) { fail(err); }
         break;
       }
       case 'weather-reload': loadWeather(true); break;
@@ -2935,6 +3015,12 @@
         t.setAttribute('aria-checked', String(td.done)); li.classList.toggle('is-done', td.done);
         try { const { todos } = await api('todo.update', { id: td.id, done: td.done }); state.trip.todos = todos; renderTab(false); }
         catch (err) { td.done = !td.done; renderTab(false); fail(err); }
+        break;
+      }
+      case 'todo-scope': {
+        const td = state.trip.todos.find((x) => x.id === Number(t.closest('[data-todo]').dataset.todo));
+        try { state.trip.todos = (await api('todo.update', { id: td.id, shared: !td.shared })).todos; renderTab(false); }
+        catch (err) { fail(err); }
         break;
       }
       case 'todo-del': {
@@ -3021,7 +3107,7 @@
           break;
         }
         case 'todo': {
-          const { todos } = await api('todo.create', { trip_id: t.id, phase: f.dataset.phase, text: fd.get('text'), days_before: fd.get('days_before') });
+          const { todos } = await api('todo.create', { trip_id: t.id, phase: f.dataset.phase, text: fd.get('text'), days_before: fd.get('days_before'), shared: !!fd.get('shared') });
           t.todos = todos; renderTab(false);
           $(`[data-form="todo"][data-phase="${f.dataset.phase}"] input[name=text]`)?.focus();
           break;
@@ -3037,8 +3123,8 @@
           break;
         }
         case 'lshop': {
-          t.plan = (await api('lshop.add', { trip_id: t.id, phase: f.dataset.phase, text: fd.get('text') })).plan;
-          renderTab(false); $(`[data-form="lshop"][data-phase="${f.dataset.phase}"] input[name=text]`)?.focus();
+          t.plan = (await api('lshop.add', { trip_id: t.id, text: fd.get('text') })).plan;
+          renderTab(false); $('[data-form="lshop"] input[name=text]')?.focus();
           break;
         }
       }

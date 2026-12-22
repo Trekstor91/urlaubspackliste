@@ -200,7 +200,7 @@ foreach ($itemsByCat as $list) foreach ($list as $i) if ($i['mine'] ?? true) { $
 $pdf->SetFont('Helvetica', 'B', 10);
 $pdf->SetXY($M + 7, $M + $bandH - 9);
 $toBuy = 0;
-foreach ($itemsByCat as $list) foreach ($list as $i) $toBuy += (int) $i['to_buy'];
+foreach ($itemsByCat as $list) foreach ($list as $i) if ($i['mine'] ?? true) $toBuy += (int) $i['to_buy'];
 $pdf->Cell($W - 14, 5, tx($shopping ? ($toBuy === 1 ? '1 Sache zu kaufen' : "$toBuy Sachen zu kaufen") : "$packed von $total gepackt"), 0, 0, 'R');
 
 $y = $M + $bandH + 5;
@@ -274,7 +274,7 @@ $ensure = function (float $h) use (&$y, &$col, &$top, $bottom, $pdf, $M) {
 $lineH = 5.2;
 foreach ($cats as $c) {
     $items = $itemsByCat[(int) $c['id']] ?? [];
-    if ($shopping) $items = array_values(array_filter($items, fn($i) => (int) $i['to_buy'] === 1));
+    if ($shopping) $items = array_values(array_filter($items, fn($i) => (int) $i['to_buy'] === 1 && ($i['mine'] ?? true)));
     elseif ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['packed']));
     if (!$items && ($onlyOpen || $shopping)) continue;
     $cp = count(array_filter($itemsByCat[(int) $c['id']] ?? [], fn($i) => $i['packed']));
@@ -387,10 +387,8 @@ $dayName = function (int $n) use ($trip, $wd): string {
 $localShop = [];
 if ($shopping) {
     $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
-                    WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.sort, s.id', [$tripId])->fetchAll();
-    foreach (['before' => 'Gemeinsam vor der Reise besorgen', 'local' => 'Am Urlaubsort einkaufen'] as $phase => $heading) {
-        $list = array_filter($localShop, fn($r) => $r['phase'] === $phase);
-        if (!$list) continue;
+                    WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.kids, s.sort, s.id', [$tripId])->fetchAll();
+    if ($localShop) {
         $ensure(9 + $lineH);
         $x = $colX();
         $pdf->SetFillColor(...$c1);
@@ -398,12 +396,12 @@ if ($shopping) {
         $pdf->SetXY($x + 4.5, $y);
         $pdf->SetTextColor(25, 35, 45);
         $pdf->SetFont('Helvetica', 'B', 12);
-        $pdf->Cell($colW - 5, 7.4, tx($heading));
+        $pdf->Cell($colW - 5, 7.4, tx('Am Urlaubsort einkaufen'));
         $y += 9.2;
         $group = null;
-        foreach ($list as $ls) {
+        foreach ($localShop as $ls) {
             $g = $ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem';
-            if ($phase === 'local' && $g !== $group) {
+            if ($g !== $group) {
                 $group = $g;
                 $ensure(6 + $lineH);
                 $pdf->SetXY($colX(), $y + 1);
@@ -413,7 +411,7 @@ if ($shopping) {
                 $y += 6;
             }
             $pdf->SetFont('Helvetica', '', 10);
-            $lines = $pdf->wrap(tx($ls['text']), $colW - 7);
+            $lines = $pdf->wrap(tx($ls['text'] . ($ls['kids'] ? ' (Kindermenü)' : '')), $colW - 7);
             $ensure(count($lines) * $lineH);
             $x = $colX();
             $pdf->checkbox($x, $y + 1, 3.4, (bool) $ls['bought'], $c1);
@@ -433,7 +431,7 @@ if ($shopping && !$toBuy && !$localShop) {
 
 // ---------- To-dos & return check ----------
 if ($withTodos && !$shopping) {
-    $todos = q('SELECT * FROM {todos} WHERE trip_id = ? AND family_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId, $fid])->fetchAll();
+    $todos = q('SELECT * FROM {todos} WHERE trip_id = ? AND (family_id = ? OR shared = 1) ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId, $fid])->fetchAll();
     $pdf->AddPage();
     $y = $M;
     foreach (['before' => 'Vor der Abreise', 'return' => 'Rückreise-Check'] as $phase => $title) {
@@ -459,7 +457,7 @@ if ($withTodos && !$shopping) {
             if ($td['days_before'] !== null && $trip['start_date']) {
                 $due = (new DateTimeImmutable($trip['start_date']))->modify('-' . (int) $td['days_before'] . ' days')->format('d.m.');
             }
-            $lines = $pdf->wrap(tx($td['text']), $W - 40);
+            $lines = $pdf->wrap(tx($td['text'] . ($td['shared'] ? ' (für alle)' : '')), $W - 40);
             $h = count($lines) * 5 + 2.5;
             if ($y + $h > $bottom) { $pdf->AddPage(); $y = $M; }
             $pdf->checkbox($M + 1, $y + 0.6, 3.8, (bool) $td['done'], $c1);
@@ -499,7 +497,8 @@ if ($withPlan && !$shopping) {
         $cells = [$dayName($k)];
         foreach (['morning', 'noon', 'afternoon', 'evening'] as $sl) {
             $m = array_values(array_filter($meals, fn($x) => (int) $x['day_no'] === $k && $x['slot'] === $sl))[0] ?? null;
-            $cells[] = $m ? (($m['meal_time'] ? substr($m['meal_time'], 0, 5) . ' ' : '') . ($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')) : '';
+            $cells[] = $m ? (($m['meal_time'] ? substr($m['meal_time'], 0, 5) . ' ' : '') . ($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')
+                . ($m['kids_title'] !== null ? "\nKinder: " . ($m['kids_title'] ?: 'eigenes Menü') : '')) : '';
         }
         $cells[] = implode("\n", array_map(fn($a) => $actTime($a) . $a['title'], array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
         $wrapped = []; $maxL = 1;
