@@ -248,7 +248,7 @@
   // ---------------------------------------------------------------- stats
   function tripStats(trip) {
     let total = 0, packed = 0;
-    for (const c of trip.categories) for (const i of c.items) { total++; if (i.packed) packed++; }
+    for (const c of trip.categories) for (const i of c.items) if (isOurs(c, i)) { total++; if (i.packed) packed++; }
     return { total, packed, pct: total ? Math.round((packed / total) * 100) : 0 };
   }
   const catStats = (c) => ({ total: c.items.length, packed: c.items.filter((i) => i.packed).length });
@@ -317,6 +317,15 @@
   const otherFamilies = (t) => t.families.filter((f) => f.id !== state.family.id).map((f) => f.name).join(', ');
   const organizerName = (t) => t.families.find((f) => f.organizer)?.name || '';
   const isCommon = (c) => c.shared && isShared(state.trip);
+  /** Common category with a section per family. */
+  const hasSections = (c) => !!c.by_family && isCommon(c);
+  const isOurs = (c, i) => !hasSections(c) || !i.family_id || i.family_id === state.family.id;
+  /** Sections of a category: for everyone, the own family, then the others. */
+  function sectionsOf() {
+    const fams = [...state.trip.families].sort((a, b) => (b.id === state.family.id) - (a.id === state.family.id));
+    return [{ id: 0, name: 'Für alle' }, ...fams.map((f) => ({ id: f.id, name: f.name }))];
+  }
+  const sectionItems = (c, id) => c.items.filter((i) => (i.family_id || 0) === id);
   const scopeHtml = (common, text) => !isShared(state.trip) ? '' :
     `<p class="scope${common ? ' scope--common' : ''}">${icon(common ? 'users' : 'lock', 'icon icon--sm')}<span><strong>${common ? 'Gemeinsam' : 'Nur eure Familie'}</strong> – ${text}</span></p>`;
 
@@ -334,7 +343,7 @@
     setWorld(t.theme);
 
     // Preserve focus in add-rows across re-renders.
-    const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset.addCat;
+    const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset;
 
     view.innerHTML = `
       <article class="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
@@ -368,7 +377,7 @@
     renderStub(false);
     renderTab(animate);
     renderNav();
-    if (focused) $(`[data-add-cat="${focused}"] input`)?.focus();
+    if (focused) $(`[data-add-cat="${focused.addCat}"][data-add-fam="${focused.addFam}"] input`)?.focus();
   }
 
   const TABS = [
@@ -491,14 +500,25 @@
             <button class="icon-btn" type="button" data-action="cat-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Optionen für ${esc(c.name)}">${icon('ellipsis')}</button>
           </div>
         </header>
-        <ul class="items">${c.items.map(itemHtml).join('')}</ul>
+        ${hasSections(c) ? sectionsOf().map((s) => sectionHtml(c, s)).join('') : `<ul class="items">${c.items.map(itemHtml).join('')}</ul>`}
         ${c.items.length ? '' : `<p class="cat__empty">${c.kind === 'person' ? `Was braucht ${esc(c.name)}?` : 'Noch leer.'} Tippe unten den ersten Eintrag.</p>`}
         <p class="filter-empty" hidden>Nichts passt zum Filter.</p>
-        <label class="add-row" data-add-cat="${c.id}">
-          ${icon('plus')}<span class="sr-only">Neuer Eintrag für ${esc(c.name)}</span>
-          <input type="text" maxlength="150" placeholder="Eintrag hinzufügen …" enterkeyhint="done" autocomplete="off">
-        </label>
+        ${hasSections(c) ? '' : addRowHtml(c, 0, c.name)}
       </section>`;
+  }
+  const addRowHtml = (c, famId, label) => `
+        <label class="add-row" data-add-cat="${c.id}" data-add-fam="${famId}">
+          ${icon('plus')}<span class="sr-only">Neuer Eintrag für ${esc(label)}</span>
+          <input type="text" maxlength="150" placeholder="Eintrag hinzufügen …" enterkeyhint="done" autocomplete="off">
+        </label>`;
+  const sectionCount = (items) => items.length ? `${items.filter((i) => i.packed).length}/${items.length}` : '';
+  function sectionHtml(c, s) {
+    const items = sectionItems(c, s.id);
+    return `<section class="cat__sec" data-sec="${s.id}" aria-label="${esc(c.name)}: ${esc(s.name)}">
+          <h4><span>${esc(s.name)}</span><small data-sec-count>${sectionCount(items)}</small></h4>
+          <ul class="items">${items.map(itemHtml).join('')}</ul>
+          ${addRowHtml(c, s.id, `${c.name}, ${s.name}`)}
+        </section>`;
   }
 
   const catCountHtml = (st) => !st.total ? 'Noch keine Einträge' : st.packed === st.total
@@ -716,6 +736,7 @@
     ring.style.setProperty('--p', st.total ? (st.packed / st.total) * 100 : 0);
     ring.hidden = !st.total;
     el.classList.toggle('is-done', st.total > 0 && st.packed === st.total);
+    el.querySelectorAll('[data-sec]').forEach((s) => { $('[data-sec-count]', s).textContent = sectionCount(sectionItems(cat, Number(s.dataset.sec))); });
     $('.cat__empty', el)?.toggleAttribute('hidden', st.total > 0);
   }
 
@@ -969,7 +990,7 @@
     const days = tripDays(t);
     const buyRow = ({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}</small></span>
+        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${hasSections(c) && i.family_id ? ` · ${esc(sectionsOf().find((s) => s.id === i.family_id)?.name || '')}` : ''}</small></span>
         <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
     return `<div class="two-col"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
@@ -977,7 +998,7 @@
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
       ${rows.length ? `<ul class="clist">${rows.map(({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}</small></span>
+        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${hasSections(c) && i.family_id ? ` · ${esc(sectionsOf().find((s) => s.id === i.family_id)?.name || '')}` : ''}</small></span>
         <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`).join('')}</ul>`
         : `<p class="empty-mini">Nichts zu kaufen. Markiere im Eintrag „Muss noch gekauft werden“ oder füge hier etwas hinzu.</p>`}
       <form class="addbar" data-form="shop">
@@ -1406,7 +1427,7 @@
     }
   }
 
-  async function addItem(catId, input) {
+  async function addItem(catId, input, famId = 0) {
     const name = input.value.trim();
     if (!name) return;
     const cat = state.trip.categories.find((c) => c.id === catId);
@@ -1416,10 +1437,10 @@
     const m1 = name.match(/^(\d+)\s*[x×]?\s+(.+)$/i), m2 = name.match(/^(.+?)\s+[x×]\s*(\d+)$/i);
     if (m1) { qty = m1[1]; clean = m1[2]; } else if (m2) { clean = m2[1]; qty = m2[2]; }
     try {
-      const { item } = await api('item.create', { category_id: catId, name: clean, quantity: qty });
+      const { item } = await api('item.create', { category_id: catId, family_id: famId || null, name: clean, quantity: qty });
       cat.items.push(item);
       input.value = '';
-      const ul = $(`[data-cat="${catId}"] .items`);
+      const ul = $(`[data-cat="${catId}"] ${famId ? `[data-sec="${famId}"] ` : ''}.items`);
       ul.insertAdjacentHTML('beforeend', itemHtml(item));
       const li = ul.lastElementChild;
       if (!reduceMotion) li.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
@@ -1445,7 +1466,7 @@
         actionLabel: 'Rückgängig',
         onAction: async () => {
           try {
-            const { item: re } = await api('item.create', { category_id: cat.id, name: item.name, quantity: item.quantity, per_day: item.per_day });
+            const { item: re } = await api('item.create', { category_id: cat.id, family_id: item.family_id, name: item.name, quantity: item.quantity, per_day: item.per_day });
             let { item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed, extra: item.extra, to_buy: item.to_buy });
             for (const d of item.details) ({ item: restored } = await api('detail.create', { item_id: re.id, text: d.text }));
             cat.items.push(restored);
@@ -1604,6 +1625,8 @@
               <select id="d-cat">${state.trip.categories.map((c) => `<option value="${c.id}" ${c.id === cat.id ? 'selected' : ''}>${esc(c.name)}${isCommon(c) ? ' (gemeinsam)' : ''}</option>`).join('')}</select>
             </div>
           </div>
+          ${hasSections(cat) ? `<div class="field" style="margin:0"><label for="d-fam">Abschnitt</label>
+            <select id="d-fam">${sectionsOf().map((s) => `<option value="${s.id}" ${s.id === (item.family_id || 0) ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>` : ''}
           <label class="switch"><input type="checkbox" id="d-perday" ${item.per_day ? 'checked' : ''}><i></i>Pro Tag rechnen</label>
           <label class="switch"><input type="checkbox" id="d-extra" ${item.extra ? 'checked' : ''}><i></i>+1 zur Sicherheit</label>
           <label class="switch"><input type="checkbox" id="d-tobuy" ${item.to_buy ? 'checked' : ''}><i></i>Muss noch gekauft werden</label>
@@ -1668,8 +1691,9 @@
       renderTrip({ animate: false });
       $(`[data-item="${item.id}"]`)?.classList.add('is-selected');
     } else {
+      const moved = old.family_id !== item.family_id;
       Object.assign(old, item);
-      refreshItem(old);
+      if (moved) renderTrip({ animate: false }); else refreshItem(old);
     }
   }
 
@@ -1688,6 +1712,7 @@
     if (t.id === 'd-extra') saveItem({ extra: t.checked ? 1 : 0 }).then((i) => i && renderDrawer());
     if (t.id === 'd-tobuy') saveItem({ to_buy: t.checked }).then((i) => { if (i) { renderDrawer(); refreshTabs(); } });
     if (t.id === 'd-forgot') saveItem({ forgotten: t.checked }).then((i) => { if (i) { renderDrawer(); if (t.checked) toast('Gemerkt – beim nächsten Urlaub erinnert dich die App daran.', { type: 'ok' }); } });
+    if (t.id === 'd-fam') saveItem({ family_id: Number(t.value) || null });
     if (t.id === 'd-cat') saveItem({ category_id: Number(t.value) }).then((i) => i && renderDrawer());
     if (t.matches('[data-detail-text]')) {
       const id = Number(t.closest('[data-detail]').dataset.detail);
@@ -2267,7 +2292,7 @@
   const SUGGEST_ICON = { Spielzeug: 'gamepad-2', Technik: 'laptop', Lebensmittel: 'apple', Kleidung: 'shirt', Kulturbeutel: 'bath', Reiseapotheke: 'pill', Dokumente: 'tag', Strand: 'umbrella', Auto: 'car', Haushalt: 'house' };
 
   function categoryDialog(cat = null, kind = 'thing', common = false) {
-    const c = cat || { name: '', kind, icon: kind === 'person' ? 'user' : 'package', shared: common, own: true };
+    const c = cat || { name: '', kind, icon: kind === 'person' ? 'user' : 'package', shared: common, by_family: false, own: true };
     const canShare = isShared(state.trip) && c.own;
     const used = new Set(state.trip.categories.map((x) => x.name.toLowerCase()));
     openDialog({
@@ -2278,7 +2303,7 @@
         <div class="field" ${c.own ? '' : 'hidden'}><span class="label">Art</span>
           <div class="kind-pick" role="radiogroup">
             <label><input type="radio" name="kind" value="person" ${c.kind === 'person' ? 'checked' : ''}><span>${icon('user')}<span><strong>Person</strong><small>Mitreisende</small></span></span></label>
-            <label><input type="radio" name="kind" value="thing" ${c.kind !== 'person' ? 'checked' : ''}><span>${icon('package')}<span><strong>Sache</strong><small>Für alle</small></span></span></label>
+            <label><input type="radio" name="kind" value="thing" ${c.kind !== 'person' ? 'checked' : ''}><span>${icon('package')}<span><strong>Sache</strong><small>z. B. Technik, Strand</small></span></span></label>
           </div>
         </div>
         <div class="field"><label for="c-name">Name</label><input id="c-name" name="name" maxlength="100" value="${esc(c.name)}" placeholder="${c.kind === 'person' ? 'z. B. Laura' : 'z. B. Technik'}" required autocomplete="off">
@@ -2289,8 +2314,13 @@
             ${state.icons.map((ic) => `<label title="${ic}"><input type="radio" name="icon" value="${ic}" ${ic === c.icon ? 'checked' : ''} aria-label="${ic}"><span>${icon(ic)}</span></label>`).join('')}
           </div>
         </div>
-        ${canShare ? `<div class="field" data-shared-field ${c.kind === 'person' ? 'hidden' : ''}><label class="switch"><input type="checkbox" name="shared" value="1" ${c.shared ? 'checked' : ''}><i></i>Gemeinsam mit allen Familien</label>
-          <p class="field__hint">Alle Familien sehen diese Kategorie, ergänzen sie und haken hier ab. Löschen oder wieder privat machen kann sie nur eure Familie.</p></div>` : ''}
+        ${canShare ? `<div class="field" data-shared-field ${c.kind === 'person' ? 'hidden' : ''}><span class="label">Für wen?</span>
+          <div class="kind-pick" role="radiogroup" aria-label="Für wen?">
+            <label><input type="radio" name="shared" value="0" ${c.shared ? '' : 'checked'}><span>${icon('lock')}<span><strong>Nur unsere Familie</strong><small>Andere sehen sie nicht</small></span></span></label>
+            <label><input type="radio" name="shared" value="1" ${c.shared ? 'checked' : ''}><span>${icon('users')}<span><strong>Geteilt</strong><small>Alle sehen und haken ab</small></span></span></label>
+          </div></div>` : ''}
+        ${isShared(state.trip) ? `<div class="field" data-sections-field ${c.shared && c.kind !== 'person' ? '' : 'hidden'}><label class="switch"><input type="checkbox" name="by_family" value="1" ${c.by_family ? 'checked' : ''}><i></i>Abschnitte für jede Familie</label>
+          <p class="field__hint">Neben „Für alle“ bekommt jede Familie ihren eigenen Abschnitt, z. B. für Schlafsäcke oder Fahrräder.</p></div>` : ''}
         ${cat ? '' : '<div class="field" data-tpl-field hidden><span class="label">Oder aus Vorlage übernehmen</span><div data-tpl-list></div></div>'}`,
       onOpen: (form) => {
         if (!cat) api('template.list').then(({ templates }) => {
@@ -2299,6 +2329,8 @@
           $('[data-tpl-field]', form).hidden = false;
         }).catch(() => {});
         form.addEventListener('change', (e) => {
+          const now = new FormData(form);
+          if (canShare) $('[data-sections-field]', form).hidden = now.get('kind') === 'person' || now.get('shared') !== '1';
           if (e.target.name === 'kind') {
             const person = e.target.value === 'person';
             $('[data-icon-field]', form).hidden = person;
@@ -2320,10 +2352,13 @@
         const data = Object.fromEntries(fd);
         if (!data.name?.trim()) throw new Error('Bitte gib einen Namen ein.');
         if (data.kind === 'person') data.icon = 'user';
-        if (canShare) data.shared = data.kind !== 'person' && !!fd.get('shared');
+        if (isShared(state.trip)) {
+          if (canShare) data.shared = data.kind !== 'person' && fd.get('shared') === '1';
+          data.by_family = (canShare ? data.shared : true) && !!fd.get('by_family');
+        }
         if (cat) {
           const { category } = await api('category.update', { id: cat.id, ...data });
-          Object.assign(cat, { name: category.name, kind: category.kind, icon: category.icon, shared: category.shared });
+          Object.assign(cat, { name: category.name, kind: category.kind, icon: category.icon, shared: category.shared, by_family: category.by_family });
         } else {
           const { category } = await api('category.create', { trip_id: state.trip.id, ...data });
           state.trip.categories.push(category);
@@ -2665,13 +2700,15 @@
     closeMenu();
     const catId = Number(btn.closest('[data-cat]').dataset.cat);
     const cat = state.trip.categories.find((c) => c.id === catId);
-    const st = catStats(cat);
+    const ours = cat.items.filter((i) => isOurs(cat, i)); // never tick off another family's section in bulk
+    const st = catStats({ items: ours });
     const menu = document.createElement('div');
     menu.className = 'menu';
     menu.setAttribute('role', 'menu');
     menu.innerHTML = `
       <button role="menuitem" type="button" data-cat-act="edit">${icon('pencil')}Bearbeiten</button>
       ${isShared(state.trip) && cat.own && cat.kind !== 'person' ? `<button role="menuitem" type="button" data-cat-act="common">${icon(cat.shared ? 'lock' : 'users')}${cat.shared ? 'Nur für eure Familie' : 'Gemeinsam mit allen'}</button>` : ''}
+      ${isCommon(cat) ? `<button role="menuitem" type="button" data-cat-act="sections">${icon('list-checks')}${cat.by_family ? 'Ohne Abschnitte' : 'Abschnitte je Familie'}</button>` : ''}
       <button role="menuitem" type="button" data-cat-act="all" ${!st.total || st.packed === st.total ? 'hidden' : ''}>${icon('check')}Alle als gepackt markieren</button>
       <button role="menuitem" type="button" data-cat-act="none" ${!st.packed ? 'hidden' : ''}>${icon('list-checks')}Häkchen entfernen</button>
       <hr>
@@ -2688,10 +2725,17 @@
       if (!act) return;
       closeMenu();
       if (act === 'edit') categoryDialog(cat);
+      if (act === 'sections') {
+        try {
+          const { category } = await api('category.update', { id: cat.id, name: cat.name, kind: cat.kind, icon: cat.icon, by_family: !cat.by_family });
+          cat.by_family = category.by_family;
+          renderTab(false);
+        } catch (err) { fail(err); }
+      }
       if (act === 'common') {
         try {
           const { category } = await api('category.update', { id: cat.id, name: cat.name, kind: cat.kind, icon: cat.icon, shared: !cat.shared });
-          cat.shared = category.shared;
+          cat.shared = category.shared; cat.by_family = category.by_family;
           renderTab(false);
           toast(cat.shared ? `„${cat.name}“ ist jetzt für alle Familien sichtbar` : `„${cat.name}“ sieht jetzt nur noch eure Familie`, { type: 'ok' });
         } catch (err) { fail(err); }
@@ -2701,7 +2745,7 @@
       if (act === 'delete') { categoryDialog(cat); dialog._dangerHandler(); }
       if (act === 'all' || act === 'none') {
         const target = act === 'all';
-        const changed = cat.items.filter((i) => i.packed !== target);
+        const changed = ours.filter((i) => i.packed !== target);
         changed.forEach((i) => { i.packed = target; refreshItem(i); });
         try { await Promise.all(changed.map((i) => api('item.update', { id: i.id, packed: target }))); }
         catch (err) { fail(err); }
@@ -2912,7 +2956,7 @@
       case 'tpl-into': case 'tpl-new': {
         const tplId = Number(t.dataset.tpl);
         const typed = a === 'tpl-new' ? $('#c-name')?.value.trim() : '';
-        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id, shared: !!$('#dialog [name=shared]')?.checked, ...(typed ? { name: typed } : {}) };
+        const payload = a === 'tpl-into' ? { template_id: tplId, category_id: dialog._tplTarget } : { template_id: tplId, trip_id: state.trip.id, shared: $('#dialog [name=shared]:checked')?.value === '1', by_family: !!$('#dialog [name=by_family]')?.checked, ...(typed ? { name: typed } : {}) };
         try {
           const res = await api('template.apply', payload);
           dialog.close();
@@ -3004,7 +3048,7 @@
 
   view.addEventListener('keydown', (e) => {
     const row = e.target.closest('[data-add-cat]');
-    if (row && e.key === 'Enter') { e.preventDefault(); addItem(Number(row.dataset.addCat), e.target); }
+    if (row && e.key === 'Enter') { e.preventDefault(); addItem(Number(row.dataset.addCat), e.target, Number(row.dataset.addFam)); }
     if (row && e.key === 'Escape') { e.target.value = ''; e.target.blur(); }
   });
   view.addEventListener('change', async (e) => {

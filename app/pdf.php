@@ -34,6 +34,19 @@ $itemsByCat = [];
 foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
     $itemsByCat[(int) $i['category_id']][] = $i;
 }
+// Common categories with a section per family: everyone's things first, then the own family, then the others.
+$families = array_column(trip_families($tripId), 'name', 'id');
+foreach ($cats as $c) {
+    $list = $itemsByCat[(int) $c['id']] ?? [];
+    if (!$c['shared'] || !$c['by_family'] || !$list) continue;
+    $sorted = [];
+    foreach (array_unique([0, $fid, ...array_keys($families)]) as $sec) {
+        foreach ($list as $i) {
+            if ((int) $i['family_id'] === $sec) $sorted[] = ['section' => $sec ? $families[$sec] : 'Für alle', 'mine' => !$sec || $sec === $fid] + $i;
+        }
+    }
+    $itemsByCat[(int) $c['id']] = $sorted;
+}
 $detailsByItem = [];
 foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY d.sort, d.id', [$tripId, $fid])->fetchAll() as $d) {
     $detailsByItem[(int) $d['item_id']][] = $d;
@@ -183,7 +196,7 @@ $pdf->Cell($W - 14, 6, tx(implode('   ·   ', $sub)), 0, 2);
 
 // progress text
 $total = 0; $packed = 0;
-foreach ($itemsByCat as $list) foreach ($list as $i) { $total++; $packed += (int) $i['packed']; }
+foreach ($itemsByCat as $list) foreach ($list as $i) if ($i['mine'] ?? true) { $total++; $packed += (int) $i['packed']; }
 $pdf->SetFont('Helvetica', 'B', 10);
 $pdf->SetXY($M + 7, $M + $bandH - 9);
 $toBuy = 0;
@@ -292,7 +305,17 @@ foreach ($cats as $c) {
         continue;
     }
 
+    $section = null;
     foreach ($items as $i) {
+        if (isset($i['section']) && $i['section'] !== $section) {
+            $section = $i['section'];
+            $ensure(6 + $lineH);
+            $pdf->SetXY($colX(), $y + 1);
+            $pdf->SetFont('Helvetica', 'B', 8);
+            $pdf->SetTextColor(120, 120, 120);
+            $pdf->Cell($colW, 4.5, tx(mb_strtoupper($section)));
+            $y += 6;
+        }
         $qty = item_qty($i, $days);
         $pdf->SetFont('Helvetica', 'B', 9);
         $qtyText = $qty !== '' ? tx($qty . (ctype_digit($qty) ? '×' : '')) : '';

@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -316,6 +316,12 @@ function migrations(string $prefix): array
         10 => [
             "ALTER TABLE {$p('categories')} ADD COLUMN shared TINYINT(1) NOT NULL DEFAULT 0 AFTER icon",
             "ALTER TABLE {$p('local_shop')} ADD COLUMN phase ENUM('local','before') NOT NULL DEFAULT 'local' AFTER meal_id",
+        ],
+        // Common categories can be split into one section per family (items.family_id, NULL = for everyone).
+        11 => [
+            "ALTER TABLE {$p('categories')} ADD COLUMN by_family TINYINT(1) NOT NULL DEFAULT 0 AFTER shared",
+            "ALTER TABLE {$p('items')} ADD COLUMN family_id INT UNSIGNED NULL AFTER category_id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_item_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE SET NULL",
         ],
     ];
 }
