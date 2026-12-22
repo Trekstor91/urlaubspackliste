@@ -369,6 +369,7 @@
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
           <div class="pass__actions">
             <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
+            <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
             <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
           </div>
           <div class="scene" aria-hidden="true">${SCENES[t.theme] || ''}</div>
@@ -1566,7 +1567,8 @@
           <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf einen Eintrag tippen.</p>
         </section>
         ${ideasPanel}</div>
-      </div>`}
+      </div>`}`;
+    /* Überblick aller Tage am Ende des Tagesplans, bis auf Weiteres abgeschaltet (zum Einschalten wieder ans Template anhängen):
       <section class="panel overview">
         <h3>${icon('calendar-days')}Überblick</h3>
         <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Programm</th></tr></thead><tbody>
@@ -1574,7 +1576,8 @@
           ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}${m.kids_title != null ? `<br><small>${esc(kidsLabel(m))}</small>` : ''}` : '<span class="muted">–</span>'}</td>`; }).join('')}
           <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}${actWho(a) ? ` <small>(${esc(actWho(a))})</small>` : ''}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
-      </section>`;
+      </section>
+    */
   }
 
   /** Scrolls the day strip and – on phones – the week to the selected day. */
@@ -1839,15 +1842,22 @@
     dialog._tplTarget = cat.id;
   }
   async function manageTemplates() {
-    let templates;
-    try { ({ templates } = await api('template.list')); } catch (err) { return fail(err); }
-    const body = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.icon || 'user')}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
+    let templates, trips;
+    const load = async () => { [{ templates }, { trip_templates: trips }] = await Promise.all([api('template.list'), api('trip_template.list')]); };
+    try { await load(); } catch (err) { return fail(err); }
+    const body = () => `<h3 class="divider-title">Ganze Urlaube</h3>${tripsHtml()}<h3 class="divider-title">Packlisten</h3>${listsHtml()}`;
+    const tripsHtml = () => trips.length ? `<ul class="user-list">${trips.map((x) => `<li><span class="cat__icon">${icon(THEME_ICON[x.theme] || 'luggage')}</span>
+      <span class="meta"><strong>${esc(x.name)}</strong><small>${esc([x.days && plural(x.days, 'Tag', 'Tage'), x.families.length ? `mit ${x.families.join(', ')}` : 'nur eure Familie', x.plan && 'mit Tagesplan'].filter(Boolean).join(' · '))}</small></span>
+      <button class="btn btn--ghost btn--sm" type="button" data-action="ttpl-use" data-tpl="${x.id}">Verwenden</button>
+      <button class="icon-btn icon-btn--danger" type="button" data-action="ttpl-del" data-tpl="${x.id}" data-name="${esc(x.name)}" aria-label="Vorlage ${esc(x.name)} löschen">${icon('trash-2')}</button></li>`).join('')}</ul>`
+      : '<p class="empty-mini">Noch keine. In einem Urlaub oben auf das Kopieren-Symbol tippen und „Als Vorlage speichern“ wählen.</p>';
+    const listsHtml = () => templates.length ? `<ul class="user-list">${templates.map((x) => `<li data-tplrow="${x.id}"><span class="cat__icon">${icon(x.icon || 'user')}</span><span class="meta"><strong>${esc(x.name)}</strong><small>${plural(x.count, 'Eintrag', 'Einträge')}</small></span>
       <button class="icon-btn icon-btn--danger" type="button" data-action="tpl-del" data-tpl="${x.id}" aria-label="Vorlage ${esc(x.name)} löschen">${icon('trash-2')}</button></li>`).join('')}</ul>`
       : '<p class="empty-mini">Noch keine Vorlagen. Im Menü einer Kategorie (•••) findest du „Als Vorlage speichern“.</p>';
-    openDialog({ title: 'Vorlagen', lead: 'Wiederverwendbare Listen. Fertig dabei sind Mann, Frau, Kleinkind und typische Sachlisten – eigene speicherst du im Menü einer Kategorie (•••).', submitLabel: null,
+    openDialog({ title: 'Vorlagen', lead: 'Ganze Urlaube und einzelne Packlisten zum Wiederverwenden. Eigene Packlisten speicherst du im Menü einer Kategorie (•••).', submitLabel: null,
       body: `<div id="tpl-manage">${body()}</div>`,
       extraFoot: `<button class="btn btn--ghost" type="button" data-action="tpl-defaults">${icon('refresh-cw', 'icon icon--sm')}<span>Standardvorlagen wiederherstellen</span></button>` });
-    dialog._tplRefresh = async () => { ({ templates } = await api('template.list')); $('#tpl-manage').innerHTML = body(); };
+    dialog._tplRefresh = async () => { await load(); $('#tpl-manage').innerHTML = body(); };
   }
 
   // ---------------------------------------------------------------- live sync
@@ -2671,25 +2681,82 @@
     });
   }
 
-  function tripDialog(trip = null, focusId = null) {
+  // ---------------------------------------------------------------- reusing a trip
+  function reuseDialog() {
+    openDialog({
+      title: 'Urlaub wiederverwenden',
+      lead: `„${state.trip.name}“ selbst bleibt unverändert.`,
+      submitLabel: null,
+      body: `<div class="picks">
+        <button class="pick" type="button" data-action="reuse-copy">${icon('calendar-days')}<span><strong>Auf neue Zeiten kopieren</strong><small>Legt gleich einen neuen Urlaub mit anderen Daten an</small></span></button>
+        <button class="pick" type="button" data-action="reuse-template">${icon('bookmark-plus')}<span><strong>Als Vorlage speichern</strong><small>Für später – auswählbar bei „Neuer Urlaub“</small></span></button>
+      </div>`,
+    });
+  }
+  function tripTemplateDialog() {
+    const t = state.trip;
+    openDialog({
+      title: 'Urlaub als Vorlage speichern',
+      lead: 'Merkt sich Reisedaten ohne Datum, Packliste und Aufgaben, so wie sie jetzt sind. Unterlagen und Häkchen gehören nicht dazu.',
+      submitLabel: 'Vorlage speichern',
+      body: `
+        <div class="field"><label for="tt-name">Name der Vorlage</label><input id="tt-name" name="name" maxlength="150" value="${esc(t.name)}" required></div>
+        ${isShared(t) ? `<div class="field"><span class="label">Beteiligte Familien</span><div class="radio-list">
+          <label><input type="radio" name="with_families" value="1" checked><span>Mit ${esc(otherFamilies(t))}<small>Beim Anlegen könnt ihr einzelne Familien noch abwählen</small></span></label>
+          <label><input type="radio" name="with_families" value=""><span>Nur eure Familie<small>Gemeinsame Listen und Pläne werden zu euren eigenen, was nur andere betrifft, entfällt</small></span></label>
+        </div></div>` : ''}
+        ${planCheck}`,
+      onSubmit: async (fd) => {
+        const data = { trip_id: t.id, ...Object.fromEntries(fd) };
+        let res = await api('trip_template.save', data);
+        if (res.exists) {
+          if (!window.confirm(`Es gibt schon eine Vorlage „${res.name}“. Überschreiben?`)) return true;
+          res = await api('trip_template.save', { ...data, overwrite: true });
+        }
+        toast(`Vorlage „${res.name}“ gespeichert – auswählbar bei „Neuer Urlaub“`, { type: 'ok' });
+      },
+    });
+  }
+  const planCheck = `<label class="check-row"><input type="checkbox" name="with_plan" value="1" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+    <span>Tagesplan übernehmen (Essen, Unternehmungen und Einkaufsliste am Urlaubsort)</span></label>`;
+  /** New trip, optionally prefilled from "trip:<id>" or "template:<id>"; keep = what was already entered. */
+  async function newTripDialog(from = '', keep = {}) {
+    const [type, id] = from.split(':');
+    try {
+      const [{ trip_templates: templates }, data] = await Promise.all([api('trip_template.list'), from ? api('trip.source', { [`from_${type}`]: Number(id) }) : null]);
+      tripDialog(null, null, { from, templates, keep, ...data });
+    } catch (err) { fail(err); }
+  }
+
+  function tripDialog(trip = null, focusId = null, src = null) {
     if (trip && !trip.organizer) return journeyDialog(trip, focusId);
     const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
-    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', arrive_by: '', key_pickup: '', key_pickup_note: '' };
-    const copyOpts = state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('');
-    let themeTouched = !!trip;
+    const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', arrive_by: '', key_pickup: '', key_pickup_note: '', ...src?.fields, ...src?.keep };
+    const option = (value, label) => `<option value="${value}" ${value === src.from ? 'selected' : ''}>${esc(label)}</option>`;
+    const sources = !src ? '' : (src.templates.length ? `<optgroup label="Vorlagen">${src.templates.map((x) => option(`template:${x.id}`, x.name)).join('')}</optgroup>` : '')
+      + (state.trips.length ? `<optgroup label="Bisherige Urlaube">${state.trips.map((x) => option(`trip:${x.id}`, [x.name, x.start_date && dateRange(x)].filter(Boolean).join(' · '))).join('')}</optgroup>` : '');
+    let themeTouched = !!trip || !!src?.from, endTouched = !!t.end_date;
     openDialog({
-      title: trip ? 'Urlaub bearbeiten' : 'Neuer Urlaub',
+      title: trip ? 'Urlaub bearbeiten' : src?.from.startsWith('trip:') ? 'Urlaub kopieren' : 'Neuer Urlaub',
       lead: trip ? '' : 'Name und Zeitraum reichen für den Anfang – alles andere geht auch später.',
       submitLabel: trip ? 'Speichern' : 'Urlaub anlegen',
       danger: trip ? { label: 'Löschen' } : null,
       extraFoot: trip ? `<button class="btn btn--ghost" type="button" data-action="trip-reset">${icon('list-checks', 'icon icon--sm')}<span>Häkchen zurücksetzen</span></button>` : '',
       body: `
+        ${sources ? `<div class="field"><label for="t-from">Übernehmen aus</label>
+          <select id="t-from"><option value="">Leer starten</option>${sources}</select>
+          ${src.from ? '<p class="field__hint">Packliste und Aufgaben kommen mit, alle Häkchen starten leer. Unterlagen bleiben beim alten Urlaub.</p>' : ''}</div>` : ''}
+        ${src?.families?.length ? `<div class="field"><span class="label">Wer fährt wieder mit?</span>
+          ${src.families.map((f) => `<label class="check-row check-row--tight"><input type="checkbox" name="family_ids" value="${f.id}" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>${esc(f.name)}</span></label>`).join('')}
+          <p class="field__hint">Angehakte Familien sind sofort dabei und sehen den neuen Urlaub. Ohne Häkchen fahrt ihr alleine, gemeinsame Listen gehören dann nur euch.</p></div>` : ''}
+        ${src?.has_plan ? planCheck : ''}
         <div class="field"><label for="t-name">Name</label><input id="t-name" name="name" required maxlength="150" value="${esc(t.name)}" placeholder="z. B. Sommer an der Ostsee"></div>
         <div class="field"><label for="t-dest">Reiseziel</label><input id="t-dest" name="destination" maxlength="150" value="${esc(t.destination || '')}" placeholder="z. B. Usedom"></div>
         <div class="grid-2">
           <div class="field"><label for="t-start">Abreise</label><input id="t-start" name="start_date" type="date" value="${esc(t.start_date || '')}"></div>
           <div class="field"><label for="t-end">Rückreise</label><input id="t-end" name="end_date" type="date" value="${esc(t.end_date || '')}"></div>
         </div>
+        ${src?.from && src.days ? `<p class="field__hint" style="margin:-8px 0 16px">Bisher ${plural(src.days, 'Tag', 'Tage')} – die Rückreise wird passend vorgeschlagen. Ist der neue Urlaub kürzer, entfällt das Essen der übrigen Tage und Unternehmungen wandern in die Ideen-Sammlung.</p>` : ''}
         ${trip && trip.start_date && trip.end_date && (isShared(trip) || fam(trip) !== trip) ? periodFields(trip, false) : ''}
         <div class="field"><span class="label" id="t-theme-l">Art des Urlaubs <span class="field__hint" style="font-weight:400">– bestimmt das Aussehen</span></span>
           <div class="world-pick" role="radiogroup" aria-labelledby="t-theme-l">
@@ -2709,13 +2776,20 @@
         <div class="field"><label for="t-key">Schlüssel abholen bei</label><input id="t-key" name="key_pickup" maxlength="255" value="${esc(t.key_pickup || '')}" placeholder="z. B. Vermietungsbüro, Hauptstraße 12, 17424 Heringsdorf" autocomplete="off"></div>
         <div class="field"><label for="t-keynote">Hinweis zur Schlüsselübergabe</label><input id="t-keynote" name="key_pickup_note" maxlength="255" value="${esc(t.key_pickup_note || '')}" placeholder="z. B. Mo–Sa 9–18 Uhr, Schlüsselbox Code im Postfach"></div>
         <h3 class="form-section">${icon('pencil')}Weiteres</h3>
-        ${!trip && copyOpts ? `<div class="field"><label for="t-copy">Liste übernehmen von</label>
-          <select id="t-copy" name="copy_from"><option value="">Leer starten</option>${copyOpts}</select>
-          <p class="field__hint">Übernimmt Kategorien, Einträge und Details – alle Häkchen starten leer.</p></div>` : ''}
         <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Parkplatz, WLAN, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
       onOpen: (form) => {
         bindPeriod(form);
         form.addEventListener('change', (e) => {
+          if (e.target.id === 't-from') {
+            // Entered dates stay, and so does the name unless it came from the previous choice.
+            const [name, start, end] = ['#t-name', '#t-start', '#t-end'].map((s) => $(s, form).value);
+            return newTripDialog(e.target.value, { ...(name && name !== src.fields?.name ? { name } : {}), start_date: start, end_date: end });
+          }
+          if (e.target.id === 't-end') endTouched = true;
+          if (e.target.id === 't-start' && src?.from && src.days && !endTouched && e.target.value) {
+            const end = parseD(e.target.value); end.setDate(end.getDate() + src.days - 1);
+            $('#t-end', form).value = isoD(end);
+          }
           if (e.target.name === 'theme') themeTouched = true;
           if (!themeTouched && (e.target.id === 't-dest' || e.target.id === 't-start')) {
             const w = suggestWorld($('#t-dest', form).value, $('#t-start', form).value);
@@ -2735,7 +2809,8 @@
           renderTrip({ animate: false });
           toast('Urlaub gespeichert', { type: 'ok' });
         } else {
-          const res = await api('trip.create', data);
+          const [type, id] = (src?.from || '').split(':');
+          const res = await api('trip.create', { ...data, family_ids: fd.getAll('family_ids').map(Number), ...(type ? { [`from_${type}`]: Number(id) } : {}) });
           state.trips = res.trips; state.trip = res.trip;
           history.pushState(null, '', `#/trip/${res.trip.id}`);
           renderTrip();
@@ -3609,7 +3684,15 @@
     const a = t.dataset.action;
     const itemId = Number(t.closest('[data-item]')?.dataset.item);
     switch (a) {
-      case 'trip-new': closeSidebar(); tripDialog(); break;
+      case 'trip-new': closeSidebar(); newTripDialog(); break;
+      case 'trip-reuse': reuseDialog(); break;
+      case 'reuse-copy': newTripDialog(`trip:${state.trip.id}`); break;
+      case 'reuse-template': tripTemplateDialog(); break;
+      case 'ttpl-use': newTripDialog(`template:${t.dataset.tpl}`); break;
+      case 'ttpl-del':
+        if (!window.confirm(`Vorlage „${t.dataset.name}“ löschen?`)) break;
+        try { await api('trip_template.delete', { id: Number(t.dataset.tpl) }); await dialog._tplRefresh?.(); } catch (err) { fail(err); }
+        break;
       case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
       case 'share': shareDialog(); break;
       case 'share-invite': case 'share-copy': case 'share-inv-del': case 'share-remove': case 'share-leave': shareAction(a, t); break;
