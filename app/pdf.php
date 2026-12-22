@@ -504,6 +504,12 @@ if ($withPlan && !$shopping) {
     $meals = q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no', [$tripId])->fetchAll();
     $acts = q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll();
     $actTime = fn(array $a) => $a['start_time'] ? substr($a['start_time'], 0, 5) . ($a['end_time'] ? '–' . substr($a['end_time'], 0, 5) : '') . ' ' : ($a['slot'] !== 'day' ? $slotName[$a['slot']] . ': ' : '');
+    $peopleNames = array_column(trip_people($tripId), 'name', 'id');
+    $actPeople = activity_people($tripId);
+    $actWho = function (array $a) use ($peopleNames, $actPeople): string { // nothing = everyone
+        $names = array_intersect_key($peopleNames, array_flip($actPeople[(int) $a['id']] ?? []));
+        return $names ? ' (' . implode(', ', $names) . ')' : '';
+    };
     $nDays = max((int) ($days ?? 0), (int) max([0, ...array_map(fn($m) => (int) $m['day_no'], $meals), ...array_map(fn($a) => (int) $a['day_no'], $acts)]));
     $pdf->AddPage('L');
     $LW = 297 - 2 * $M;
@@ -528,7 +534,7 @@ if ($withPlan && !$shopping) {
             $cells[] = $m ? (($m['meal_time'] ? substr($m['meal_time'], 0, 5) . ' ' : '') . ($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')
                 . ($m['kids_title'] !== null ? "\nKinder: " . ($m['kids_title'] ?: 'eigenes Menü') : '')) : '';
         }
-        $cells[] = implode("\n", array_map(fn($a) => $actTime($a) . $a['title'], array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
+        $cells[] = implode("\n", array_map(fn($a) => $actTime($a) . $a['title'] . $actWho($a), array_filter($acts, fn($a) => (int) $a['day_no'] === $k)));
         $wrapped = []; $maxL = 1;
         $pdf->SetFont('Helvetica', '', 8.8);
         foreach ($cols as $c => [, $w]) {
@@ -558,7 +564,7 @@ if ($withPlan && !$shopping) {
         $pdf->Cell($LW, 6, tx('Ideen ohne festen Tag'));
         $y += 7;
         $pdf->SetFont('Helvetica', '', 9.5);
-        foreach ($pdf->wrap(tx(implode('  ·  ', array_map(fn($a) => $a['title'] . ($a['bad_weather'] ? ' (auch bei Regen)' : ''), $ideas))), $LW) as $ln) {
+        foreach ($pdf->wrap(tx(implode('  ·  ', array_map(fn($a) => $a['title'] . $actWho($a) . ($a['bad_weather'] ? ' (auch bei Regen)' : ''), $ideas))), $LW) as $ln) {
             $pdf->SetXY($M, $y); $pdf->Cell($LW, 4.8, $ln); $y += 4.8;
         }
     }

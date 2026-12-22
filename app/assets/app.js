@@ -849,7 +849,7 @@
         const m = meals.find((x) => x.slot === slot);
         return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}${m.kids_title != null ? ` · ${esc(kidsLabel(m))}` : ''}</span></li>` : '';
       }).join('');
-      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}</span></li>`).join('')
+      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}${actWho(a) ? ` · ${esc(actWho(a))}` : ''}</span></li>`).join('')
         + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
       const rainNote = rainy(wd) && !acts.some((a) => a.bad_weather) ? `<span class="dcard__hint">${icon('cloud-rain', 'icon icon--xs')}Regen – Schlechtwetter-Idee?</span>` : '';
       return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
@@ -1150,6 +1150,15 @@
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
+  /** Everyone travelling along: the own person lists plus the names from the other families. */
+  const people = (t = state.trip) => {
+    const own = t.categories.filter((c) => c.kind === 'person').map((c) => ({ id: c.id, name: c.name, family_id: state.family.id }));
+    const all = [...own, ...(t.other_people || [])];
+    const rank = (p) => (t.families || []).findIndex((f) => f.id === p.family_id);
+    return isShared(t) ? all.sort((a, b) => rank(a) - rank(b)) : all;
+  };
+  /** Names of those taking part in an entry, '' = everyone. */
+  const actWho = (a) => (a.people?.length ? people().filter((p) => a.people.includes(p.id)).map((p) => p.name).join(', ') : '');
   const kidsLabel = (m) => `Kinder: ${m.kids_title || 'eigenes Menü'}`;
   const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1193,7 +1202,7 @@
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
       <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
         ${when ? `<span class="time-chip">${icon('clock', 'icon icon--xs')}${esc(when)}</span>` : ''}
-        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong><small>${[a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
+        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong><small>${[actWho(a), a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
       ${idea && n ? `<span class="crow__side"><select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></span>` : ''}
     </li>`;
   }
@@ -1251,13 +1260,16 @@
   function ttEvent(it, lo) {
     const kind = it.type === 'meal' ? 'meal' : it.a.kind;
     const name = it.type === 'meal' ? it.label : it.title;
-    const sub = it.type === 'meal' ? it.title : '';
+    const sub = it.type === 'meal' ? it.title : actWho(it.a);
     const timed = it.start !== null;
     const len = Math.max(30, it.dur);
-    return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
+    // Side by side in the week there is no room for names and time: initials instead, the grid shows the time.
+    const narrow = timed && it.cols > 1 && planView() === 'week';
+    const who = narrow && it.type === 'act' && sub ? people().filter((p) => it.a.people.includes(p.id)).map((p) => avatar(p.name, 'avatar--xs')).join('') : '';
+    return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
       ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
-      aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, sub].filter(Boolean).join(', '))}">
-      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${sub ? `<small>${escBreak(sub)}</small>` : ''}</button>`;
+      ${narrow ? `title="${esc([ttRange(it), name, sub].filter(Boolean).join(' · '))}"` : ''} aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, sub].filter(Boolean).join(', '))}">
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}${who}</span><strong>${escBreak(name)}</strong>${sub && !who ? `<small>${escBreak(sub)}</small>` : ''}</button>`;
   }
   function timetableHtml(t, n, day) {
     const week = planView() === 'week';
@@ -1533,7 +1545,7 @@
         <div class="overview__scroll"><table class="ovt"><thead><tr><th>Tag</th>${Object.values(MEAL_SLOT).map(([l]) => `<th>${l}</th>`).join('')}<th>Programm</th></tr></thead><tbody>
         ${Array.from({ length: n }, (_, i) => { const k = i + 1; return `<tr${k === day ? ' class="is-cur"' : ''}><th><button type="button" class="link-btn" data-action="plan-day" data-day="${k}">${esc(dayLabel(t, k))}</button></th>
           ${Object.keys(MEAL_SLOT).map((s) => { const m = p.meals.find((x) => x.day_no === k && x.slot === s); return `<td>${m ? `${m.time ? `<small class="num">${esc(m.time)}</small> ` : ''}${esc(m.title || (m.eat_out ? 'auswärts' : '–'))}${m.kids_title != null ? `<br><small>${esc(kidsLabel(m))}</small>` : ''}` : '<span class="muted">–</span>'}</td>`; }).join('')}
-          <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
+          <td>${p.activities.filter((a) => a.day_no === k).map((a) => `${a.start_time ? `<small class="num">${esc(a.start_time)}</small> ` : ''}${esc(a.title)}${actWho(a) ? ` <small>(${esc(actWho(a))})</small>` : ''}`).join(', ') || '<span class="muted">–</span>'}</td></tr>`; }).join('')}
         </tbody></table></div>
       </section>`;
   }
@@ -1671,7 +1683,10 @@
       return { title, start_time: toTime(start), end_time: toTime(Math.min(1439, start + dur)) };
     };
     const v = a || { ...suggest(kind), day_no: preset.day || currentPlanDay(t) };
-    const twins = a?.day_no ? plan().activities.filter((x) => x.id !== a.id && x.day_no && x.title === a.title && x.kind === a.kind).length : 0;
+    const twins = a?.day_no ? plan().activities.filter((x) => x.id !== a.id && x.day_no && x.title === a.title && x.kind === a.kind && String(x.people) === String(a.people)).length : 0;
+    const crew = people(t);
+    const chosen = crew.filter((p) => a?.people?.includes(p.id)).map((p) => p.id);
+    const whoChip = (p) => `<label><input type="checkbox" name="people" value="${p.id}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`;
     const check = (name, label, on = false) => `<label class="check-row"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>${label}</span></label>`;
     openDialog({
       title: isNew ? 'Neuer Eintrag' : a.title,
@@ -1681,6 +1696,9 @@
       body: `
         <div class="field"><span class="label">Art</span><div class="chip-radio" role="radiogroup" aria-label="Art">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<label><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${icon(ic)}${l}</span></label>`).join('')}</div></div>
         <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" type="text" maxlength="150" value="${esc(v.title)}" placeholder="z. B. Strandtag, Friseur, Oma anrufen" autocomplete="off" required></div>
+        ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="a-who"><span class="label" id="a-who">Wer ist dabei?</span>
+          <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
+          ${isShared(t) ? t.families.map((f) => { const own = crew.filter((p) => p.family_id === f.id); return own.length ? `<div class="who-fam"><small>${esc(f.name)}</small><div class="chip-radio">${own.map(whoChip).join('')}</div></div>` : ''; }).join('') : ''}</div>` : ''}
         <div class="field"><label for="a-day">Tag</label><select id="a-day" name="day_no"><option value="">Noch kein Tag (Ideen-Sammlung)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${v.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
         ${isNew && n > 1 ? `<div class="field">${check('every', `Jeden Urlaubstag einplanen (${n} Tage)`)}</div>` : ''}
         <div class="grid-2 grid-2--times">
@@ -1689,10 +1707,16 @@
         </div>
         <div class="field"><label for="a-notes">Notiz</label><textarea id="a-notes" name="notes" rows="2" maxlength="2000" placeholder="Treffpunkt, Preise, Adresse …">${esc(a?.notes || '')}</textarea></div>
         ${check('bad_weather', 'Geht auch bei Regen', a?.bad_weather)}
-        ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Uhrzeit, Löschen)`)}</div>` : ''}`,
+        ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Teilnehmer, Uhrzeit, Löschen)`)}</div>` : ''}`,
       onOpen: (form) => {
         const el = form.elements;
         form.addEventListener('change', (e) => {
+          // "Alle" and single people exclude each other; nobody ticked = everyone.
+          if (e.target.name === 'people_all' || e.target.name === 'people') {
+            const boxes = $$('[name="people"]', form);
+            if (e.target.name === 'people_all') boxes.forEach((b) => { b.checked = false; });
+            el.people_all.checked = !boxes.some((b) => b.checked);
+          }
           if (e.target.name === 'every') el.day_no.disabled = e.target.checked;
           if (e.target.name !== 'kind' || !isNew) return;
           // Suggestions follow the type as long as they were not changed by hand.
@@ -1707,6 +1731,7 @@
         if (fd.get('end_time') && fd.get('end_time') <= fd.get('start_time')) throw new Error('Das Ende liegt vor dem Beginn.');
         const every = !!fd.get('every');
         const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: fd.get('kind'), title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
+          ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}),
           ...(every ? { days: Array.from({ length: n }, (_, i) => i + 1) } : {}) });
         t.plan = res.plan;
         if (isNew && !every && fd.get('day_no')) { state.planDay = Number(fd.get('day_no')); state.planFor = t.id; }

@@ -170,3 +170,31 @@ function drop_organized_trip(int $tripId, int $fid): array
     unmark_common_if_alone($tripId);
     return $files;
 }
+
+/** Everyone travelling along (the person lists of all families of the trip, organizer first). */
+function trip_people(int $tripId): array
+{
+    $order = array_flip(array_column(trip_families($tripId), 'id'));
+    $people = array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'family_id' => (int) $r['family_id']],
+        q("SELECT id, name, family_id FROM {categories} WHERE trip_id = ? AND kind = 'person' ORDER BY sort, id", [$tripId])->fetchAll());
+    $people = array_values(array_filter($people, fn($p) => isset($order[$p['family_id']])));
+    usort($people, fn($a, $b) => $order[$a['family_id']] <=> $order[$b['family_id']]); // stable
+    return $people;
+}
+
+/** activity id => ids of the people taking part. Activities without an entry are for everyone. */
+function activity_people(int $tripId): array
+{
+    $by = [];
+    foreach (q("SELECT ap.activity_id, ap.category_id FROM {activity_persons} ap JOIN {activities} a ON a.id = ap.activity_id JOIN {categories} c ON c.id = ap.category_id AND c.trip_id = a.trip_id
+                WHERE a.trip_id = ? AND c.kind = 'person' ORDER BY ap.category_id", [$tripId])->fetchAll() as $r) {
+        $by[(int) $r['activity_id']][] = (int) $r['category_id'];
+    }
+    return $by;
+}
+
+function set_activity_people(int $activityId, array $people): void
+{
+    q('DELETE FROM {activity_persons} WHERE activity_id = ?', [$activityId]);
+    foreach ($people as $c) q('INSERT INTO {activity_persons} (activity_id, category_id) VALUES (?,?)', [$activityId, $c]);
+}

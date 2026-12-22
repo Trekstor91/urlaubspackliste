@@ -344,6 +344,8 @@ function trip_full(int $id): array
     $trip['plan'] = plan_for($id);
     $trip['stores'] = stores_for($id);
     $trip['families'] = trip_families($id);
+    // Names only, so that entries of the schedule can be planned for people of the other families, too.
+    $trip['other_people'] = array_values(array_filter(trip_people($id), fn($p) => $p['family_id'] !== fid()));
     $trip['memory'] = memory_list();
     $trip['fp'] = trip_fingerprint($id);
     return $trip;
@@ -367,6 +369,7 @@ function ingredient_lines(mixed $text): array
 /** Meal plan, shopping at the destination and activities of a trip. */
 function plan_for(int $tripId): array
 {
+    $people = activity_people($tripId);
     return [
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
@@ -380,6 +383,7 @@ function plan_for(int $tripId): array
             'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'kind' => $r['kind'], 'title' => $r['title'],
             'notes' => $r['notes'], 'bad_weather' => (bool) $r['bad_weather'], 'done' => (bool) $r['done'],
             'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
+            'people' => $people[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
     ];
 }
@@ -394,6 +398,24 @@ function act_slot_for(string $time): string
 function hm(?string $t): ?string
 {
     return $t ? substr($t, 0, 5) : null;
+}
+
+/** People chosen for a schedule entry, sorted by id; [] = everyone (also when all are ticked one by one). */
+function people_in(array $in, int $tripId): array
+{
+    $ids = array_values(array_unique(array_map('intval', (array) $in['people'])));
+    $all = array_column(trip_people($tripId), 'id');
+    if (array_diff($ids, $all)) throw new ApiError('Eine der gewählten Personen ist nicht mehr dabei. Bitte die Seite neu laden.');
+    sort($ids);
+    return count($ids) === count($all) ? [] : $ids;
+}
+
+/** Planned entries with the same title, type and people (e.g. the daily nap of one child). */
+function same_activities(int $tripId, string $title, string $kind, array $people): array
+{
+    $by = activity_people($tripId);
+    return array_values(array_filter(q('SELECT id, day_no FROM {activities} WHERE trip_id = ? AND title = ? AND kind = ? AND day_no IS NOT NULL', [$tripId, $title, $kind])->fetchAll(),
+        fn($r) => ($by[(int) $r['id']] ?? []) === $people));
 }
 
 function day_in(array $in, bool $nullable): ?int
@@ -446,6 +468,8 @@ function trip_fingerprint(int $id): string
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(dept,''),COALESCE(store_id,0),offer,COALESCE(offer_price,''),COALESCE(offer_from,''),COALESCE(offer_until,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(id,name))),0)) FROM {stores} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(day_no,0),kind,COALESCE(start_time,''),COALESCE(end_time,''),title))),0)) FROM {activities} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(ap.activity_id,'-',ap.category_id))),0)) FROM {activity_persons} ap JOIN {activities} a ON a.id = ap.activity_id WHERE a.trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(c.id,c.name))),0)) FROM {categories} c WHERE c.trip_id = t.id AND c.kind = 'person'),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
         t.family_id,
@@ -1050,25 +1074,29 @@ try {
             $old = $id ? q('SELECT * FROM {activities} WHERE id = ?', [$id])->fetch() : null;
             // Not sent by pages still open from before the update = keep it.
             $kind = in_array($in['kind'] ?? '', ACT_KINDS, true) ? $in['kind'] : ($old['kind'] ?? 'trip');
+            $oldPeople = $id ? (activity_people($tripId)[$id] ?? []) : [];
+            $people = array_key_exists('people', $in) ? people_in($in, $tripId) : $oldPeople;
             $vals = [day_in($in, true), $slot, $kind, $start, $end, str_in($in, 'title', 150, true, 'Der Titel'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
             if ($id) {
+                $twins = !empty($in['same']) ? same_activities($tripId, $old['title'], $old['kind'], $oldPeople) : [];
                 q('UPDATE {activities} SET day_no = ?, slot = ?, kind = ?, start_time = ?, end_time = ?, title = ?, notes = ?, bad_weather = ? WHERE id = ?', [...$vals, $id]);
                 // The same entry on the other days (e.g. the daily nap) follows; day and note stay individual.
-                if (!empty($in['same'])) {
-                    q('UPDATE {activities} SET slot = ?, kind = ?, start_time = ?, end_time = ?, title = ?, bad_weather = ? WHERE trip_id = ? AND day_no IS NOT NULL AND title = ? AND kind = ?',
-                        [$slot, $kind, $start, $end, $vals[5], $vals[7], $tripId, $old['title'], $old['kind']]);
+                foreach ($twins as $tw) {
+                    q('UPDATE {activities} SET slot = ?, kind = ?, start_time = ?, end_time = ?, title = ?, bad_weather = ? WHERE id = ?', [$slot, $kind, $start, $end, $vals[5], $vals[7], $tw['id']]);
+                    set_activity_people((int) $tw['id'], $people);
                 }
+                set_activity_people($id, $people);
             } else {
                 $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activities} WHERE trip_id = ?', [$tripId])->fetchColumn();
                 // days = plan the entry on several days at once; days that already have it are skipped.
                 $days = is_array($in['days'] ?? null) ? array_slice(array_values(array_unique(array_map(fn($d) => day_in(['day_no' => $d], false), $in['days']))), 0, 365) : null;
                 if ($days) {
-                    $have = array_map('intval', q('SELECT day_no FROM {activities} WHERE trip_id = ? AND title = ? AND kind = ? AND day_no IS NOT NULL', [$tripId, $vals[5], $kind])->fetchAll(PDO::FETCH_COLUMN));
-                    $days = array_diff($days, $have);
+                    $days = array_diff($days, array_map(fn($r) => (int) $r['day_no'], same_activities($tripId, $vals[5], $kind, $people)));
                 }
                 foreach ($days ?? [$vals[0]] as $d) {
                     $vals[0] = $d;
                     q('INSERT INTO {activities} (trip_id, day_no, slot, kind, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?,?)', [$tripId, ...$vals, $sort++]);
+                    set_activity_people((int) db()->lastInsertId(), $people);
                 }
             }
             out(['plan' => plan_for($tripId)]);
@@ -1092,7 +1120,7 @@ try {
             $tripId = plan_trip_of('activities', id_in($in));
             if (!empty($in['same'])) {
                 $a = q('SELECT title, kind FROM {activities} WHERE id = ?', [id_in($in)])->fetch();
-                q('DELETE FROM {activities} WHERE trip_id = ? AND day_no IS NOT NULL AND title = ? AND kind = ?', [$tripId, $a['title'], $a['kind']]);
+                foreach (same_activities($tripId, $a['title'], $a['kind'], activity_people($tripId)[id_in($in)] ?? []) as $tw) q('DELETE FROM {activities} WHERE id = ?', [$tw['id']]);
             }
             q('DELETE FROM {activities} WHERE id = ?', [id_in($in)]);
             out(['plan' => plan_for($tripId)]);

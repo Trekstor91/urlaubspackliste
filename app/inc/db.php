@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 16;
+const SCHEMA_VERSION = 17;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -362,6 +362,17 @@ function migrations(string $prefix): array
                 ADD COLUMN offer_from DATE NULL,
                 ADD COLUMN offer_until DATE NULL,
                 ADD CONSTRAINT {$p('fk_' . $table . '_store')} FOREIGN KEY (store_id) REFERENCES {$p('stores')}(id) ON DELETE SET NULL", ['local_shop', 'items']),
+        ],
+        // Who takes part in an entry of the schedule (categories of kind 'person'); no rows = everyone.
+        17 => [
+            "CREATE TABLE IF NOT EXISTS {$p('activity_persons')} (
+                activity_id INT UNSIGNED NOT NULL,
+                category_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (activity_id, category_id),
+                INDEX (category_id),
+                CONSTRAINT {$p('fk_ap_activity')} FOREIGN KEY (activity_id) REFERENCES {$p('activities')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_ap_category')} FOREIGN KEY (category_id) REFERENCES {$p('categories')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];
 }
