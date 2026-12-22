@@ -70,3 +70,33 @@ function shop_dept(string $text): string
     }
     return $best[0];
 }
+
+/** Stores of a trip, by name. They are common to all families taking part. */
+function stores_for(int $tripId): array
+{
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name']],
+        q('SELECT id, name FROM {stores} WHERE trip_id = ? ORDER BY name, id', [$tripId])->fetchAll());
+}
+
+/** Store and offer of an entry of {local_shop} or {items}, as sent to the app. */
+function purchase_shape(array $r): array
+{
+    return [
+        'store_id' => $r['store_id'] !== null ? (int) $r['store_id'] : null,
+        'offer' => $r['offer'] ? ['price' => $r['offer_price'] !== null ? (float) $r['offer_price'] : null, 'from' => $r['offer_from'], 'until' => $r['offer_until']] : null,
+    ];
+}
+
+/** "Angebot 1,99 € · 27.12.–31.12." for the PDF, or '' if the entry is no offer. */
+function offer_text(array $r): string
+{
+    if (!$r['offer']) return '';
+    $d = fn(string $v) => (new DateTimeImmutable($v))->format('j.n.');
+    $when = match (true) {
+        $r['offer_from'] && $r['offer_until'] => $r['offer_from'] === $r['offer_until'] ? 'am ' . $d($r['offer_from']) : $d($r['offer_from']) . '–' . $d($r['offer_until']),
+        (bool) $r['offer_from'] => 'ab ' . $d($r['offer_from']),
+        (bool) $r['offer_until'] => 'bis ' . $d($r['offer_until']),
+        default => '',
+    };
+    return 'Angebot' . ($r['offer_price'] !== null ? ' ' . number_format((float) $r['offer_price'], 2, ',', '.') . ' €' : '') . ($when ? ' · ' . $when : '');
+}

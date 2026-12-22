@@ -1493,6 +1493,20 @@ button.scope-btn:hover { color: var(--ink); }
 /* Shopping list by department, switching suggestions off */
 .shop-seg { margin: 4px 0 2px; justify-self: start; }
 .lgroup h4 small { font-weight: 500; letter-spacing: 0; }
+
+/* Stores and offers on the shopping lists */
+.stores { margin-top: 20px; }
+.stores .tpl-chips { margin-top: 10px; }
+.stores + .two-col { margin-top: 16px; }
+.offer { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; padding: 2px 8px; border-radius: 99px; background: var(--warn-soft); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.offer .icon { flex-shrink: 0; }
+.offer.is-soon { background: var(--bg-sunk); color: var(--ink-2); }
+.offer.is-late { background: var(--danger-soft); color: var(--danger); }
+.offer-fields { display: none; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; flex: 1 1 100%; grid-column: 1 / -1; }
+:is(.addbar, .offer-edit):has([name="offer"]:checked) .offer-fields { display: grid; }
+.offer-fields label { display: grid; gap: 4px; min-width: 0; font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.offer-fields input { width: 100%; min-width: 0; }
+.offer-edit { gap: 12px; }
 .tips-foot { margin-top: 10px; font-size: 13px; }
 
 /* ==========================================================================

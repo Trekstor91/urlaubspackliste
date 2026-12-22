@@ -998,6 +998,80 @@
   }
 
   // ---------------------------------------------------------------- shopping
+  const storeName = (id) => state.trip.stores.find((s) => s.id === id)?.name || '';
+  const priceFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
+  /** "1,99 € · bis 31. Dez." with the state of the offer: not yet valid, last day, expired. */
+  function offerHtml(o) {
+    if (!o) return '';
+    const from = parseD(o.from), until = parseD(o.until), now = today();
+    const d = (x) => dFmt.format(x);
+    let cls = '', when = '';
+    if (until && until < now) { cls = ' is-late'; when = `abgelaufen am ${d(until)}`; }
+    else if (from && from > now) { cls = ' is-soon'; when = !until ? `ab ${d(from)}` : o.from === o.until ? `nur am ${d(from)}` : `${d(from)} bis ${d(until)}`; }
+    else if (until) when = +until === +now ? 'nur noch heute' : `bis ${d(until)}`;
+    return `<span class="offer${cls}">${icon('tag', 'icon icon--xs')}${['Angebot', o.price != null && priceFmt.format(o.price), when].filter(Boolean).join(' · ')}</span>`;
+  }
+  const offerFields = (o = null) => `<label class="switch"><input type="checkbox" name="offer" ${o ? 'checked' : ''}><i></i>Angebot</label>
+      <div class="offer-fields">
+        <label>Preis (€)<input type="text" name="price" inputmode="decimal" maxlength="10" placeholder="1,99" value="${o?.price != null ? o.price.toFixed(2).replace('.', ',') : ''}"></label>
+        <label>Gültig ab<input type="date" name="from" value="${o?.from || ''}"></label>
+        <label>Gültig bis<input type="date" name="until" value="${o?.until || ''}"></label>
+      </div>`;
+  const offerFrom = (fd) => (fd.get('offer') ? { price: fd.get('price'), from: fd.get('from'), until: fd.get('until') } : null);
+  /** Store and offer in the forms for new entries; the store stays selected for the next one. */
+  const purchaseFields = (form) => {
+    const { stores } = state.trip;
+    const last = state.addStore?.[form];
+    return `${stores.length ? `<select name="store_id" aria-label="Laden"><option value="">Kein fester Laden</option>${stores.map((s) => `<option value="${s.id}" ${s.id === last ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}${offerFields()}`;
+  };
+  function purchaseFrom(fd, form) {
+    const store_id = Number(fd.get('store_id')) || null;
+    state.addStore = { ...state.addStore, [form]: store_id };
+    return { store_id, offer: offerFrom(fd) };
+  }
+  /** Store, offer and – at the destination – department of an entry; save(values) sends them. */
+  function purchaseDialog(name, entry, withDept, save) {
+    const { stores } = state.trip;
+    const chips = (field, list, cur) => `<div class="chip-radio" role="radiogroup" aria-label="${field === 'dept' ? 'Warengruppe' : 'Laden'}">${list.map(([k, l]) => `<label><input type="radio" name="${field}" value="${k}" ${String(k) === String(cur) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
+    openDialog({
+      title: 'Laden & Angebot', lead: name,
+      body: `<div class="field offer-edit">${offerFields(entry.offer)}</div>
+        <div class="field"><span class="label">Laden</span>${stores.length ? chips('store_id', [['', 'Kein fester Laden'], ...stores.map((s) => [s.id, s.name])], entry.store_id ?? '') : ''}
+          <input type="text" name="store_name" maxlength="60" placeholder="${stores.length ? 'Oder neuer Laden' : 'Neuer Laden'}, z. B. Edeka" aria-label="Neuer Laden"></div>
+        ${withDept ? `<div class="field"><span class="label">Warengruppe</span>${chips('dept', [['', 'Automatisch'], ...Object.entries(state.shopDepts)], entry.dept_set ? entry.dept : '')}</div>` : ''}`,
+      onSubmit: async (fd) => {
+        await save({ store_id: Number(fd.get('store_id')) || null, store_name: fd.get('store_name'), offer: offerFrom(fd), ...(withDept ? { dept: fd.get('dept') || null } : {}) });
+        renderTab(false);
+      },
+    });
+  }
+  function storeDialog(s) {
+    openDialog({
+      title: 'Laden bearbeiten', body: `<div class="field"><label for="store-name">Name</label><input id="store-name" type="text" name="name" maxlength="60" value="${esc(s.name)}" required></div>`,
+      danger: { label: 'Laden löschen' },
+      onSubmit: async (fd) => { state.trip.stores = (await api('store.save', { id: s.id, name: fd.get('name') })).stores; renderTab(false); },
+    });
+    dialog._dangerHandler = async () => {
+      try {
+        state.trip = (await api('store.delete', { id: s.id })).trip;
+        dialog.close(); renderTab(false);
+        toast(`„${s.name}“ gelöscht. Die Einträge bleiben auf der Liste.`);
+      } catch (err) { dialogError(err.message); }
+    };
+  }
+  function storesHtml(rows) {
+    const t = state.trip;
+    const open = (s) => rows.filter(({ i }) => i.store_id === s.id).length + plan().shop.filter((x) => x.store_id === s.id && !x.bought).length;
+    return `<section class="panel stores">
+      <h3>${icon('shopping-bag')}Läden</h3>
+      <p class="panel__lead">Für beide Einkaufslisten${isShared(t) ? ', gemeinsam für alle Familien' : ''}. Antippen zum Umbenennen oder Löschen.</p>
+      ${t.stores.length ? `<div class="tpl-chips">${t.stores.map((s) => `<button type="button" data-action="store-edit" data-id="${s.id}">${esc(s.name)} <small>${open(s)} offen</small></button>`).join('')}</div>` : ''}
+      <form class="addbar" data-form="store"><input name="name" maxlength="60" placeholder="z. B. Edeka, Aldi, Bäcker" aria-label="Neuer Laden" required>
+        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Laden hinzufügen</button></form>
+    </section>`;
+  }
+  /** Groups for the stores in use, entries without a store last: [name, entries]. */
+  const byStore = (list, idOf) => [...state.trip.stores.map((s) => [s.name, list.filter((x) => idOf(x) === s.id)]), ['Ohne festen Laden', list.filter((x) => !storeName(idOf(x)))]].filter(([, l]) => l.length);
   function shopHtml() {
     const t = state.trip;
     const rows = [];
@@ -1006,27 +1080,30 @@
     const days = tripDays(t);
     const buyRow = ({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
-        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${isCommon(c) && !(hasSections(c) && i.family_id) ? ' · gemeinsam, für alle Familien' : ''}</small></span>
-        <span class="crow__side"><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
-    return `<div class="two-col"><section class="panel">
+        <span class="crow__text"><strong>${esc(i.name)}${effQty(i, days) ? ` · ${esc(effQty(i, days))}${/^\d+$/.test(effQty(i, days)) ? '×' : ''}` : ''}</strong><small>${esc(c.name)}${isCommon(c) && !(hasSections(c) && i.family_id) ? ' · gemeinsam, für alle Familien' : ''}</small>${offerHtml(i.offer)}</span>
+        <span class="crow__side"><button class="icon-btn" type="button" data-action="shop-edit" aria-label="Laden und Angebot für ${esc(i.name)}" title="Laden & Angebot">${icon('pencil', 'icon icon--sm')}</button><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
+    const clist = (list) => `<ul class="clist">${list.map(buyRow).join('')}</ul>`;
+    const grouped = rows.some(({ i }) => i.store_id);
+    return `${storesHtml(rows)}<div class="two-col"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
       ${scopeHtml(false, 'jede Familie besorgt ihre Sachen selbst.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
-      ${rows.length ? `<ul class="clist">${rows.map(buyRow).join('')}</ul>`
+      ${rows.length ? (grouped ? byStore(rows, ({ i }) => i.store_id).map(([n, l]) => `<div class="lgroup"><h4><span>${esc(n)}</span></h4>${clist(l)}</div>`).join('') : clist(rows))
         : `<p class="empty-mini">Nichts zu kaufen. Markiere im Eintrag „Muss noch gekauft werden“ oder füge hier etwas hinzu.</p>`}
       <form class="addbar" data-form="shop">
         <input name="name" maxlength="150" placeholder="Was muss gekauft werden?" aria-label="Was muss gekauft werden?" required>
         <select name="category_id" aria-label="Kategorie">${own.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select>
+        ${purchaseFields('shop')}
         <button class="btn btn--sm btn--primary" type="submit" ${own.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
-      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'dept' ? '&group=dept' : ''}" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
+      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'day' ? '' : `&group=${shopGroup()}`}" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
     </section>${localShopHtml()}</div>`;
   }
-  const lshopRow = (s, where = null) => `<li class="crow${s.bought ? ' is-done' : ''}" data-lshop="${s.id}">
+  const lshopRow = (s, where = '', withStore = true) => `<li class="crow${s.bought ? ' is-done' : ''}" data-lshop="${s.id}">
       <button class="pack" type="button" role="checkbox" aria-checked="${s.bought}" aria-label="${esc(s.text)} gekauft" data-action="lshop-toggle"><span class="pack__box">${checkSvg}</span></button>
-      <span class="crow__text"><strong>${esc(s.text)}</strong>${s.kids || where ? `<small>${[where && esc(where), s.kids && 'Kindermenü'].filter(Boolean).join(' · ')}</small>` : ''}</span>
-      <span class="crow__side">${where !== null ? `<button class="icon-btn" type="button" data-action="lshop-dept" aria-label="Warengruppe von ${esc(s.text)} ändern" title="Warengruppe ändern">${icon('tag', 'icon icon--sm')}</button>` : ''}${s.meal_id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(s.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`}</span></li>`;
-  const shopGroup = () => { try { return localStorage.getItem('pl-shop-group') === 'dept' ? 'dept' : 'day'; } catch { return state.shopGroup || 'day'; } };
+      <span class="crow__text"><strong>${esc(s.text)}</strong>${((sub) => (sub ? `<small>${esc(sub)}</small>` : ''))([withStore && storeName(s.store_id), where, s.kids && 'Kindermenü'].filter(Boolean).join(' · '))}${offerHtml(s.offer)}</span>
+      <span class="crow__side"><button class="icon-btn" type="button" data-action="lshop-edit" aria-label="Laden, Angebot und Warengruppe für ${esc(s.text)}" title="Laden, Angebot & Warengruppe">${icon('pencil', 'icon icon--sm')}</button>${s.meal_id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(s.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`}</span></li>`;
+  const shopGroup = () => { let g; try { g = localStorage.getItem('pl-shop-group'); } catch { g = state.shopGroup; } return ['dept', 'store'].includes(g) ? g : 'day'; };
 
   // ---------------------------------------------------------------- todos
   function dueInfo(td) {
@@ -1642,13 +1719,6 @@
     };
   }
 
-  function shopDeptDialog(s) {
-    openDialog({
-      title: 'Warengruppe', lead: s.text,
-      body: `<div class="chip-radio" role="radiogroup" aria-label="Warengruppe">${[['', 'Automatisch'], ...Object.entries(state.shopDepts)].map(([k, l]) => `<label><input type="radio" name="dept" value="${k}" ${k === (s.dept_set ? s.dept : '') ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`,
-      onSubmit: async (fd) => { state.trip.plan = (await api('lshop.update', { id: s.id, dept: fd.get('dept') || null })).plan; renderTab(false); },
-    });
-  }
   function localShopHtml() {
     const t = state.trip;
     const p = plan();
@@ -1656,23 +1726,27 @@
     const groups = p.meals.filter((m) => p.shop.some((s) => s.meal_id === m.id)).map((m) => `
       <div class="lgroup"><h4><span>${esc(dayLabel(t, m.day_no))} · ${MEAL_SLOT[m.slot][0]}</span><button type="button" class="link-btn" data-action="meal-open" data-day="${m.day_no}" data-slot="${m.slot}">${esc(m.title || 'Mahlzeit')}</button></h4>
         <ul class="clist">${p.shop.filter((s) => s.meal_id === m.id).map((s) => lshopRow(s)).join('')}</ul></div>`).join('');
-    const byDept = shopGroup() === 'dept';
+    const mode = shopGroup();
     const from = (s) => { const m = p.meals.find((x) => x.id === s.meal_id); return m ? `${dayLabel(t, m.day_no)} · ${m.title || MEAL_SLOT[m.slot][0]}` : ''; };
     const dayOf = (s) => p.meals.find((m) => m.id === s.meal_id)?.day_no ?? 999;
-    const depts = !byDept ? '' : Object.entries(state.shopDepts).map(([k, label]) => {
+    const depts = mode !== 'dept' ? '' : Object.entries(state.shopDepts).map(([k, label]) => {
       const list = p.shop.filter((s) => s.dept === k).sort((a, b) => a.bought - b.bought || dayOf(a) - dayOf(b));
       return list.length ? `<div class="lgroup" data-dept="${k}"><h4><span>${esc(label)}</span><small>${list.filter((s) => s.bought).length}/${list.length}</small></h4><ul class="clist">${list.map((s) => lshopRow(s, from(s))).join('')}</ul></div>` : '';
     }).join('');
+    const deptRank = Object.keys(state.shopDepts);
+    const stores = mode !== 'store' ? '' : byStore(p.shop, (s) => s.store_id).map(([name, list]) => `<div class="lgroup"><h4><span>${esc(name)}</span><small>${list.filter((s) => s.bought).length}/${list.length}</small></h4>
+      <ul class="clist">${list.sort((a, b) => a.bought - b.bought || deptRank.indexOf(a.dept) - deptRank.indexOf(b.dept) || dayOf(a) - dayOf(b)).map((s) => lshopRow(s, from(s), false)).join('')}</ul></div>`).join('');
     const extra = p.shop.filter((s) => !s.meal_id);
     return `<section class="panel">
       <h3>${icon('utensils')}Am Urlaubsort einkaufen</h3>
       ${scopeHtml(true, 'alle Familien sehen diese Liste und haken hier ab.')}
       <p class="panel__lead">Aus dem Essensplan im Reiter „Tagesplan“, dazu eigene Einträge. ${p.shop.length ? `${open} von ${p.shop.length} noch offen.` : ''}</p>
-      ${p.shop.length ? `<div class="seg shop-seg" role="group" aria-label="Gruppieren">${[['day', 'Nach Tag'], ['dept', 'Nach Warengruppe']].map(([k, l]) => `<button type="button" data-action="shop-group" data-group="${k}" aria-pressed="${k === shopGroup()}">${l}</button>`).join('')}</div>` : ''}
-      ${byDept ? depts : groups}
-      ${!byDept && extra.length ? `<div class="lgroup"><h4><span>Außerdem</span></h4><ul class="clist">${extra.map((s) => lshopRow(s)).join('')}</ul></div>` : ''}
+      ${p.shop.length ? `<div class="seg shop-seg" role="group" aria-label="Gruppieren">${[['day', 'Nach Tag'], ['dept', 'Nach Warengruppe'], ['store', 'Nach Laden']].map(([k, l]) => `<button type="button" data-action="shop-group" data-group="${k}" aria-pressed="${k === mode}">${l}</button>`).join('')}</div>` : ''}
+      ${{ day: groups, dept: depts, store: stores }[mode]}
+      ${mode === 'day' && extra.length ? `<div class="lgroup"><h4><span>Außerdem</span></h4><ul class="clist">${extra.map((s) => lshopRow(s)).join('')}</ul></div>` : ''}
       ${!p.shop.length ? '<p class="empty-mini">Noch leer. Trage im Tagesplan Gerichte mit Zutaten ein oder füge hier etwas hinzu.</p>' : ''}
       <form class="addbar" data-form="lshop"><input name="text" maxlength="150" placeholder="z. B. Wasser, Kaffee, Brötchen" aria-label="Für den Einkauf vor Ort" required>
+        ${purchaseFields('lshop')}
         <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button></form>
       ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alle Häkchen zurücksetzen</button></div>' : ''}
     </section>`;
@@ -1875,7 +1949,7 @@
         onAction: async () => {
           try {
             const { item: re } = await api('item.create', { category_id: cat.id, family_id: item.family_id, name: item.name, quantity: item.quantity, per_day: item.per_day });
-            let { item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed, extra: item.extra, to_buy: item.to_buy });
+            let { item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed, extra: item.extra, to_buy: item.to_buy, offer: item.offer, store_id: storeName(item.store_id) ? item.store_id : null });
             for (const d of item.details) ({ item: restored } = await api('detail.create', { item_id: re.id, text: d.text }));
             cat.items.push(restored);
             renderTrip({ animate: false });
@@ -2623,7 +2697,7 @@
       onSubmit: async (fd) => {
         const f = fd.get('filter');
         const q = new URLSearchParams({ trip: t.id, filter: f === 'shopping' ? 'all' : f });
-        if (f === 'shopping') { q.set('mode', 'shopping'); if (shopGroup() === 'dept') q.set('group', 'dept'); }
+        if (f === 'shopping') { q.set('mode', 'shopping'); if (shopGroup() !== 'day') q.set('group', shopGroup()); }
         if (fd.get('docs')) q.set('docs', '1');
         if (fd.get('todos')) q.set('todos', '1');
         if (fd.get('plan')) q.set('plan', '1');
@@ -3559,7 +3633,17 @@
         try { localStorage.setItem('pl-shop-group', t.dataset.group); } catch { /* private mode */ }
         renderTab(false);
         break;
-      case 'lshop-dept': shopDeptDialog(plan().shop.find((x) => x.id === Number(t.closest('[data-lshop]').dataset.lshop))); break;
+      case 'lshop-edit': {
+        const s = plan().shop.find((x) => x.id === Number(t.closest('[data-lshop]').dataset.lshop));
+        if (s) purchaseDialog(s.text, s, true, async (values) => { const { plan: p, stores } = await api('lshop.update', { id: s.id, ...values }); Object.assign(state.trip, { plan: p, stores }); });
+        break;
+      }
+      case 'shop-edit': {
+        const { item } = findItem(Number(t.closest('[data-item]').dataset.item));
+        if (item) purchaseDialog(item.name, item, false, async (values) => { const { item: up, stores } = await api('item.update', { id: item.id, ...values }); Object.assign(item, up); state.trip.stores = stores; });
+        break;
+      }
+      case 'store-edit': { const s = state.trip.stores.find((x) => x.id === Number(t.dataset.id)); if (s) storeDialog(s); break; }
       case 'lshop-del': {
         try { state.trip.plan = (await api('lshop.delete', { id: Number(t.closest('[data-lshop]').dataset.lshop) })).plan; renderTab(false); } catch (err) { fail(err); }
         break;
@@ -3726,10 +3810,15 @@
           const name = String(fd.get('name') || '').trim(); if (!name) break;
           const cat = t.categories.find((c) => c.id === Number(fd.get('category_id')));
           if (!cat) break;
-          const { item } = await api('item.create', { category_id: cat.id, name });
-          cat.items.push((await api('item.update', { id: item.id, to_buy: true })).item);
+          const { item } = await api('item.create', { category_id: cat.id, name, to_buy: true, ...purchaseFrom(fd, 'shop') });
+          cat.items.push(item);
           renderTab(false); syncNavCounts();
           $('[data-form="shop"] input[name=name]')?.focus();
+          break;
+        }
+        case 'store': {
+          t.stores = (await api('store.save', { trip_id: t.id, name: fd.get('name') })).stores;
+          renderTab(false); $('[data-form="store"] input[name=name]')?.focus();
           break;
         }
         case 'todo': {
@@ -3749,7 +3838,7 @@
           break;
         }
         case 'lshop': {
-          t.plan = (await api('lshop.add', { trip_id: t.id, text: fd.get('text') })).plan;
+          t.plan = (await api('lshop.add', { trip_id: t.id, text: fd.get('text'), ...purchaseFrom(fd, 'lshop') })).plan;
           renderTab(false); $('[data-form="lshop"] input[name=text]')?.focus();
           break;
         }

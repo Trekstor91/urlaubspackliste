@@ -7,7 +7,7 @@ require __DIR__ . '/lib/fpdf/fpdf.php';
 
 /*
  * PDF export of a packing list.
- *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&plan=1][&mode=shopping][&download=1]
+ *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&plan=1][&mode=shopping[&group=dept|store]][&download=1]
  */
 
 require_login();
@@ -272,6 +272,20 @@ $ensure = function (float $h) use (&$y, &$col, &$top, $bottom, $pdf, $M) {
 };
 
 $lineH = 5.2;
+$storeNames = array_column(stores_for($tripId), 'name', 'id');
+// Store and offer below an entry of the shopping lists
+$purchaseLine = function (array $r, bool $withStore = true) use (&$y, $pdf, $ensure, $colX, $colW, $storeNames): void {
+    $text = implode(' · ', array_filter([$withStore ? $storeNames[$r['store_id']] ?? '' : '', offer_text($r)]));
+    if ($text === '') return;
+    $pdf->SetFont('Helvetica', '', 7.5);
+    $pdf->SetTextColor(130, 130, 130);
+    foreach ($pdf->wrap(tx($text), $colW - 7) as $ln) {
+        $ensure(3.8);
+        $pdf->SetXY($colX() + 6, $y - 0.8);
+        $pdf->Cell($colW - 6, 3.8, $ln);
+        $y += 3.4;
+    }
+};
 foreach ($cats as $c) {
     $items = $itemsByCat[(int) $c['id']] ?? [];
     if ($shopping) $items = array_values(array_filter($items, fn($i) => (int) $i['to_buy'] === 1 && ($i['mine'] ?? true)));
@@ -349,6 +363,7 @@ foreach ($cats as $c) {
             $pdf->Cell($colW - 6, 3.8, tx(implode(' · ', $hint)));
             $y += 3.2;
         }
+        if ($shopping) $purchaseLine($i);
         foreach ($detailsByItem[(int) $i['id']] ?? [] as $d) {
             $pdf->SetFont('Helvetica', '', 8.8);
             $dl = $pdf->wrap(tx($d['text']), $colW - 12);
@@ -388,12 +403,17 @@ $localShop = [];
 if ($shopping) {
     $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
                     WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.kids, s.sort, s.id', [$tripId])->fetchAll();
-    $byDept = ($_GET['group'] ?? '') === 'dept'; // by department instead of by day
-    if ($byDept) {
+    $byDept = ($_GET['group'] ?? '') === 'dept'; // by department or store instead of by day
+    $byStore = ($_GET['group'] ?? '') === 'store';
+    if ($byDept || $byStore) {
         foreach ($localShop as &$ls) $ls['dept'] = isset(SHOP_DEPTS[(string) $ls['dept']]) ? $ls['dept'] : shop_dept($ls['text']);
         unset($ls);
         $rank = array_flip(array_keys(SHOP_DEPTS));
         usort($localShop, fn($a, $b) => $rank[$a['dept']] <=> $rank[$b['dept']]); // stable: keeps the days in order
+    }
+    if ($byStore) {
+        $rank = array_flip(array_keys($storeNames)); // within a store the departments stay in order
+        usort($localShop, fn($a, $b) => ($rank[$a['store_id']] ?? PHP_INT_MAX) <=> ($rank[$b['store_id']] ?? PHP_INT_MAX));
     }
     if ($localShop) {
         $ensure(9 + $lineH);
@@ -407,7 +427,7 @@ if ($shopping) {
         $y += 9.2;
         $group = null;
         foreach ($localShop as $ls) {
-            $g = $byDept ? SHOP_DEPTS[$ls['dept']] : ($ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem');
+            $g = $byStore ? ($storeNames[$ls['store_id']] ?? 'Ohne festen Laden') : ($byDept ? SHOP_DEPTS[$ls['dept']] : ($ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem'));
             if ($g !== $group) {
                 $group = $g;
                 $ensure(6 + $lineH);
@@ -425,6 +445,7 @@ if ($shopping) {
             $pdf->SetTextColor(...($ls['bought'] ? [140, 140, 140] : [25, 35, 45]));
             foreach ($lines as $k => $ln) { $pdf->SetXY($x + 6, $y + $k * $lineH); $pdf->Cell($colW - 6, $lineH, $ln); }
             $y += count($lines) * $lineH + 0.6;
+            $purchaseLine($ls, !$byStore);
         }
     }
 }

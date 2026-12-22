@@ -82,6 +82,58 @@ function is_daily_clothing(string $name): bool
     return (bool) preg_match('/(?<!\p{L})(socke[n]?|strümpfe|strumpf|strumpfhose[n]?|kniestrümpfe|unterhose[n]?|unterhemd(en)?|unterwäsche|slips?|boxershorts|panties|t-?shirts?|shirts?|tops?|tanktops?|bodys?|bhs?)(?!\p{L})/iu', $name);
 }
 
+/** Price such as "1,99", "1.99 €" or "2". */
+function price_in(array $in, string $key): ?string
+{
+    $v = preg_replace('/\s|€/u', '', (string) ($in[$key] ?? ''));
+    if ($v === '') {
+        return null;
+    }
+    if (!preg_match('/^\d{1,5}([.,]\d{1,2})?$/', $v)) {
+        throw new ApiError('Bitte den Preis so eingeben: 1,99');
+    }
+    return str_replace(',', '.', $v);
+}
+
+/**
+ * Columns for store and offer of a shopping list entry; only what was sent is changed.
+ *   store_id    store of the trip or null
+ *   store_name  instead: store by name, created if the trip does not have it yet
+ *   offer       null = no offer, or {price, from, until} (each optional)
+ */
+function purchase_in(array $in, int $tripId): array
+{
+    $cols = [];
+    if (array_key_exists('offer', $in)) {
+        $o = is_array($in['offer']) ? $in['offer'] : null;
+        $cols = ['offer' => $o === null ? 0 : 1, 'offer_price' => $o ? price_in($o, 'price') : null, 'offer_from' => $o ? date_in($o, 'from') : null, 'offer_until' => $o ? date_in($o, 'until') : null];
+        if ($cols['offer_from'] && $cols['offer_until'] && $cols['offer_until'] < $cols['offer_from']) {
+            throw new ApiError('Das Angebot endet vor seinem Beginn.');
+        }
+    }
+    $name = str_in($in, 'store_name', 60, false, 'Der Laden');
+    if ($name !== null) {
+        $cols['store_id'] = store_id_for($tripId, $name) ?? add_store($tripId, $name);
+    } elseif (array_key_exists('store_id', $in)) {
+        $cols['store_id'] = $in['store_id'] ? id_in($in, 'store_id') : null;
+        if ($cols['store_id'] && !q('SELECT 1 FROM {stores} WHERE id = ? AND trip_id = ?', [$cols['store_id'], $tripId])->fetchColumn()) {
+            throw new ApiError('Diesen Laden gibt es nicht (mehr).', 404);
+        }
+    }
+    return $cols;
+}
+
+function store_id_for(int $tripId, string $name): ?int
+{
+    return ((int) q('SELECT id FROM {stores} WHERE trip_id = ? AND name = ?', [$tripId, $name])->fetchColumn()) ?: null;
+}
+
+function add_store(int $tripId, string $name): int
+{
+    q('INSERT INTO {stores} (trip_id, name) VALUES (?,?)', [$tripId, $name]);
+    return (int) db()->lastInsertId();
+}
+
 // ---------- Family guards ----------
 // Packing categories and to-dos (unless marked as common), documents, templates and memory belong to exactly one family.
 // Meals, shopping at the destination and activities belong to the trip and all families taking part (see inc/trips.php).
@@ -150,7 +202,7 @@ function todo_trip(int $id): int
     return (int) $td['trip_id'];
 }
 
-/** Trip id of a row of the shared plan (meals, local_shop, activities) – any family of the trip may use it. */
+/** Trip id of a row of the shared plan (meals, local_shop, stores, activities) – any family of the trip may use it. */
 function plan_trip_of(string $table, int $id): int
 {
     $t = q("SELECT trip_id FROM {{$table}} WHERE id = ?", [$id])->fetchColumn();
@@ -238,7 +290,7 @@ function item_shape(array $i, array $details = []): array
         'to_buy' => (bool) ($i['to_buy'] ?? false),
         'forgotten' => (bool) ($i['forgotten'] ?? false),
         'details' => $details,
-    ];
+    ] + purchase_shape($i);
 }
 
 function detail_shape(array $d): array
@@ -290,6 +342,7 @@ function trip_full(int $id): array
     $trip['documents'] = $trip['docs_locked'] ? [] : docs_for_trip(fid(), $id);
     $trip['todos'] = todos_for($id);
     $trip['plan'] = plan_for($id);
+    $trip['stores'] = stores_for($id);
     $trip['families'] = trip_families($id);
     $trip['memory'] = memory_list();
     $trip['fp'] = trip_fingerprint($id);
@@ -322,7 +375,7 @@ function plan_for(int $tripId): array
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'kids' => (bool) $r['kids'], 'text' => $r['text'], 'bought' => (bool) $r['bought'],
             'dept' => $r['dept'] ?? shop_dept($r['text']), 'dept_set' => $r['dept'] !== null,
-        ], q('SELECT * FROM {local_shop} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll()),
+        ] + purchase_shape($r), q('SELECT * FROM {local_shop} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll()),
         'activities' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'kind' => $r['kind'], 'title' => $r['title'],
             'notes' => $r['notes'], 'bad_weather' => (bool) $r['bad_weather'], 'done' => (bool) $r['done'],
@@ -384,13 +437,14 @@ function trip_fingerprint(int $id): string
 {
     $f = fid();
     $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0),'-',i.category_id,'-',i.sort))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0),'-',i.category_id,'-',i.sort,'-',COALESCE(i.store_id,0),i.offer,COALESCE(i.offer_price,''),COALESCE(i.offer_from,''),COALESCE(i.offer_until,'')))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind,c.shared,c.by_family,c.family_id))),0)) FROM {categories} c WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(id*(1+shared)),0)) FROM {todos} WHERE trip_id = t.id AND (family_id = $f OR shared = 1)),
         COALESCE(t.departure_time, ''),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(CRC32(CONCAT(id,'-',day_no,slot,title,COALESCE(kids_title,''),COALESCE(meal_time,'')))),0)) FROM {meals} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT(id,COALESCE(dept,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(dept,''),COALESCE(store_id,0),offer,COALESCE(offer_price,''),COALESCE(offer_from,''),COALESCE(offer_until,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(id,name))),0)) FROM {stores} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(day_no,0),kind,COALESCE(start_time,''),COALESCE(end_time,''),title))),0)) FROM {activities} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
@@ -940,16 +994,17 @@ try {
         case 'lshop.add': {
             $tripId = id_in($in, 'trip_id');
             trip_row($tripId);
-            $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {local_shop} WHERE trip_id = ?', [$tripId])->fetchColumn();
-            q('INSERT INTO {local_shop} (trip_id, text, sort) VALUES (?,?,?)', [$tripId, str_in($in, 'text', 150, true, 'Der Eintrag'), $sort]);
-            out(['plan' => plan_for($tripId)]);
+            $row = ['trip_id' => $tripId, 'text' => str_in($in, 'text', 150, true, 'Der Eintrag'), 'sort' => next_sort('local_shop', 'trip_id', $tripId)] + purchase_in($in, $tripId);
+            q('INSERT INTO {local_shop} (' . implode(', ', array_keys($row)) . ') VALUES (?' . str_repeat(',?', count($row) - 1) . ')', array_values($row));
+            out(['plan' => plan_for($tripId), 'stores' => stores_for($tripId)]);
         }
 
         case 'lshop.update': {
             $tripId = plan_trip_of('local_shop', id_in($in));
             if (array_key_exists('bought', $in)) q('UPDATE {local_shop} SET bought = ? WHERE id = ?', [!empty($in['bought']) ? 1 : 0, id_in($in)]);
             if (array_key_exists('dept', $in)) q('UPDATE {local_shop} SET dept = ? WHERE id = ?', [isset(SHOP_DEPTS[(string) $in['dept']]) ? $in['dept'] : null, id_in($in)]);
-            out(['plan' => plan_for($tripId)]);
+            if ($cols = purchase_in($in, $tripId)) q('UPDATE {local_shop} SET ' . implode(' = ?, ', array_keys($cols)) . ' = ? WHERE id = ?', [...array_values($cols), id_in($in)]);
+            out(['plan' => plan_for($tripId), 'stores' => stores_for($tripId)]);
         }
 
         case 'lshop.delete': {
@@ -963,6 +1018,24 @@ try {
             trip_row($tripId);
             q('UPDATE {local_shop} SET bought = 0 WHERE trip_id = ?', [$tripId]);
             out(['plan' => plan_for($tripId)]);
+        }
+
+        case 'store.save': { // without id = new store
+            $id = !empty($in['id']) ? id_in($in) : null;
+            $tripId = $id ? plan_trip_of('stores', $id) : id_in($in, 'trip_id');
+            trip_row($tripId);
+            $name = str_in($in, 'name', 60, true, 'Der Laden');
+            $same = store_id_for($tripId, $name);
+            if ($same && $same !== $id) throw new ApiError("„{$name}“ steht schon in der Liste der Läden.");
+            if ($id) q('UPDATE {stores} SET name = ? WHERE id = ?', [$name, $id]);
+            else add_store($tripId, $name);
+            out(['stores' => stores_for($tripId)]);
+        }
+
+        case 'store.delete': { // its entries stay, without a store
+            $tripId = plan_trip_of('stores', id_in($in));
+            q('DELETE FROM {stores} WHERE id = ?', [id_in($in)]);
+            out(['trip' => trip_full($tripId)]);
         }
 
         case 'activity.save': {
@@ -1075,14 +1148,15 @@ try {
 
         case 'item.create': {
             $catId = id_in($in, 'category_id');
-            cat_trip($catId);
+            $tripId = cat_trip($catId);
             $name = str_in($in, 'name', 150, true, 'Der Name');
             $qty = str_in($in, 'quantity', 30, false, 'Die Menge');
             // Daily-worn clothing counts per day automatically, unless a total was typed ("14 Socken") or per_day was given.
             $perDay = array_key_exists('per_day', $in) ? (!empty($in['per_day']) ? 1 : 0) : (($qty === null || $qty === '') && is_daily_clothing($name) ? 1 : 0);
-            q('INSERT INTO {items} (category_id, family_id, name, quantity, per_day, sort) VALUES (?,?,?,?,?,?)',
-                [$catId, item_section($in, $catId), $name, $qty, $perDay, next_sort('items', 'category_id', $catId)]);
-            out(['item' => item_full((int) db()->lastInsertId())]);
+            $row = ['category_id' => $catId, 'family_id' => item_section($in, $catId), 'name' => $name, 'quantity' => $qty, 'per_day' => $perDay,
+                'to_buy' => !empty($in['to_buy']) ? 1 : 0, 'sort' => next_sort('items', 'category_id', $catId)] + purchase_in($in, $tripId);
+            q('INSERT INTO {items} (' . implode(', ', array_keys($row)) . ') VALUES (?' . str_repeat(',?', count($row) - 1) . ')', array_values($row));
+            out(['item' => item_full((int) db()->lastInsertId()), 'stores' => stores_for($tripId)]);
         }
 
         case 'item.update': {
@@ -1115,11 +1189,13 @@ try {
             if (array_key_exists('family_id', $in) || (isset($newCat) && $newCat !== $cur['category_id'])) {
                 $fields[] = 'family_id=?'; $params[] = item_section($in, $newCat ?? $cur['category_id']);
             }
+            $tripId = item_trip($id);
+            foreach (purchase_in($in, $tripId) as $col => $v) { $fields[] = "$col=?"; $params[] = $v; }
             if ($fields) {
                 $params[] = $id;
                 q('UPDATE {items} SET ' . implode(',', $fields) . ' WHERE id=?', $params);
             }
-            out(['item' => item_full($id)]);
+            out(['item' => item_full($id), 'stores' => stores_for($tripId)]);
         }
 
         // Drag & drop: puts an item into a category/section; ids = all items of that category in their new order.
