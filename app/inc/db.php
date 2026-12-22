@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -311,6 +311,11 @@ function migrations(string $prefix): array
                 ADD CONSTRAINT {$p('fk_todo_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
             "UPDATE {$p('categories')} c JOIN {$p('trips')} t ON t.id = c.trip_id SET c.family_id = t.family_id",
             "UPDATE {$p('todos')} x JOIN {$p('trips')} t ON t.id = x.trip_id SET x.family_id = t.family_id",
+        ],
+        // Shared trips: categories marked as common, and a common shopping list before departure.
+        10 => [
+            "ALTER TABLE {$p('categories')} ADD COLUMN shared TINYINT(1) NOT NULL DEFAULT 0 AFTER icon",
+            "ALTER TABLE {$p('local_shop')} ADD COLUMN phase ENUM('local','before') NOT NULL DEFAULT 'local' AFTER meal_id",
         ],
     ];
 }

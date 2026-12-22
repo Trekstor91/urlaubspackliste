@@ -5,7 +5,8 @@ declare(strict_types=1);
  * Trips shared by several families.
  *
  * trips.family_id is the organizing family; every further family has a row in {trip_families}.
- *   Shared:     name, dates, destination, accommodation, meals, shopping at the destination, activities.
+ *   Shared:     name, dates, destination, accommodation, meals, common shopping lists, activities and
+ *               packing categories marked as common (categories.shared; family_id = who may unmark or delete them).
  *   Per family: packing list (categories.family_id), to-dos (todos.family_id), documents (documents.family_id)
  *               and the fields below (the organizer's are stored in {trips}, the others' in {trip_families}).
  */
@@ -67,9 +68,23 @@ function find_trip_invite(string $code): ?array
               WHERE i.code = ? AND i.expires_at > NOW() AND i.uses < i.max_uses', [$code])->fetch() ?: null;
 }
 
+/** Common categories stay with the trip: they pass from a leaving family to another one. */
+function pass_on_common_categories(int $tripId, int $from, int $to): void
+{
+    q('UPDATE {categories} SET family_id = ? WHERE trip_id = ? AND family_id = ? AND shared = 1', [$to, $tripId, $from]);
+}
+
+/** With only one family left nothing is common any more (nor suddenly visible to a family joining later). */
+function unmark_common_if_alone(int $tripId): void
+{
+    if (!q('SELECT 1 FROM {trip_families} WHERE trip_id = ? LIMIT 1', [$tripId])->fetchColumn()) {
+        q('UPDATE {categories} SET shared = 0 WHERE trip_id = ?', [$tripId]);
+    }
+}
+
 /**
  * A family leaves a trip organized by another one. Its packing list, to-dos and documents
- * move into a trip of its own, so nothing is lost. Returns the id of that trip.
+ * move into a trip of its own, so nothing is lost; common categories stay. Returns the id of that trip.
  */
 function detach_family_trip(int $tripId, int $fid): int
 {
@@ -81,10 +96,12 @@ function detach_family_trip(int $tripId, int $fid): int
     q('INSERT INTO {trips} (family_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ')',
         [$fid, ...array_map(fn($c) => $t[$c], $cols)]);
     $new = (int) db()->lastInsertId();
+    pass_on_common_categories($tripId, $fid, (int) $t['family_id']);
     foreach (['categories', 'todos', 'documents'] as $table) {
         q("UPDATE {{$table}} SET trip_id = ? WHERE trip_id = ? AND family_id = ?", [$new, $tripId, $fid]);
     }
     q('DELETE FROM {trip_families} WHERE trip_id = ? AND family_id = ?', [$tripId, $fid]);
+    unmark_common_if_alone($tripId);
     return $new;
 }
 
@@ -101,6 +118,7 @@ function drop_organized_trip(int $tripId, int $fid): array
         q('DELETE FROM {trips} WHERE id = ? AND family_id = ?', [$tripId, $fid]);
         return $files;
     }
+    pass_on_common_categories($tripId, $fid, (int) $next['family_id']);
     foreach (['categories', 'todos', 'documents'] as $table) {
         q("DELETE FROM {{$table}} WHERE trip_id = ? AND family_id = ?", [$tripId, $fid]);
     }
@@ -108,5 +126,6 @@ function drop_organized_trip(int $tripId, int $fid): array
     q('DELETE FROM {trip_families} WHERE trip_id = ? AND family_id = ?', [$tripId, $next['family_id']]);
     q('UPDATE {trips} SET family_id = ? WHERE id = ?', [$next['family_id'], $tripId]);
     set_family_trip_fields($tripId, (int) $next['family_id'], $next);
+    unmark_common_if_alone($tripId);
     return $files;
 }
