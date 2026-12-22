@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -337,6 +337,10 @@ function migrations(string $prefix): array
                 FROM {$p('local_shop')} s JOIN {$p('trips')} t ON t.id = s.trip_id WHERE s.phase = 'before'",
             "DELETE FROM {$p('local_shop')} WHERE phase = 'before'",
             "ALTER TABLE {$p('local_shop')} DROP COLUMN phase",
+        ],
+        // Department chosen by hand for grouping the shopping list (NULL = assigned by name, see inc/shop.php).
+        14 => [
+            "ALTER TABLE {$p('local_shop')} ADD COLUMN dept VARCHAR(20) NULL AFTER text",
         ],
     ];
 }

@@ -1447,3 +1447,50 @@ button.scope-btn:hover { color: var(--ink); }
 .pass__actions { gap: 8px; z-index: 3; }
 .pass__actions .icon-btn { background: var(--surface); color: var(--ink); border: 1px solid var(--line-strong); box-shadow: 0 2px 8px rgb(0 0 0 / .18); backdrop-filter: none; }
 .pass__actions .icon-btn:hover { background: var(--bg-sunk); color: var(--ink); }
+
+/* Several documents at once: overview with the details of each file */
+.dialog--wide { width: min(820px, calc(100vw - 24px)); }
+.batch { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; }
+.batch__row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px 12px; align-items: center; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface-2); }
+.batch__row.is-error { border-color: var(--danger); }
+.batch__row.is-busy { opacity: .6; }
+.batch__thumb { width: 52px; height: 52px; border-radius: 10px; overflow: hidden; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.batch__thumb img { width: 100%; height: 100%; object-fit: cover; }
+.batch__file { min-width: 0; }
+.batch__file strong { display: block; font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch__file small { color: var(--ink-3); font-size: 12px; }
+.batch__fields { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px 10px; }
+.batch__fields label { grid-column: span 2; display: grid; gap: 3px; min-width: 0; }
+.batch__fields .batch__title { grid-column: span 4; }
+.batch__fields label span, .batch__all span { font-size: 12px; font-weight: 600; color: var(--ink-2); }
+.batch__fields input, .batch__fields select, .batch__all select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 14px; }
+.batch__state { grid-column: 1 / -1; margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.batch__state:empty { display: none; }
+.is-error .batch__state { color: var(--danger); font-weight: 600; }
+.batch__all { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+.batch__all span { flex-shrink: 0; }
+.batch__all select { max-width: 340px; }
+.is-sending .batch, .is-sending .drop { pointer-events: none; }
+@media (max-width: 620px) {
+  .batch__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .batch__fields label { grid-column: span 1; }
+  .batch__fields .batch__title, .batch__fields label:last-child { grid-column: 1 / -1; }
+  .batch__fields input, .batch__fields select, .batch__all select { font-size: 16px; height: 44px; }
+}
+.is-doc-drop::after { content: "Loslassen, um die Dokumente abzulegen"; position: fixed; inset: 14px; z-index: 90; display: grid; place-items: center; border: 3px dashed var(--accent); border-radius: var(--r-xl); background: color-mix(in oklch, var(--accent-soft) 88%, transparent); color: var(--ink); font: 700 22px var(--font-display); text-align: center; padding: 20px; pointer-events: none; }
+
+/* Drag & drop in the common categories */
+.item:has(> .item__grip) { grid-template-columns: 22px 34px minmax(0, 1fr) auto; }
+.item__grip { display: grid; place-items: center; width: 24px; height: 40px; padding: 0; border: 0; border-radius: 8px; background: none; color: var(--ink-3); opacity: .65; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.item:hover .item__grip, .item__grip:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .item:has(> .item__grip) { grid-template-columns: 30px 34px minmax(0, 1fr) auto; } .item__grip { width: 32px; height: 44px; opacity: .8; } }
+.item.is-dragged { opacity: .35; }
+.item.item--ghost { position: fixed; top: 0; left: 0; z-index: 95; margin: 0; list-style: none; pointer-events: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-lg); }
+.drop-line { height: 3px; margin: 1px 8px; border-radius: 3px; background: var(--accent); list-style: none; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+.item.is-swiping > .item__del, .item.is-tray > .item__del { visibility: hidden; }
+
+/* Shopping list by department, switching suggestions off */
+.shop-seg { margin: 4px 0 2px; justify-self: start; }
+.lgroup h4 small { font-weight: 500; letter-spacing: 0; }
+.tips-foot { margin-top: 10px; font-size: 13px; }

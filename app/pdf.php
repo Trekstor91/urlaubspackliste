@@ -388,6 +388,13 @@ $localShop = [];
 if ($shopping) {
     $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
                     WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.kids, s.sort, s.id', [$tripId])->fetchAll();
+    $byDept = ($_GET['group'] ?? '') === 'dept'; // by department instead of by day
+    if ($byDept) {
+        foreach ($localShop as &$ls) $ls['dept'] = isset(SHOP_DEPTS[(string) $ls['dept']]) ? $ls['dept'] : shop_dept($ls['text']);
+        unset($ls);
+        $rank = array_flip(array_keys(SHOP_DEPTS));
+        usort($localShop, fn($a, $b) => $rank[$a['dept']] <=> $rank[$b['dept']]); // stable: keeps the days in order
+    }
     if ($localShop) {
         $ensure(9 + $lineH);
         $x = $colX();
@@ -400,7 +407,7 @@ if ($shopping) {
         $y += 9.2;
         $group = null;
         foreach ($localShop as $ls) {
-            $g = $ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem';
+            $g = $byDept ? SHOP_DEPTS[$ls['dept']] : ($ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem');
             if ($g !== $group) {
                 $group = $g;
                 $ensure(6 + $lineH);

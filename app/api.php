@@ -320,6 +320,7 @@ function plan_for(int $tripId): array
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'kids' => (bool) $r['kids'], 'text' => $r['text'], 'bought' => (bool) $r['bought'],
+            'dept' => $r['dept'] ?? shop_dept($r['text']), 'dept_set' => $r['dept'] !== null,
         ], q('SELECT * FROM {local_shop} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll()),
         'activities' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => $r['day_no'] !== null ? (int) $r['day_no'] : null, 'slot' => $r['slot'], 'title' => $r['title'],
@@ -382,13 +383,13 @@ function trip_fingerprint(int $id): string
 {
     $f = fid();
     $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0)))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0),'-',i.category_id,'-',i.sort))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind,c.shared,c.by_family,c.family_id))),0)) FROM {categories} c WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(id*(1+shared)),0)) FROM {todos} WHERE trip_id = t.id AND (family_id = $f OR shared = 1)),
         COALESCE(t.departure_time, ''),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(CRC32(CONCAT(id,'-',day_no,slot,title,COALESCE(kids_title,'')))),0)) FROM {meals} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0)) FROM {local_shop} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT(id,COALESCE(dept,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
@@ -505,7 +506,7 @@ try {
             foreach ($fams as $f) if ($f['id'] === $fid) $cur = $f;
             out(['me' => ['id' => (int) $me['id'], 'username' => $me['username'], 'display_name' => $me['display_name'], 'is_admin' => (bool) $me['is_admin']],
                  'families' => $fams, 'family' => $cur,
-                 'trips' => $fid ? trips_list() : [], 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'version' => APP_VERSION, 'vault' => vault_state()]);
+                 'trips' => $fid ? trips_list() : [], 'themes' => THEMES, 'icons' => CAT_ICONS, 'doc_kinds' => DOC_KINDS, 'shop_depts' => SHOP_DEPTS, 'version' => APP_VERSION, 'vault' => vault_state()]);
         }
 
         case 'trips.list':
@@ -928,7 +929,8 @@ try {
 
         case 'lshop.update': {
             $tripId = plan_trip_of('local_shop', id_in($in));
-            q('UPDATE {local_shop} SET bought = ? WHERE id = ?', [!empty($in['bought']) ? 1 : 0, id_in($in)]);
+            if (array_key_exists('bought', $in)) q('UPDATE {local_shop} SET bought = ? WHERE id = ?', [!empty($in['bought']) ? 1 : 0, id_in($in)]);
+            if (array_key_exists('dept', $in)) q('UPDATE {local_shop} SET dept = ? WHERE id = ?', [isset(SHOP_DEPTS[(string) $in['dept']]) ? $in['dept'] : null, id_in($in)]);
             out(['plan' => plan_for($tripId)]);
         }
 
@@ -1072,6 +1074,23 @@ try {
                 $params[] = $id;
                 q('UPDATE {items} SET ' . implode(',', $fields) . ' WHERE id=?', $params);
             }
+            out(['item' => item_full($id)]);
+        }
+
+        // Drag & drop: puts an item into a category/section; ids = all items of that category in their new order.
+        case 'item.move': {
+            $id = id_in($in);
+            $catId = id_in($in, 'category_id');
+            if (item_trip($id) !== cat_trip($catId)) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
+            db()->beginTransaction();
+            q('UPDATE {items} SET category_id = ?, family_id = ? WHERE id = ?', [$catId, item_section($in, $catId), $id]);
+            $have = array_map('intval', array_column(q('SELECT id FROM {items} WHERE category_id = ? ORDER BY sort, id', [$catId])->fetchAll(), 'id'));
+            $order = array_values(array_intersect(array_unique(array_map('intval', (array) ($in['ids'] ?? []))), $have));
+            // Entries added by someone else in the meantime stay, at the end.
+            foreach ([...$order, ...array_diff($have, $order)] as $pos => $iid) {
+                q('UPDATE {items} SET sort = ? WHERE id = ?', [$pos, $iid]);
+            }
+            db()->commit();
             out(['item' => item_full($id)]);
         }
 
