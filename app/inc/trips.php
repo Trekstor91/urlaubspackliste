@@ -6,7 +6,7 @@ declare(strict_types=1);
  *
  * trips.family_id is the organizing family; every further family has a row in {trip_families}.
  *   Shared:     name, dates, destination, accommodation, meals, shopping at the destination, stores, activities,
- *               to-dos marked as common (todos.shared) and
+ *               budget (see inc/budget.php), to-dos marked as common (todos.shared) and
  *               packing categories marked as common (categories.shared; family_id = who may unmark or delete them). With
  *               categories.by_family they have a section per family (items.family_id, NULL = for everyone).
  *   Per family: packing list (categories.family_id), to-dos (todos.family_id), documents (documents.family_id)

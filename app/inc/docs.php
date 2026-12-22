@@ -9,11 +9,15 @@ const DOC_KINDS = [
     'health'    => 'Krankenkasse / Impfpass',
     'ticket'    => 'Ticket',
     'license'   => 'Führerschein',
+    'guestcard' => 'Gästekarte',
+    'email'     => 'E-Mail',
+    'portal'    => 'Gästeportal',
+    'info'      => 'Sonstige Informationen',
     'other'     => 'Sonstiges',
 ];
 
 // Visible without the password of the emergency folder, and to all families of the trip they belong to.
-const DOC_OPEN_KINDS = ['booking', 'ticket'];
+const DOC_OPEN_KINDS = ['booking', 'ticket', 'guestcard', 'email', 'portal', 'info'];
 
 const DOC_MIMES = [
     'application/pdf' => 'pdf',
@@ -53,12 +57,23 @@ function doc_shape(array $d): array
         'person' => $d['person'],
         'valid_until' => $d['valid_until'],
         'notes' => $d['notes'],
+        'url' => $d['url'],
         'file_name' => $d['file_name'],
         'mime' => $d['mime'],
         'size' => $d['size'] !== null ? (int) $d['size'] : null,
         'has_file' => !empty($d['stored_name']),
         'created_at' => $d['created_at'],
     ];
+}
+
+/** Web address as typed ("portal.example.de/abc" gets https://), null if empty, false if it is none. Only http(s) – it becomes a link. */
+function doc_url(string $v): string|null|false
+{
+    $v = trim($v);
+    if ($v === '') return null;
+    if (!preg_match('~^[a-z][a-z0-9+.-]*://~i', $v)) $v = 'https://' . $v;
+    if (strlen($v) > 500 || preg_match('/[\s"<>\\\\]/', $v) || !preg_match('~^https?://[^/?#@]+\.[^/?#@]+~i', $v)) return false;
+    return $v;
 }
 
 /** Needs the password of the emergency folder? Bookings and tickets do not. */

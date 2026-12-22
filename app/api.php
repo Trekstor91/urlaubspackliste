@@ -6,6 +6,7 @@ require __DIR__ . '/inc/docs.php';
 require __DIR__ . '/inc/templates_default.php';
 require __DIR__ . '/inc/calc.php';
 require __DIR__ . '/inc/copy.php';
+require __DIR__ . '/inc/budget.php';
 require __DIR__ . '/inc/weather.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -348,6 +349,7 @@ function trip_full(int $id): array
     $trip['plan'] = plan_for($id);
     $trip['stores'] = stores_for($id);
     $trip['families'] = trip_families($id);
+    $trip['budget'] = budget_for($id, fid());
     // Names only, for planning schedule entries: people of the other families and members without a packing list.
     $trip['other_people'] = array_values(array_filter(trip_people($id), fn($p) => $p['id'] < 0 || $p['family_id'] !== fid()));
     $trip['memory'] = memory_list();
@@ -478,7 +480,7 @@ function trip_fingerprint(int $id): string
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), docs_for_trip($f, $id)]));
+    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), docs_for_trip($f, $id), budget_for($id, $f)]));
 }
 
 function item_full(int $id): array
@@ -1101,6 +1103,75 @@ try {
             $tripId = plan_trip_of('stores', id_in($in));
             q('DELETE FROM {stores} WHERE id = ?', [id_in($in)]);
             out(['trip' => trip_full($tripId)]);
+        }
+
+        // ----- budget: expenses, common kitty and settling up (see inc/budget.php)
+        case 'budget.save': { // expense or deposit of the own family; without id = new entry
+            $old = !empty($in['id']) ? budget_entry(id_in($in), fid()) : null;
+            if ($old && $old['kind'] === 'settlement') throw new ApiError('Eine Ausgleichszahlung lässt sich nur löschen.');
+            $tripId = $old ? (int) $old['trip_id'] : id_in($in, 'trip_id');
+            trip_row($tripId);
+            $kind = $old['kind'] ?? (($in['kind'] ?? '') === 'deposit' ? 'deposit' : 'expense');
+            $on = date_in($in, 'spent_on') ?? throw new ApiError('Bitte ein Datum angeben.');
+            $row = [str_in($in, 'person', 100, false, 'Der Name'), $on, str_in($in, 'text', 150, $kind === 'expense', $kind === 'expense' ? '„Was?“' : 'Die Notiz'), budget_amount_in($in, 'amount')];
+            if ($old) {
+                q('UPDATE {budget_entries} SET person = ?, spent_on = ?, text = ?, amount = ? WHERE id = ?', [...$row, $old['id']]);
+            } else {
+                $name = array_column(trip_families($tripId), 'name', 'id')[fid()];
+                q('INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, person, spent_on, text, amount) VALUES (?,?,?,?,?,?,?,?)', [$tripId, $kind, fid(), $name, ...$row]);
+            }
+            out(['budget' => budget_for($tripId, fid())]);
+        }
+
+        case 'budget.delete': {
+            $row = budget_entry(id_in($in), fid());
+            q('DELETE FROM {budget_entries} WHERE id = ?', [$row['id']]);
+            out(['budget' => budget_for((int) $row['trip_id'], fid())]);
+        }
+
+        case 'budget.settle': { // one of the proposed payments between two families was made
+            $tripId = id_in($in, 'trip_id');
+            $organizer = trip_row($tripId)['organizer'];
+            $from = id_in($in, 'from');
+            $to = id_in($in, 'to');
+            $on = date_in($in, 'spent_on') ?? throw new ApiError('Bitte ein Datum angeben.');
+            db()->beginTransaction();
+            q('SELECT id FROM {trips} WHERE id = ? FOR UPDATE', [$tripId]); // both families may confirm it at the same time
+            $b = budget_for($tripId, fid());
+            $fams = array_column($b['families'], null, 'id');
+            $open = array_values(array_filter($b['transfers'], fn($x) => $x['from'] === $from && $x['to'] === $to))[0] ?? null;
+            if (!$open || budget_cents((string) $open['amount']) !== budget_cents((string) ($in['amount'] ?? ''))) {
+                throw new ApiError('Der Stand hat sich inzwischen geändert. Bitte prüfe die Abrechnung noch einmal.', 409);
+            }
+            if ($from !== fid() && $to !== fid() && !($organizer && $fams[$from]['gone'] && $fams[$to]['gone'])) {
+                throw new ApiError('Das kann nur eine der beiden Familien bestätigen.', 403);
+            }
+            q("INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, to_family_id, to_family_name, spent_on, amount) VALUES (?,'settlement',?,?,?,?,?,?)",
+                [$tripId, $from, $fams[$from]['name'], $to, $fams[$to]['name'], $on, number_format($open['amount'], 2, '.', '')]);
+            db()->commit();
+            out(['budget' => budget_for($tripId, fid())]);
+        }
+
+        case 'budget.mode': {
+            $tripId = id_in($in, 'trip_id');
+            require_organizer($tripId);
+            if (!in_array($in['mode'] ?? '', BUDGET_MODES, true)) throw new ApiError('Diese Art der Abrechnung gibt es nicht.');
+            q('UPDATE {trips} SET budget_mode = ? WHERE id = ?', [$in['mode'], $tripId]);
+            out(['budget' => budget_for($tripId, fid())]);
+        }
+
+        case 'budget.shares': {
+            $tripId = id_in($in, 'trip_id');
+            require_organizer($tripId);
+            $shares = [];
+            foreach (array_column(budget_for($tripId, fid())['families'], 'id') as $f) {
+                $v = str_replace(',', '.', trim((string) ($in['shares'][$f] ?? '')));
+                if (!preg_match('/^\d{1,4}(\.\d{1,2})?$/', $v)) throw new ApiError('Bitte für jede Familie einen Anteil eingeben, z. B. 2 oder 1,5.');
+                $shares[$f] = (float) $v;
+            }
+            if (array_sum($shares) <= 0) throw new ApiError('Mindestens ein Anteil muss größer als 0 sein.');
+            q('UPDATE {trips} SET budget_shares = ? WHERE id = ?', [json_encode($shares, JSON_FORCE_OBJECT), $tripId]);
+            out(['budget' => budget_for($tripId, fid())]);
         }
 
         case 'activity.save': {

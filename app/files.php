@@ -90,6 +90,9 @@ try {
     $person = $person === '' ? null : mb_substr($person, 0, 100);
     $notes = trim((string) ($_POST['notes'] ?? ''));
     $notes = $notes === '' ? null : mb_substr($notes, 0, 5000);
+    $url = doc_url((string) ($_POST['url'] ?? ''));
+    if ($url === false) fail_json('Bitte einen gültigen Link eingeben, z. B. https://www.beispiel.de/gast');
+    if ($kind === 'portal' && !$url) fail_json('Bitte den Link zum Gästeportal eingeben.');
     $valid = trim((string) ($_POST['valid_until'] ?? ''));
     if ($valid !== '') {
         $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $valid);
@@ -127,14 +130,14 @@ try {
     $removeFile = !empty($_POST['remove_file']);
 
     if ($existing) {
-        q('UPDATE {documents} SET trip_id=?, kind=?, title=?, person=?, valid_until=?, notes=? WHERE id=?', [$tripId, $kind, $title, $person, $valid, $notes, $id]);
+        q('UPDATE {documents} SET trip_id=?, kind=?, title=?, person=?, valid_until=?, notes=?, url=? WHERE id=?', [$tripId, $kind, $title, $person, $valid, $notes, $url, $id]);
         if ($newFile || $removeFile) {
             delete_doc_file($existing['stored_name']);
             q('UPDATE {documents} SET file_name=?, stored_name=?, mime=?, size=? WHERE id=?', [$newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $id]);
         }
     } else {
-        q('INSERT INTO {documents} (family_id, trip_id, kind, title, person, valid_until, notes, file_name, stored_name, mime, size, uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)', [
-            $fid, $tripId, $kind, $title, $person, $valid, $notes, $newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $me['id'],
+        q('INSERT INTO {documents} (family_id, trip_id, kind, title, person, valid_until, notes, url, file_name, stored_name, mime, size, uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
+            $fid, $tripId, $kind, $title, $person, $valid, $notes, $url, $newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $me['id'],
         ]);
         $id = (int) db()->lastInsertId();
     }
