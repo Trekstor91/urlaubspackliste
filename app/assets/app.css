@@ -1396,3 +1396,25 @@ body.is-scroll-locked { position: fixed; left: 0; right: 0; overflow: hidden; }
 .meal { min-width: 0; }
 /* Focus returned after closing a sheet: no ring on touch screens. */
 @media (hover: none) { .is-refocused:focus { outline: none; box-shadow: none; } }
+
+/* ---------- Trips shared by several families ---------- */
+.chip--btn { cursor: pointer; max-width: 100%; font-family: inherit; }
+.chip--btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip--btn:hover { border-color: var(--line-strong); color: var(--ink); }
+.trip-link__shared { display: inline-flex; margin-left: 6px; vertical-align: -1px; color: var(--ink-3); }
+.scope { display: flex; align-items: flex-start; gap: 8px; margin: 16px 0; padding: 9px 12px; border-radius: var(--r-md); background: var(--surface-2); color: var(--ink-2); font-size: 13.5px; }
+.scope .icon { flex: none; margin-top: 2px; }
+.scope strong { color: var(--ink); font-weight: 600; }
+.scope--common { background: var(--accent-soft); }
+.panel .scope { margin: 8px 0 12px; }
+.dialog-text { margin: 0 0 16px; }
+.share-split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 18px; }
+.share-split > div { padding: 12px 14px; border-radius: var(--r-md); background: var(--surface-2); }
+.share-split > div:first-child { background: var(--accent-soft); }
+.share-split h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 4px; font-size: 14px; font-weight: 600; }
+.share-split p { margin: 0; font-size: 13.5px; color: var(--ink-2); }
+[data-action="share-invite"] { margin-top: 10px; }
+#share-invites { margin-top: 10px; }
+@media (max-width: 860px) { .pass__top { padding-right: 96px; } }
+@media (max-width: 520px) { .share-split { grid-template-columns: 1fr; } }
+@media (pointer: coarse) { .chip--btn { height: 36px; } }

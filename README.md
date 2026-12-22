@@ -40,6 +40,12 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   - Ein Konto kann in **mehreren Familien** sein; gewechselt wird über den Familien-Schalter oben in der Seitenleiste.
   - Familien-Admins können Mitglieder entfernen, zu Admins machen und – nur bei Konten, die ausschließlich in ihrer Familie sind – die PIN neu setzen. Der Betreiber kann alle PINs zurücksetzen sowie Konten und Familien löschen, sieht aber keine Urlaube fremder Familien.
   - Beim Update auf 1.5 werden alle bestehenden Daten und Benutzer automatisch zur ersten Familie; der bisherige Admin wird Betreiber und Familien-Admin.
+- **Mit mehreren Familien in den Urlaub**: Im Urlaub oben auf „Mit anderer Familie reisen“ tippen, Einladungslink erzeugen (30 Tage, bis zu 10 Familien) und verschicken. Die andere Familie öffnet den Link, meldet sich an und fährt mit – auf Wunsch mit der Packliste eines früheren Urlaubs.
+  - **Gemeinsam**: Essensplan, Einkauf am Urlaubsort, Unternehmungen und Ideen, Reisedaten, Unterkunft, Schlüsselübergabe, Notizen.
+  - **Jede Familie für sich** (für die anderen unsichtbar): Packliste samt „Vor der Reise besorgen“, Aufgaben und Rückreise-Check, Reiseunterlagen, Startadresse, Abfahrt und Fahrzeit.
+  - Name, Zeitraum und Unterkunft ändert nur die Familie, die den Urlaub angelegt hat; sie kann auch Familien abmelden. Wer aussteigt oder abgemeldet wird, behält Packliste, Aufgaben und Unterlagen in einem eigenen Urlaub.
+  - Löscht die anlegende Familie den Urlaub, verschwinden nur ihre eigenen Listen; der Urlaub geht an die Familie über, die als erste beigetreten ist.
+  - Eine Familie, die die App noch nicht nutzt, braucht zuerst einen Einladungscode vom Betreiber für ihr Familienkonto.
 - **Anmeldung mit 6-stelliger PIN** statt Passwort. Nach 5 Fehlversuchen wird das Konto 5 Minuten gesperrt, nach 10 eine Stunde, ab 15 einen Tag (der Admin kann per neuer PIN entsperren). Bestehende Konten melden sich einmalig mit dem alten Passwort an („Mit bisherigem Passwort anmelden“) und legen dann ihre PIN fest.
 - **Angemeldet bleiben**: auf Wunsch ein Jahr lang per Cookie (nur ein Hash des Tokens liegt in der Datenbank; Abmelden löscht ihn, PIN-Änderung meldet andere Geräte ab).
 

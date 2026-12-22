@@ -96,17 +96,18 @@ function driving_route(array $from, array $to): array
     return ['distance' => (int) round($res['routes'][0]['distance']), 'duration' => (int) round($res['routes'][0]['duration'])];
 }
 
-/** Recalculate and store the route of a trip. Returns error text or null. */
-function update_trip_route(int $tripId, bool $force = false): ?string
+/** Recalculate and store the route of a family to the accommodation of a trip. Returns error text or null. */
+function update_trip_route(int $tripId, int $fid, bool $force = false): ?string
 {
-    $t = q('SELECT home_address, house_address, route_key FROM {trips} WHERE id = ?', [$tripId])->fetch();
+    $t = family_trip($tripId, $fid);
     if (!$t) {
         return null;
     }
     $home = trim((string) $t['home_address']);
     $house = trim((string) $t['house_address']);
+    $none = ['route_distance_m' => null, 'route_duration_s' => null, 'route_from' => null, 'route_to' => null, 'route_error' => null, 'route_key' => null];
     if ($home === '' || $house === '') {
-        q('UPDATE {trips} SET route_distance_m = NULL, route_duration_s = NULL, route_from = NULL, route_to = NULL, route_error = NULL, route_key = NULL WHERE id = ?', [$tripId]);
+        set_family_trip_fields($tripId, $fid, $none);
         return null;
     }
     $key = sha1(mb_strtolower($home) . '|' . mb_strtolower($house));
@@ -117,14 +118,14 @@ function update_trip_route(int $tripId, bool $force = false): ?string
         $a = geocode($home);
         $b = geocode($house);
         $r = driving_route($a, $b);
-        q('UPDATE {trips} SET route_distance_m = ?, route_duration_s = ?, route_from = ?, route_to = ?, route_error = NULL, route_key = ? WHERE id = ?', [
-            $r['distance'], $r['duration'],
-            sprintf('%.6F,%.6F', $a['lat'], $a['lon']), sprintf('%.6F,%.6F', $b['lat'], $b['lon']),
-            $key, $tripId,
+        set_family_trip_fields($tripId, $fid, [
+            'route_distance_m' => $r['distance'], 'route_duration_s' => $r['duration'],
+            'route_from' => sprintf('%.6F,%.6F', $a['lat'], $a['lon']), 'route_to' => sprintf('%.6F,%.6F', $b['lat'], $b['lon']),
+            'route_error' => null, 'route_key' => $key,
         ]);
         return null;
     } catch (RouteError $e) {
-        q('UPDATE {trips} SET route_distance_m = NULL, route_duration_s = NULL, route_from = NULL, route_to = NULL, route_error = ?, route_key = ? WHERE id = ?', [mb_substr($e->getMessage(), 0, 255), $key, $tripId]);
+        set_family_trip_fields($tripId, $fid, ['route_error' => mb_substr($e->getMessage(), 0, 255), 'route_key' => $key] + $none);
         return $e->getMessage();
     }
 }

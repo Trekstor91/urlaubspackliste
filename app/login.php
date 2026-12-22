@@ -30,11 +30,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
 }
 
+$tripInvite = $code !== '' ? find_trip_invite($code) : null;
 page_head('Anmelden', 'page-auth');
 auth_shell_start('Schön, dass du da bist', 'Melde dich mit deinem Benutzernamen und deiner 6-stelligen PIN an.');
 ?>
     <?php if ($error): ?>
       <div class="alert alert--error" role="alert"><?= icon('circle-alert') ?><p><?= e($error) ?></p></div>
+    <?php endif; ?>
+    <?php if ($tripInvite): ?>
+      <div class="alert alert--warn"><?= icon('users') ?><p>Ihr seid zum gemeinsamen Urlaub „<?= e($tripInvite['name']) ?>“ eingeladen. Melde dich an, um mitzufahren. Noch kein Konto? Dann braucht ihr zuerst einen Einladungscode für eine eigene Familie vom Betreiber der App – danach öffnest du diesen Link noch einmal.</p></div>
     <?php endif; ?>
     <form method="post" class="setup" data-busy-form>
       <input type="hidden" name="csrf" value="<?= e(csrf_token()) ?>">

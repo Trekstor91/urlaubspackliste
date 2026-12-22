@@ -14,6 +14,10 @@ start_session();
 $me = current_user();
 
 $code = normalize_code((string) ($_POST['code'] ?? $_GET['code'] ?? ''));
+if ($code !== '' && find_trip_invite($code)) {
+    // Invitation to a shared trip: the family of the signed-in person confirms it in the app.
+    redirect($me ? 'index.php?mitfahren=' . $code : 'login.php?code=' . $code);
+}
 $inv = $code !== '' ? find_invite($code) : null;
 $error = '';
 if ($code !== '' && !$inv) {

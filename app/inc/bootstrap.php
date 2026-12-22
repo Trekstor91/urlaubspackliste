@@ -90,3 +90,4 @@ function asset(string $path): string
 
 require __DIR__ . '/db.php';
 require __DIR__ . '/auth.php';
+require __DIR__ . '/trips.php';

@@ -32,6 +32,7 @@ page_head('Urlaube', 'page-app');
         <button role="menuitem" type="button" data-action="templates"><?= icon('bookmark') ?>Vorlagen verwalten</button>
         <button role="menuitem" type="button" data-action="password"><?= icon('key-round') ?>PIN ändern</button>
         <button role="menuitem" type="button" data-action="family"><?= icon('users') ?>Familie verwalten</button>
+        <button role="menuitem" type="button" data-action="redeem"><?= icon('ticket') ?>Einladungscode einlösen</button>
         <?php if ($me['is_admin']): ?>
         <button role="menuitem" type="button" data-action="operator"><?= icon('shield') ?>Betreiber-Bereich</button>
         <?php endif; ?>

@@ -83,7 +83,8 @@ function is_daily_clothing(string $name): bool
 }
 
 // ---------- Family guards ----------
-// Every record is reachable only through a trip (or template/memory/document) of the current family.
+// Packing lists, to-dos, documents, templates and memory belong to exactly one family. Meals, shopping at the
+// destination and activities belong to the trip and are shared by all families taking part (see inc/trips.php).
 
 function fid(): int
 {
@@ -97,31 +98,39 @@ function fid(): int
 /** Trip id of a category of the current family (404 otherwise). */
 function cat_trip(int $catId): int
 {
-    $t = q('SELECT c.trip_id FROM {categories} c JOIN {trips} t ON t.id = c.trip_id WHERE c.id = ? AND t.family_id = ?', [$catId, fid()])->fetchColumn();
+    $t = q('SELECT trip_id FROM {categories} WHERE id = ? AND family_id = ?', [$catId, fid()])->fetchColumn();
     if (!$t) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
     return (int) $t;
 }
 
 function item_trip(int $itemId): int
 {
-    $t = q('SELECT c.trip_id FROM {items} i JOIN {categories} c ON c.id = i.category_id JOIN {trips} t ON t.id = c.trip_id WHERE i.id = ? AND t.family_id = ?', [$itemId, fid()])->fetchColumn();
+    $t = q('SELECT c.trip_id FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE i.id = ? AND c.family_id = ?', [$itemId, fid()])->fetchColumn();
     if (!$t) throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
     return (int) $t;
 }
 
 function detail_item(int $detailId): int
 {
-    $i = q('SELECT d.item_id FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id JOIN {trips} t ON t.id = c.trip_id
-            WHERE d.id = ? AND t.family_id = ?', [$detailId, fid()])->fetchColumn();
+    $i = q('SELECT d.item_id FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id
+            WHERE d.id = ? AND c.family_id = ?', [$detailId, fid()])->fetchColumn();
     if (!$i) throw new ApiError('Dieses Detail gibt es nicht (mehr).', 404);
     return (int) $i;
 }
 
-/** Trip id of a row in a table with a trip_id column (todos, meals, local_shop, activities). */
-function child_trip(string $table, int $id): int
+/** Trip id of a to-do of the current family. */
+function todo_trip(int $id): int
 {
-    $t = q("SELECT x.trip_id FROM {{$table}} x JOIN {trips} t ON t.id = x.trip_id WHERE x.id = ? AND t.family_id = ?", [$id, fid()])->fetchColumn();
-    if (!$t) throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
+    $t = q('SELECT trip_id FROM {todos} WHERE id = ? AND family_id = ?', [$id, fid()])->fetchColumn();
+    if (!$t) throw new ApiError('Diese Aufgabe gibt es nicht (mehr).', 404);
+    return (int) $t;
+}
+
+/** Trip id of a row of the shared plan (meals, local_shop, activities) – any family of the trip may use it. */
+function plan_trip_of(string $table, int $id): int
+{
+    $t = q("SELECT trip_id FROM {{$table}} WHERE id = ?", [$id])->fetchColumn();
+    if (!$t || !family_trip((int) $t, fid())) throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
     return (int) $t;
 }
 
@@ -144,14 +153,18 @@ function require_operator(array $me): void
 
 function trips_list(): array
 {
-    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme, t.home_address,
-                      COUNT(i.id) AS total, COALESCE(SUM(i.packed),0) AS packed
+    $f = fid();
+    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme,
+                      IF(t.family_id = ?, t.home_address, tf.home_address) AS home_address, t.family_id = ? AS organizer,
+                      EXISTS (SELECT 1 FROM {trip_families} x WHERE x.trip_id = t.id) AS shared,
+                      COALESCE(n.total, 0) AS total, COALESCE(n.packed, 0) AS packed
                FROM {trips} t
-               LEFT JOIN {categories} c ON c.trip_id = t.id
-               LEFT JOIN {items} i ON i.category_id = c.id
-               WHERE t.family_id = ?
-               GROUP BY t.id
-               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [fid()])->fetchAll();
+               LEFT JOIN {trip_families} tf ON tf.trip_id = t.id AND tf.family_id = ?
+               LEFT JOIN (SELECT c.trip_id, COUNT(*) AS total, SUM(i.packed) AS packed
+                          FROM {categories} c JOIN {items} i ON i.category_id = c.id
+                          WHERE c.family_id = ? GROUP BY c.trip_id) n ON n.trip_id = t.id
+               WHERE t.family_id = ? OR tf.family_id IS NOT NULL
+               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [$f, $f, $f, $f, $f])->fetchAll();
     return array_map(fn($r) => [
         'id' => (int) $r['id'],
         'name' => $r['name'],
@@ -160,6 +173,8 @@ function trips_list(): array
         'end_date' => $r['end_date'],
         'theme' => $r['theme'],
         'home_address' => $r['home_address'],
+        'organizer' => (bool) $r['organizer'],
+        'shared' => (bool) $r['shared'],
         'total' => (int) $r['total'],
         'packed' => (int) $r['packed'],
     ], $rows);
@@ -167,11 +182,12 @@ function trips_list(): array
 
 function trip_row(int $id): array
 {
-    $t = q('SELECT id, name, destination, start_date, end_date, stay_days, notes, theme, home_address, house_address, departure_time, checkin_time, arrive_by,
-                   key_pickup, key_pickup_note, persons_closed, route_distance_m, route_duration_s, route_from, route_to, route_error FROM {trips} WHERE id = ? AND family_id = ?', [$id, fid()])->fetch();
+    $t = family_trip($id, fid());
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
+    $t = array_intersect_key($t, array_flip(['id', 'organizer', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
+        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error']));
     $t['id'] = (int) $t['id'];
     $t['persons_closed'] = (bool) $t['persons_closed'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
@@ -210,13 +226,27 @@ function category_shape(array $c): array
     return ['id' => (int) $c['id'], 'trip_id' => (int) $c['trip_id'], 'name' => $c['name'], 'kind' => $c['kind'], 'icon' => $c['icon'], 'items' => []];
 }
 
+/** Trip details that apply to all families are changed by the organizing family only. */
+function require_organizer(int $tripId): void
+{
+    if (!trip_row($tripId)['organizer']) {
+        throw new ApiError('Das kann nur die Familie ändern, die den gemeinsamen Urlaub angelegt hat.', 403);
+    }
+}
+
+function trip_invites(int $tripId): array
+{
+    return array_map(fn($r) => ['code' => $r['code'], 'uses' => (int) $r['uses'], 'max_uses' => (int) $r['max_uses'], 'expires_at' => $r['expires_at']],
+        q('SELECT * FROM {trip_invites} WHERE trip_id = ? AND expires_at > NOW() AND uses < max_uses ORDER BY created_at DESC, code', [$tripId])->fetchAll());
+}
+
 function trip_full(int $id): array
 {
     $trip = trip_row($id);
-    $cats = q('SELECT * FROM {categories} WHERE trip_id = ? ORDER BY sort, id', [$id])->fetchAll();
-    $items = q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? ORDER BY i.sort, i.id', [$id])->fetchAll();
+    $cats = q('SELECT * FROM {categories} WHERE trip_id = ? AND family_id = ? ORDER BY sort, id', [$id, fid()])->fetchAll();
+    $items = q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? ORDER BY i.sort, i.id', [$id, fid()])->fetchAll();
     $details = q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id
-                  WHERE c.trip_id = ? ORDER BY d.sort, d.id', [$id])->fetchAll();
+                  WHERE c.trip_id = ? AND c.family_id = ? ORDER BY d.sort, d.id', [$id, fid()])->fetchAll();
     $byItem = [];
     foreach ($details as $d) {
         $byItem[(int) $d['item_id']][] = detail_shape($d);
@@ -234,6 +264,7 @@ function trip_full(int $id): array
     $trip['documents'] = $trip['docs_locked'] ? [] : docs_for_trip(fid(), $id);
     $trip['todos'] = todos_for($id);
     $trip['plan'] = plan_for($id);
+    $trip['families'] = trip_families($id);
     $trip['memory'] = memory_list();
     $trip['fp'] = trip_fingerprint($id);
     return $trip;
@@ -273,11 +304,6 @@ function hm(?string $t): ?string
     return $t ? substr($t, 0, 5) : null;
 }
 
-function plan_trip_of(string $table, int $id): int
-{
-    return child_trip($table, $id);
-}
-
 function day_in(array $in, bool $nullable): ?int
 {
     $d = $in['day_no'] ?? null;
@@ -293,7 +319,7 @@ function todos_for(int $tripId): array
     return array_map(fn($r) => [
         'id' => (int) $r['id'], 'phase' => $r['phase'], 'text' => $r['text'],
         'days_before' => $r['days_before'] !== null ? (int) $r['days_before'] : null, 'done' => (bool) $r['done'],
-    ], q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId])->fetchAll());
+    ], q('SELECT * FROM {todos} WHERE trip_id = ? AND family_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId, fid()])->fetchAll());
 }
 
 function memory_list(): array
@@ -316,19 +342,22 @@ function memory_add(string $name, ?string $category, ?string $tripName): void
 
 function trip_fingerprint(int $id): string
 {
+    $f = fid();
     $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {todos} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND c.family_id = $f),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind))),0)) FROM {categories} c WHERE c.trip_id = t.id AND c.family_id = $f),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND c.family_id = $f),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {todos} WHERE trip_id = t.id AND family_id = $f),
         COALESCE(t.departure_time, ''),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {meals} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {activities} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE trip_id = t.id OR (trip_id IS NULL AND family_id = t.family_id)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(fa.id,fa.name))),0),':',COALESCE(MAX(IF(tf.family_id = $f, tf.updated_at, NULL)),'')) FROM {trip_families} tf JOIN {families} fa ON fa.id = tf.family_id WHERE tf.trip_id = t.id),
+        t.family_id,
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = t.family_id)
-    ) FROM {trips} t WHERE t.id = ? AND t.family_id = ?", [$id, fid()])->fetchColumn();
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
+    ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
     return sha1((string) $row);
 }
 
@@ -348,14 +377,16 @@ function next_sort(string $table, string $col, int $parent): int
     return (int) q("SELECT COALESCE(MAX(sort), -1) + 1 FROM {{$table}} WHERE {$col} = ?", [$parent])->fetchColumn();
 }
 
+/** Copies the packing list and to-dos the current family has in one trip to another. */
 function copy_trip_contents(int $from, int $to, bool $resetPacked): void
 {
-    foreach (q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY sort, id', [$from])->fetchAll() as $td) {
-        q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)', [$to, $td['phase'], $td['text'], $td['days_before'], $td['sort']]);
+    $f = fid();
+    foreach (q('SELECT * FROM {todos} WHERE trip_id = ? AND family_id = ? ORDER BY sort, id', [$from, $f])->fetchAll() as $td) {
+        q('INSERT INTO {todos} (trip_id, family_id, phase, text, days_before, sort) VALUES (?,?,?,?,?,?)', [$to, $f, $td['phase'], $td['text'], $td['days_before'], $td['sort']]);
     }
-    $cats = q('SELECT * FROM {categories} WHERE trip_id = ? ORDER BY sort, id', [$from])->fetchAll();
+    $cats = q('SELECT * FROM {categories} WHERE trip_id = ? AND family_id = ? ORDER BY sort, id', [$from, $f])->fetchAll();
     foreach ($cats as $c) {
-        q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)', [$to, $c['name'], $c['kind'], $c['icon'], $c['sort']]);
+        q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, sort) VALUES (?,?,?,?,?,?)', [$to, $f, $c['name'], $c['kind'], $c['icon'], $c['sort']]);
         $newCat = (int) db()->lastInsertId();
         foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$c['id']])->fetchAll() as $i) {
             q('INSERT INTO {items} (category_id, name, quantity, per_day, extra, notes, packed, sort) VALUES (?,?,?,?,?,?,?,?)',
@@ -368,13 +399,17 @@ function copy_trip_contents(int $from, int $to, bool $resetPacked): void
     }
 }
 
-/** Deletes a family with all its trips, documents (incl. files), templates and invitations. */
+/** Deletes a family with all its trips (shared ones pass to the next family), documents (incl. files), templates and invitations. */
 function delete_family(int $fid): void
 {
-    foreach (q('SELECT stored_name FROM {documents} WHERE family_id = ?', [$fid])->fetchAll() as $r) {
-        delete_doc_file($r['stored_name']);
+    $files = array_column(q('SELECT stored_name FROM {documents} WHERE family_id = ?', [$fid])->fetchAll(), 'stored_name');
+    db()->beginTransaction();
+    foreach (q('SELECT id FROM {trips} WHERE family_id = ?', [$fid])->fetchAll() as $r) {
+        drop_organized_trip((int) $r['id'], $fid);
     }
     q('DELETE FROM {families} WHERE id = ?', [$fid]);
+    db()->commit();
+    array_map('delete_doc_file', $files);
     q('UPDATE {users} SET last_family_id = NULL WHERE last_family_id = ?', [$fid]);
     foreach (['vault_hash', 'vault_fails', 'vault_locked_until', 'tpl_defaults'] as $k) {
         q('DELETE FROM {meta} WHERE k = ?', [$k . ':' . $fid]);
@@ -460,7 +495,13 @@ try {
 
         case 'trip.update': {
             $id = id_in($in);
-            trip_row($id);
+            $cur = trip_row($id);
+            $own = ['home_address' => str_in($in, 'home_address', 255, false, 'Die Startadresse'), 'departure_time' => time_in($in, 'departure_time'), 'arrive_by' => time_in($in, 'arrive_by')];
+            if (!$cur['organizer']) {
+                // Families taking part only change their own journey.
+                set_family_trip_fields($id, fid(), $own);
+                out(['trip' => trip_full($id), 'trips' => trips_list()]);
+            }
             $name = str_in($in, 'name', 150, true, 'Der Name');
             $theme = in_array($in['theme'] ?? '', THEMES, true) ? $in['theme'] : 'sea';
             $start = date_in($in, 'start_date');
@@ -468,31 +509,106 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
+            $house = str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft');
             q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, arrive_by=?, key_pickup=?, key_pickup_note=? WHERE id=?',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
-                 str_in($in, 'home_address', 255, false, 'Die Startadresse'), str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft'),
-                 time_in($in, 'departure_time'), time_in($in, 'checkin_time'), time_in($in, 'arrive_by'),
+                 $own['home_address'], $house, $own['departure_time'], time_in($in, 'checkin_time'), $own['arrive_by'],
                  str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $id]);
+            if ($house !== $cur['house_address']) {
+                // The routes of the other families lead to the old address: they recalculate them.
+                q('UPDATE {trip_families} SET route_distance_m = NULL, route_duration_s = NULL, route_from = NULL, route_to = NULL, route_error = NULL, route_key = NULL WHERE trip_id = ?', [$id]);
+            }
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
 
-        case 'trip.delete':
-            trip_row(id_in($in));
-            delete_trip_doc_files(id_in($in));
-            q('DELETE FROM {trips} WHERE id = ?', [id_in($in)]);
+        case 'trip.delete': {
+            $id = id_in($in);
+            require_organizer($id);
+            db()->beginTransaction();
+            $files = drop_organized_trip($id, fid());
+            db()->commit();
+            array_map('delete_doc_file', $files);
             out(['trips' => trips_list()]);
+        }
+
+        // ----- trips shared by several families
+        case 'share.invites':
+            require_organizer(id_in($in, 'trip_id'));
+            out(['invites' => trip_invites(id_in($in, 'trip_id'))]);
+
+        case 'share.invite': {
+            $id = id_in($in, 'trip_id');
+            require_organizer($id);
+            $code = invite_code();
+            q('INSERT INTO {trip_invites} (code, trip_id, created_by, max_uses, expires_at) VALUES (?,?,?,10, NOW() + INTERVAL 30 DAY)', [$code, $id, $me['id']]);
+            out(['code' => $code, 'invites' => trip_invites($id)]);
+        }
+
+        case 'share.invite_delete': {
+            $id = id_in($in, 'trip_id');
+            require_organizer($id);
+            q('DELETE FROM {trip_invites} WHERE code = ? AND trip_id = ?', [normalize_code((string) ($in['code'] ?? '')), $id]);
+            out(['invites' => trip_invites($id)]);
+        }
+
+        case 'share.check':
+        case 'share.join': {
+            $fid = fid();
+            $inv = find_trip_invite((string) ($in['code'] ?? ''));
+            if (!$inv) throw new ApiError('Diese Einladung ist ungültig, abgelaufen oder schon verbraucht.', 404);
+            $id = (int) $inv['trip_id'];
+            $joined = family_trip($id, $fid) !== null;
+            if ($action === 'share.check') {
+                out(['trip' => ['id' => $id, 'name' => $inv['name'], 'destination' => $inv['destination'], 'start_date' => $inv['start_date'], 'end_date' => $inv['end_date']],
+                     'families' => trip_families($id), 'joined' => $joined]);
+            }
+            if ($joined) throw new ApiError('Eure Familie ist bei diesem Urlaub schon dabei.');
+            $home = str_in($in, 'home_address', 255, false, 'Die Startadresse');
+            $copy = !empty($in['copy_from']) ? id_in($in, 'copy_from') : null;
+            if ($copy) trip_row($copy);
+            db()->beginTransaction();
+            if (!q('UPDATE {trip_invites} SET uses = uses + 1 WHERE code = ? AND uses < max_uses AND expires_at > NOW()', [$inv['code']])->rowCount()) {
+                throw new ApiError('Diese Einladung ist nicht mehr gültig.');
+            }
+            q('INSERT INTO {trip_families} (trip_id, family_id, home_address) VALUES (?,?,?)', [$id, $fid, $home]);
+            if ($copy) copy_trip_contents($copy, $id, true);
+            db()->commit();
+            out(['trip' => trip_full($id), 'trips' => trips_list()]);
+        }
+
+        case 'share.remove': {
+            $id = id_in($in, 'trip_id');
+            require_organizer($id);
+            $other = id_in($in, 'family_id');
+            $t = family_trip($id, $other);
+            if (!$t || $t['organizer']) throw new ApiError('Diese Familie ist nicht (mehr) dabei.', 404);
+            db()->beginTransaction();
+            detach_family_trip($id, $other);
+            q('DELETE FROM {trip_invites} WHERE trip_id = ?', [$id]); // the removed family may still know a code
+            db()->commit();
+            out(['trip' => trip_full($id), 'trips' => trips_list()]);
+        }
+
+        case 'share.leave': {
+            $id = id_in($in, 'trip_id');
+            if (trip_row($id)['organizer']) throw new ApiError('Eure Familie hat diesen Urlaub angelegt. Zum Aussteigen löscht ihr ihn in „Urlaub bearbeiten“ – die anderen behalten ihn.');
+            db()->beginTransaction();
+            $new = detach_family_trip($id, fid());
+            db()->commit();
+            out(['trip_id' => $new, 'trips' => trips_list()]);
+        }
 
         case 'trip.departure': {
             // Takes over the suggested departure time (calculated backwards from the desired arrival).
             $id = id_in($in);
             trip_row($id);
-            q('UPDATE {trips} SET departure_time = ? WHERE id = ?', [time_in($in, 'departure_time'), $id]);
+            set_family_trip_fields($id, fid(), ['departure_time' => time_in($in, 'departure_time')]);
             out(['trip' => trip_row($id)]);
         }
 
         case 'trip.days': {
             $id = id_in($in);
-            trip_row($id);
+            require_organizer($id);
             $d = $in['stay_days'] ?? null;
             $d = ($d === null || $d === '') ? null : max(1, min(365, (int) $d));
             q('UPDATE {trips} SET stay_days = ? WHERE id = ?', [$d, $id]);
@@ -503,7 +619,7 @@ try {
             $id = id_in($in);
             trip_row($id);
             session_write_close();
-            $err = update_trip_route($id, !empty($in['force']));
+            $err = update_trip_route($id, fid(), !empty($in['force']));
             $t = trip_row($id);
             out(['route' => array_intersect_key($t, array_flip(['route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error'])), 'error_text' => $err]);
         }
@@ -533,7 +649,7 @@ try {
         case 'trip.persons_closed': {
             $id = id_in($in);
             trip_row($id);
-            q('UPDATE {trips} SET persons_closed = ? WHERE id = ?', [!empty($in['closed']) ? 1 : 0, $id]);
+            set_family_trip_fields($id, fid(), ['persons_closed' => !empty($in['closed']) ? 1 : 0]);
             out(['persons_closed' => !empty($in['closed'])]);
         }
 
@@ -595,7 +711,7 @@ try {
                 $tripId = id_in($in, 'trip_id');
                 trip_row($tripId);
                 $name = str_in($in, 'name', 100, false, 'Der Name') ?? $tpl['name'];
-                q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)', [$tripId, $name, $tpl['kind'], $tpl['icon'], next_sort('categories', 'trip_id', $tripId)]);
+                q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, sort) VALUES (?,?,?,?,?,?)', [$tripId, fid(), $name, $tpl['kind'], $tpl['icon'], next_sort('categories', 'trip_id', $tripId)]);
                 $catId = (int) db()->lastInsertId();
             }
             $have = array_map('name_key', array_column(q('SELECT name FROM {items} WHERE category_id = ?', [$catId])->fetchAll(), 'name'));
@@ -632,8 +748,8 @@ try {
             trip_row($tripId);
             $phase = ($in['phase'] ?? '') === 'return' ? 'return' : 'before';
             $db = isset($in['days_before']) && $in['days_before'] !== '' && $in['days_before'] !== null ? max(0, min(365, (int) $in['days_before'])) : null;
-            q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)',
-                [$tripId, $phase, str_in($in, 'text', 200, true, 'Die Aufgabe'), $phase === 'before' ? $db : null, next_sort('todos', 'trip_id', $tripId)]);
+            q('INSERT INTO {todos} (trip_id, family_id, phase, text, days_before, sort) VALUES (?,?,?,?,?,?)',
+                [$tripId, fid(), $phase, str_in($in, 'text', 200, true, 'Die Aufgabe'), $phase === 'before' ? $db : null, next_sort('todos', 'trip_id', $tripId)]);
             out(['todos' => todos_for($tripId)]);
         }
 
@@ -652,17 +768,17 @@ try {
                 ['Geschirr spülen / Spülmaschine ausräumen', null], ['Fenster schließen, Heizung/Klima aus', null], ['Zählerstände / Endreinigung laut Vermieter', null],
                 ['Fotos vom Zustand der Wohnung machen', null], ['Schlüssel abgeben', null], ['Tresor leer? Pässe & Wertsachen eingepackt', null],
             ];
-            $have = array_map('name_key', array_column(q('SELECT text FROM {todos} WHERE trip_id = ? AND phase = ?', [$tripId, $phase])->fetchAll(), 'text'));
+            $have = array_map('name_key', array_column(q('SELECT text FROM {todos} WHERE trip_id = ? AND family_id = ? AND phase = ?', [$tripId, fid(), $phase])->fetchAll(), 'text'));
             foreach ($defaults as $n => [$text, $days]) {
                 if (in_array(name_key($text), $have, true)) continue;
-                q('INSERT INTO {todos} (trip_id, phase, text, days_before, sort) VALUES (?,?,?,?,?)', [$tripId, $phase, $text, $days, next_sort('todos', 'trip_id', $tripId)]);
+                q('INSERT INTO {todos} (trip_id, family_id, phase, text, days_before, sort) VALUES (?,?,?,?,?,?)', [$tripId, fid(), $phase, $text, $days, next_sort('todos', 'trip_id', $tripId)]);
             }
             out(['todos' => todos_for($tripId)]);
         }
 
         case 'todo.update': {
             $id = id_in($in);
-            child_trip('todos', $id);
+            todo_trip($id);
             $td = q('SELECT * FROM {todos} WHERE id = ?', [$id])->fetch();
             if (!$td) throw new ApiError('Diese Aufgabe gibt es nicht (mehr).', 404);
             if (array_key_exists('text', $in)) q('UPDATE {todos} SET text = ? WHERE id = ?', [str_in($in, 'text', 200, true, 'Die Aufgabe'), $id]);
@@ -673,7 +789,7 @@ try {
 
         case 'todo.delete': {
             $id = id_in($in);
-            $tripId = child_trip('todos', $id);
+            $tripId = todo_trip($id);
             q('DELETE FROM {todos} WHERE id = ?', [$id]);
             out(['todos' => $tripId ? todos_for($tripId) : []]);
         }
@@ -790,8 +906,8 @@ try {
         case 'trip.reset': {
             $id = id_in($in);
             trip_row($id);
-            q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.packed = 0 WHERE c.trip_id = ?', [$id]);
-            q('UPDATE {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id SET d.done = 0 WHERE c.trip_id = ?', [$id]);
+            q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.packed = 0 WHERE c.trip_id = ? AND c.family_id = ?', [$id, fid()]);
+            q('UPDATE {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id SET d.done = 0 WHERE c.trip_id = ? AND c.family_id = ?', [$id, fid()]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
 
@@ -800,8 +916,8 @@ try {
             trip_row($tripId);
             $kind = ($in['kind'] ?? '') === 'person' ? 'person' : 'thing';
             $icon = in_array($in['icon'] ?? '', CAT_ICONS, true) ? $in['icon'] : ($kind === 'person' ? 'user' : 'package');
-            q('INSERT INTO {categories} (trip_id, name, kind, icon, sort) VALUES (?,?,?,?,?)',
-                [$tripId, str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, next_sort('categories', 'trip_id', $tripId)]);
+            q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, sort) VALUES (?,?,?,?,?,?)',
+                [$tripId, fid(), str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, next_sort('categories', 'trip_id', $tripId)]);
             $c = q('SELECT * FROM {categories} WHERE id = ?', [(int) db()->lastInsertId()])->fetch();
             out(['category' => category_shape($c)]);
         }
@@ -825,7 +941,7 @@ try {
         case 'category.reorder': {
             $ids = array_values(array_filter(array_map('intval', (array) ($in['ids'] ?? []))));
             foreach ($ids as $pos => $cid) {
-                q('UPDATE {categories} c JOIN {trips} t ON t.id = c.trip_id SET c.sort = ? WHERE c.id = ? AND t.family_id = ?', [$pos, $cid, fid()]);
+                q('UPDATE {categories} SET sort = ? WHERE id = ? AND family_id = ?', [$pos, $cid, fid()]);
             }
             out(['ok' => true]);
         }
@@ -866,8 +982,7 @@ try {
             if (array_key_exists('packed', $in)) { $fields[] = 'packed=?'; $params[] = !empty($in['packed']) ? 1 : 0; }
             if (array_key_exists('category_id', $in)) {
                 $newCat = id_in($in, 'category_id');
-                $same = q('SELECT 1 FROM {categories} a JOIN {categories} b ON a.trip_id = b.trip_id WHERE a.id = ? AND b.id = ?', [$cur['category_id'], $newCat])->fetchColumn();
-                if (!$same) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
+                if (cat_trip($newCat) !== cat_trip($cur['category_id'])) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
                 $fields[] = 'category_id=?'; $params[] = $newCat;
             }
             if ($fields) {
