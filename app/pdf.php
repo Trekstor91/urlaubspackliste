@@ -492,7 +492,7 @@ if ($withPlan && !$shopping) {
     $pdf->SetFont('Helvetica', 'B', 17);
     $pdf->Cell($LW, 9, tx('Tagesplan · ' . $trip['name']), 0, 2);
     $y += 13;
-    $cols = [['Tag', 24], ['Morgens', 40], ['Mittags', 40], ['Nachmittags', 40], ['Abends', 40], ['Unternehmungen', $LW - 184]];
+    $cols = [['Tag', 24], ['Morgens', 40], ['Mittags', 40], ['Nachmittags', 40], ['Abends', 40], ['Programm', $LW - 184]];
     $pdf->SetFillColor(...$c1);
     $pdf->SetTextColor(255, 255, 255);
     $pdf->SetFont('Helvetica', 'B', 8.5);
