@@ -597,7 +597,7 @@ input, textarea { caret-color: var(--accent); }
 .kind-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .kind-pick label { cursor: pointer; }
 .kind-pick input { position: absolute; opacity: 0; }
-.kind-pick span { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); transition: border-color 150ms ease, background-color 150ms ease; }
+.kind-pick label > span { display: flex; gap: 10px; align-items: center; padding: 12px 14px; border-radius: var(--r-md); border: 1px solid var(--line-strong); transition: border-color 150ms ease, background-color 150ms ease; }
 .kind-pick span small { display: block; color: var(--ink-3); font-size: 12px; }
 .kind-pick span strong { display: block; font-weight: 600; font-size: 14px; }
 .kind-pick input:checked + span { border-color: var(--ink); background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--ink); }
@@ -1418,5 +1418,11 @@ body.is-scroll-locked { position: fixed; left: 0; right: 0; overflow: hidden; }
 @media (max-width: 860px) { .pass__top { padding-right: 96px; } }
 @media (max-width: 520px) { .share-split { grid-template-columns: 1fr; } }
 @media (pointer: coarse) { .chip--btn { height: 36px; } }
+/* Sections per family in a common category */
+.cat__sec + .cat__sec { border-top: 1px solid var(--line); }
+.cat__sec h4 { display: flex; justify-content: space-between; gap: 10px; margin: 0; padding: 10px 16px 2px; font-size: 12.5px; font-weight: 650; color: var(--ink-2); }
+.cat__sec h4 span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cat__sec h4 small { font-weight: 500; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+
 /* An open category menu must not disappear behind the next card */
 .cat:has(.menu) { position: relative; z-index: 5; }

@@ -126,6 +126,16 @@ function owns_category(int $catId): bool
     return (int) q('SELECT family_id FROM {categories} WHERE id = ?', [$catId])->fetchColumn() === fid();
 }
 
+/** Section of an item: a family taking part in the trip, or null (for everyone / category without sections). */
+function item_section(array $in, int $catId): ?int
+{
+    $c = q('SELECT trip_id, shared, by_family FROM {categories} WHERE id = ?', [$catId])->fetch();
+    $f = (int) ($in['family_id'] ?? 0);
+    if (!$f || !$c['shared'] || !$c['by_family']) return null;
+    if (!in_array($f, array_column(trip_families((int) $c['trip_id']), 'id'), true)) throw new ApiError('Diese Familie ist bei dem Urlaub nicht dabei.');
+    return $f;
+}
+
 /** Value for categories.shared: only things, and only while other families take part. */
 function common_flag(array $in, int $tripId, string $kind): int
 {
@@ -176,7 +186,7 @@ function trips_list(): array
                LEFT JOIN {trip_families} tf ON tf.trip_id = t.id AND tf.family_id = ?
                LEFT JOIN (SELECT c.trip_id, COUNT(*) AS total, SUM(i.packed) AS packed
                           FROM {categories} c JOIN {items} i ON i.category_id = c.id
-                          WHERE c.family_id = ? OR c.shared = 1 GROUP BY c.trip_id) n ON n.trip_id = t.id
+                          WHERE (c.family_id = ? OR c.shared = 1) AND ' . own_section_sql($f) . ' GROUP BY c.trip_id) n ON n.trip_id = t.id
                WHERE t.family_id = ? OR tf.family_id IS NOT NULL
                ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [$f, $f, $f, $f, $f])->fetchAll();
     return array_map(fn($r) => [
@@ -218,6 +228,7 @@ function item_shape(array $i, array $details = []): array
     return [
         'id' => (int) $i['id'],
         'category_id' => (int) $i['category_id'],
+        'family_id' => $i['family_id'] === null ? null : (int) $i['family_id'],
         'name' => $i['name'],
         'quantity' => $i['quantity'],
         'per_day' => (bool) ($i['per_day'] ?? false),
@@ -238,7 +249,7 @@ function detail_shape(array $d): array
 function category_shape(array $c): array
 {
     return ['id' => (int) $c['id'], 'trip_id' => (int) $c['trip_id'], 'name' => $c['name'], 'kind' => $c['kind'], 'icon' => $c['icon'],
-        'shared' => (bool) $c['shared'], 'own' => (int) $c['family_id'] === fid(), 'items' => []];
+        'shared' => (bool) $c['shared'], 'by_family' => $c['shared'] && $c['by_family'], 'own' => (int) $c['family_id'] === fid(), 'items' => []];
 }
 
 /** Trip details that apply to all families are changed by the organizing family only. */
@@ -359,8 +370,8 @@ function trip_fingerprint(int $id): string
 {
     $f = fid();
     $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind,c.shared,c.family_id))),0)) FROM {categories} c WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0)))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind,c.shared,c.by_family,c.family_id))),0)) FROM {categories} c WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0)) FROM {todos} WHERE trip_id = t.id AND family_id = $f),
         COALESCE(t.departure_time, ''),
@@ -403,7 +414,7 @@ function copy_trip_contents(int $from, int $to, bool $resetPacked): void
     foreach ($cats as $c) {
         q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, sort) VALUES (?,?,?,?,?,?)', [$to, $f, $c['name'], $c['kind'], $c['icon'], $c['sort']]);
         $newCat = (int) db()->lastInsertId();
-        foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$c['id']])->fetchAll() as $i) {
+        foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.id = ? AND ' . own_section_sql($f) . ' ORDER BY i.sort, i.id', [$c['id']])->fetchAll() as $i) {
             q('INSERT INTO {items} (category_id, name, quantity, per_day, extra, notes, packed, sort) VALUES (?,?,?,?,?,?,?,?)',
                 [$newCat, $i['name'], $i['quantity'], $i['per_day'], $i['extra'], $i['notes'], $resetPacked ? 0 : $i['packed'], $i['sort']]);
             $newItem = (int) db()->lastInsertId();
@@ -423,6 +434,7 @@ function delete_family(int $fid): void
         drop_organized_trip((int) $r['id'], $fid);
     }
     foreach (q('SELECT t.id, t.family_id FROM {trip_families} tf JOIN {trips} t ON t.id = tf.trip_id WHERE tf.family_id = ?', [$fid])->fetchAll() as $r) {
+        take_sections((int) $r['id'], $fid, null);
         pass_on_common_categories((int) $r['id'], $fid, (int) $r['family_id']);
         q('DELETE FROM {trip_families} WHERE trip_id = ? AND family_id = ?', [$r['id'], $fid]);
         unmark_common_if_alone((int) $r['id']);
@@ -693,7 +705,7 @@ try {
             $c = q('SELECT * FROM {categories} WHERE id = ?', [$catId])->fetch();
             $name = str_in($in, 'name', 100, false, 'Der Name') ?? $c['name'];
             $items = [];
-            foreach (q('SELECT * FROM {items} WHERE category_id = ? ORDER BY sort, id', [$catId])->fetchAll() as $i) {
+            foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.id = ? AND ' . own_section_sql(fid()) . ' ORDER BY i.sort, i.id', [$catId])->fetchAll() as $i) {
                 $items[] = [
                     'name' => $i['name'], 'quantity' => $i['quantity'], 'per_day' => (int) $i['per_day'], 'extra' => (int) $i['extra'], 'notes' => $i['notes'],
                     'details' => array_column(q('SELECT text FROM {item_details} WHERE item_id = ? ORDER BY sort, id', [$i['id']])->fetchAll(), 'text'),
@@ -731,7 +743,7 @@ try {
                 $tripId = id_in($in, 'trip_id');
                 trip_row($tripId);
                 $name = str_in($in, 'name', 100, false, 'Der Name') ?? $tpl['name'];
-                q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, shared, sort) VALUES (?,?,?,?,?,?,?)', [$tripId, fid(), $name, $tpl['kind'], $tpl['icon'], common_flag($in, $tripId, $tpl['kind']), next_sort('categories', 'trip_id', $tripId)]);
+                q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, shared, by_family, sort) VALUES (?,?,?,?,?,?,?,?)', [$tripId, fid(), $name, $tpl['kind'], $tpl['icon'], common_flag($in, $tripId, $tpl['kind']), empty($in['by_family']) ? 0 : 1, next_sort('categories', 'trip_id', $tripId)]);
                 $catId = (int) db()->lastInsertId();
             }
             $have = array_map('name_key', array_column(q('SELECT name FROM {items} WHERE category_id = ?', [$catId])->fetchAll(), 'name'));
@@ -936,8 +948,8 @@ try {
             trip_row($tripId);
             $kind = ($in['kind'] ?? '') === 'person' ? 'person' : 'thing';
             $icon = in_array($in['icon'] ?? '', CAT_ICONS, true) ? $in['icon'] : ($kind === 'person' ? 'user' : 'package');
-            q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, shared, sort) VALUES (?,?,?,?,?,?,?)',
-                [$tripId, fid(), str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, common_flag($in, $tripId, $kind), next_sort('categories', 'trip_id', $tripId)]);
+            q('INSERT INTO {categories} (trip_id, family_id, name, kind, icon, shared, by_family, sort) VALUES (?,?,?,?,?,?,?,?)',
+                [$tripId, fid(), str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, common_flag($in, $tripId, $kind), empty($in['by_family']) ? 0 : 1, next_sort('categories', 'trip_id', $tripId)]);
             $c = q('SELECT * FROM {categories} WHERE id = ?', [(int) db()->lastInsertId()])->fetch();
             out(['category' => category_shape($c)]);
         }
@@ -951,6 +963,7 @@ try {
             $icon = in_array($in['icon'] ?? '', CAT_ICONS, true) ? $in['icon'] : ($kind === 'person' ? 'user' : 'package');
             q('UPDATE {categories} SET name=?, kind=?, icon=? WHERE id=?', [str_in($in, 'name', 100, true, 'Der Name'), $kind, $icon, $id]);
             if ($own && ($kind === 'person' || array_key_exists('shared', $in))) q('UPDATE {categories} SET shared = ? WHERE id = ?', [common_flag($in, $tripId, $kind), $id]);
+            if (array_key_exists('by_family', $in)) q('UPDATE {categories} SET by_family = ? WHERE id = ?', [empty($in['by_family']) ? 0 : 1, $id]);
             $c = q('SELECT * FROM {categories} WHERE id = ?', [$id])->fetch();
             if (!$c) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
             out(['category' => category_shape($c)]);
@@ -977,8 +990,8 @@ try {
             $qty = str_in($in, 'quantity', 30, false, 'Die Menge');
             // Daily-worn clothing counts per day automatically, unless a total was typed ("14 Socken") or per_day was given.
             $perDay = array_key_exists('per_day', $in) ? (!empty($in['per_day']) ? 1 : 0) : (($qty === null || $qty === '') && is_daily_clothing($name) ? 1 : 0);
-            q('INSERT INTO {items} (category_id, name, quantity, per_day, sort) VALUES (?,?,?,?,?)',
-                [$catId, $name, $qty, $perDay, next_sort('items', 'category_id', $catId)]);
+            q('INSERT INTO {items} (category_id, family_id, name, quantity, per_day, sort) VALUES (?,?,?,?,?,?)',
+                [$catId, item_section($in, $catId), $name, $qty, $perDay, next_sort('items', 'category_id', $catId)]);
             out(['item' => item_full((int) db()->lastInsertId())]);
         }
 
@@ -1008,6 +1021,9 @@ try {
                 $newCat = id_in($in, 'category_id');
                 if (cat_trip($newCat) !== cat_trip($cur['category_id'])) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
                 $fields[] = 'category_id=?'; $params[] = $newCat;
+            }
+            if (array_key_exists('family_id', $in) || (isset($newCat) && $newCat !== $cur['category_id'])) {
+                $fields[] = 'family_id=?'; $params[] = item_section($in, $newCat ?? $cur['category_id']);
             }
             if ($fields) {
                 $params[] = $id;
