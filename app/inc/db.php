@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 18;
+const SCHEMA_VERSION = 19;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -385,6 +385,8 @@ function migrations(string $prefix): array
                 CONSTRAINT {$p('fk_au_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
+        // A family can arrive later or leave earlier than the common dates of the trip (NULL = like the trip).
+        19 => array_map(fn($table) => "ALTER TABLE {$p($table)} ADD COLUMN own_start DATE NULL, ADD COLUMN own_end DATE NULL", ['trips', 'trip_families']),
     ];
 }
 
@@ -418,14 +420,22 @@ function migrate(PDO $pdo, string $prefix): void
     if ($current >= SCHEMA_VERSION) {
         return;
     }
-    foreach (migrations($prefix) as $version => $statements) {
-        if ($version <= $current) {
-            continue;
+    // Several devices may open the app right after an update: only one request migrates, the others wait for it.
+    $lock = $pdo->quote(substr(sha1(__DIR__ . $prefix), 0, 32));
+    $pdo->query("SELECT GET_LOCK($lock, 30)")->fetchColumn();
+    try {
+        $current = schema_version($pdo, $prefix);
+        foreach (migrations($prefix) as $version => $statements) {
+            if ($version <= $current) {
+                continue;
+            }
+            foreach ($statements as $sql) {
+                $pdo->exec($sql);
+            }
+            $pdo->prepare('REPLACE INTO `' . $prefix . "meta` (k, v) VALUES ('schema_version', ?)")->execute([(string) $version]);
         }
-        foreach ($statements as $sql) {
-            $pdo->exec($sql);
-        }
-        $pdo->prepare('REPLACE INTO `' . $prefix . "meta` (k, v) VALUES ('schema_version', ?)")->execute([(string) $version]);
+    } finally {
+        $pdo->query("SELECT RELEASE_LOCK($lock)")->fetchColumn();
     }
 }
 

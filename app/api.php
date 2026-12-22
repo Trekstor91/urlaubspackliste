@@ -230,7 +230,8 @@ function require_operator(array $me): void
 function trips_list(): array
 {
     $f = fid();
-    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme,
+    $rows = q('SELECT t.id, t.name, t.destination, t.start_date, t.end_date, t.theme, t.stay_days,
+                      IF(t.family_id = ?, t.own_start, tf.own_start) AS own_start, IF(t.family_id = ?, t.own_end, tf.own_end) AS own_end,
                       IF(t.family_id = ?, t.home_address, tf.home_address) AS home_address, t.family_id = ? AS organizer,
                       EXISTS (SELECT 1 FROM {trip_families} x WHERE x.trip_id = t.id) AS shared,
                       COALESCE(n.total, 0) AS total, COALESCE(n.packed, 0) AS packed
@@ -240,7 +241,7 @@ function trips_list(): array
                           FROM {categories} c JOIN {items} i ON i.category_id = c.id
                           WHERE (c.family_id = ? OR c.shared = 1) AND ' . own_section_sql($f) . ' GROUP BY c.trip_id) n ON n.trip_id = t.id
                WHERE t.family_id = ? OR tf.family_id IS NOT NULL
-               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [$f, $f, $f, $f, $f])->fetchAll();
+               ORDER BY (t.start_date IS NULL), t.start_date DESC, t.id DESC', [$f, $f, $f, $f, $f, $f, $f])->fetchAll();
     return array_map(fn($r) => [
         'id' => (int) $r['id'],
         'name' => $r['name'],
@@ -253,7 +254,7 @@ function trips_list(): array
         'shared' => (bool) $r['shared'],
         'total' => (int) $r['total'],
         'packed' => (int) $r['packed'],
-    ], $rows);
+    ], array_map('family_view', $rows));
 }
 
 function trip_row(int $id): array
@@ -262,7 +263,8 @@ function trip_row(int $id): array
     if (!$t) {
         throw new ApiError('Diesen Urlaub gibt es nicht (mehr).', 404);
     }
-    $t = array_intersect_key($t, array_flip(['id', 'organizer', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
+    [$t['own_start'], $t['own_end']] = own_dates($t);
+    $t = array_intersect_key($t, array_flip(['id', 'organizer', 'own_start', 'own_end', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
         'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error']));
     $t['id'] = (int) $t['id'];
     $t['persons_closed'] = (bool) $t['persons_closed'];
@@ -474,7 +476,7 @@ function trip_fingerprint(int $id): string
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1($row . json_encode([trip_people($id), activity_people($id)]));
+    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id)]));
 }
 
 function item_full(int $id): array
@@ -621,7 +623,7 @@ try {
             $own = ['home_address' => str_in($in, 'home_address', 255, false, 'Die Startadresse'), 'departure_time' => time_in($in, 'departure_time'), 'arrive_by' => time_in($in, 'arrive_by')];
             if (!$cur['organizer']) {
                 // Families taking part only change their own journey.
-                set_family_trip_fields($id, fid(), $own);
+                set_family_trip_fields($id, fid(), $own + own_dates_in($in, $cur['start_date'], $cur['end_date']));
                 out(['trip' => trip_full($id), 'trips' => trips_list()]);
             }
             $name = str_in($in, 'name', 150, true, 'Der Name');
@@ -631,11 +633,13 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
+            $ownDates = own_dates_in($in, $start, $end);
             $house = str_in($in, 'house_address', 255, false, 'Die Adresse der Unterkunft');
             q('UPDATE {trips} SET name=?, destination=?, start_date=?, end_date=?, notes=?, theme=?, home_address=?, house_address=?, departure_time=?, checkin_time=?, arrive_by=?, key_pickup=?, key_pickup_note=? WHERE id=?',
                 [$name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
                  $own['home_address'], $house, $own['departure_time'], time_in($in, 'checkin_time'), $own['arrive_by'],
                  str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $id]);
+            set_family_trip_fields($id, fid(), $ownDates);
             if ($house !== $cur['house_address']) {
                 // The routes of the other families lead to the old address: they recalculate them.
                 q('UPDATE {trip_families} SET route_distance_m = NULL, route_duration_s = NULL, route_from = NULL, route_to = NULL, route_error = NULL, route_key = NULL WHERE trip_id = ?', [$id]);
@@ -686,6 +690,7 @@ try {
             }
             if ($joined) throw new ApiError('Eure Familie ist bei diesem Urlaub schon dabei.');
             $home = str_in($in, 'home_address', 255, false, 'Die Startadresse');
+            $ownDates = own_dates_in($in, $inv['start_date'], $inv['end_date']);
             $copy = !empty($in['copy_from']) ? id_in($in, 'copy_from') : null;
             if ($copy) trip_row($copy);
             db()->beginTransaction();
@@ -693,6 +698,7 @@ try {
                 throw new ApiError('Diese Einladung ist nicht mehr gültig.');
             }
             q('INSERT INTO {trip_families} (trip_id, family_id, home_address) VALUES (?,?,?)', [$id, $fid, $home]);
+            set_family_trip_fields($id, $fid, $ownDates);
             if ($copy) copy_trip_contents($copy, $id, true);
             db()->commit();
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
