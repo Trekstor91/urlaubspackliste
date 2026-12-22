@@ -1418,3 +1418,5 @@ body.is-scroll-locked { position: fixed; left: 0; right: 0; overflow: hidden; }
 @media (max-width: 860px) { .pass__top { padding-right: 96px; } }
 @media (max-width: 520px) { .share-split { grid-template-columns: 1fr; } }
 @media (pointer: coarse) { .chip--btn { height: 36px; } }
+/* An open category menu must not disappear behind the next card */
+.cat:has(.menu) { position: relative; z-index: 5; }

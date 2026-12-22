@@ -27,13 +27,15 @@ if (!$trip) {
     http_response_code(404);
     exit('Urlaub nicht gefunden.');
 }
-$cats = q("SELECT * FROM {categories} WHERE trip_id = ? AND family_id = ? ORDER BY (kind = 'thing'), sort, id", [$tripId, $fid])->fetchAll();
+$cats = q("SELECT * FROM {categories} WHERE trip_id = ? AND (family_id = ? OR shared = 1) ORDER BY (kind = 'thing'), sort, id", [$tripId, $fid])->fetchAll();
+foreach ($cats as &$c) if ($c['shared']) $c['name'] .= ' (gemeinsam)';
+unset($c);
 $itemsByCat = [];
-foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
+foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
     $itemsByCat[(int) $i['category_id']][] = $i;
 }
 $detailsByItem = [];
-foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? ORDER BY d.sort, d.id', [$tripId, $fid])->fetchAll() as $d) {
+foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY d.sort, d.id', [$tripId, $fid])->fetchAll() as $d) {
     $detailsByItem[(int) $d['item_id']][] = $d;
 }
 $days = trip_days($trip);
@@ -363,7 +365,9 @@ $localShop = [];
 if ($shopping) {
     $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
                     WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.sort, s.id', [$tripId])->fetchAll();
-    if ($localShop) {
+    foreach (['before' => 'Gemeinsam vor der Reise besorgen', 'local' => 'Am Urlaubsort einkaufen'] as $phase => $heading) {
+        $list = array_filter($localShop, fn($r) => $r['phase'] === $phase);
+        if (!$list) continue;
         $ensure(9 + $lineH);
         $x = $colX();
         $pdf->SetFillColor(...$c1);
@@ -371,12 +375,12 @@ if ($shopping) {
         $pdf->SetXY($x + 4.5, $y);
         $pdf->SetTextColor(25, 35, 45);
         $pdf->SetFont('Helvetica', 'B', 12);
-        $pdf->Cell($colW - 5, 7.4, tx('Am Urlaubsort einkaufen'));
+        $pdf->Cell($colW - 5, 7.4, tx($heading));
         $y += 9.2;
         $group = null;
-        foreach ($localShop as $ls) {
+        foreach ($list as $ls) {
             $g = $ls['meal_id'] ? $dayName((int) $ls['day_no']) . ' · ' . $slotName[$ls['slot']] . ($ls['meal_title'] ? ': ' . $ls['meal_title'] : '') : 'Außerdem';
-            if ($g !== $group) {
+            if ($phase === 'local' && $g !== $group) {
                 $group = $g;
                 $ensure(6 + $lineH);
                 $pdf->SetXY($colX(), $y + 1);
