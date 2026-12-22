@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 20;
+const SCHEMA_VERSION = 22;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -398,6 +398,30 @@ function migrations(string $prefix): array
                 UNIQUE KEY {$p('uq_trip_tpl')} (family_id, name),
                 CONSTRAINT {$p('fk_ttpl_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        // Budget (see inc/budget.php). Families deliberately without foreign key: entries outlive a family leaving the trip.
+        21 => [
+            "CREATE TABLE IF NOT EXISTS {$p('budget_entries')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                kind ENUM('expense','deposit','settlement') NOT NULL DEFAULT 'expense',
+                family_id INT UNSIGNED NOT NULL,
+                family_name VARCHAR(100) NOT NULL,
+                to_family_id INT UNSIGNED NULL,
+                to_family_name VARCHAR(100) NULL,
+                person VARCHAR(100) NULL,
+                spent_on DATE NOT NULL,
+                text VARCHAR(150) NULL,
+                amount DECIMAL(10,2) NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_budget_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "ALTER TABLE {$p('trips')} ADD COLUMN budget_mode ENUM('split','kitty') NOT NULL DEFAULT 'split', ADD COLUMN budget_shares TEXT NULL",
+        ],
+        // Documents can have a link, e.g. to the guest portal, with or without a file.
+        22 => [
+            "ALTER TABLE {$p('documents')} ADD COLUMN url VARCHAR(500) NULL AFTER notes",
         ],
     ];
 }

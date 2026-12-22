@@ -614,7 +614,7 @@ if ($withDocs && !$shopping) {
             $d['title'] . ($d['trip_id'] === null ? ' (immer dabei)' : '') . ($d['family'] ? ' (von ' . $d['family'] . ')' : ''),
             $d['person'] ?? '–',
             $d['valid_until'] ? $dateFmt($d['valid_until']) : '–',
-            $d['notes'] ?? '',
+            implode(' · ', array_filter([$d['url'], $d['notes']])),
         ];
         $wrapped = [];
         $maxL = 1;

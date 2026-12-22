@@ -1595,3 +1595,25 @@ button.scope-btn:hover { color: var(--ink); }
 .touch-only { display: none; }
 @media (pointer: coarse) { .touch-only { display: inline; } .tt__chip { min-height: 40px; } }
 @media (max-width: 560px) { .tt__add { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; } .tt__chip { flex: 0 0 auto; } .tt__nav h3 { font-size: 17px; } }
+
+/* Budget */
+.budget__mode { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 20px; }
+.budget__mode p { flex: 1 1 280px; color: var(--ink-2); font-size: 14px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.stat { padding: 14px 16px; border-radius: var(--r-lg); background: var(--surface); border: 1px solid var(--line); }
+.stat small { display: block; font-size: 13px; color: var(--ink-3); }
+.stat strong { display: block; font: 740 26px/1.15 var(--font-display); font-variant-numeric: tabular-nums; margin-top: 2px; }
+.stat span { font-size: 12.5px; color: var(--ink-3); }
+.stat--bad strong, .stat--bad span { color: var(--danger); }
+.budget__add { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 8px; }
+.budget__h { font-size: 14px; margin: 16px 4px 2px; }
+.crow--fam { grid-template-columns: minmax(0, 1fr) auto; }
+.crow--fam + .crow--fam::before { left: 4px; }
+.crow__side b { font-weight: 650; font-size: 14px; white-space: nowrap; }
+.crow__side .is-plus { color: color-mix(in oklch, var(--ok) 75%, var(--ink)); }
+.crow__side .is-minus { color: var(--danger); }
+.doc__notes { grid-column: 2; font-size: 13px; color: var(--ink-2); white-space: pre-line; overflow-wrap: anywhere; margin-top: 4px; }
+.doc__link { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
+@media (pointer: coarse) { .doc__link { min-height: 36px; padding: 0 12px; } }
+@media (max-width: 860px) { .budget__mode .seg { width: 100%; } .budget__mode .seg button { flex: 1; } .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } .stat:first-child { grid-column: 1 / -1; } }
+@media (max-width: 380px) { .tab { font-size: 9.5px; } .stats { gap: 8px; } .stat { padding: 12px; } .stat strong { font-size: 21px; } }

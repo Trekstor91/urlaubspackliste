@@ -131,7 +131,7 @@
     if (bg.dataset.for !== (theme || '')) { bg.innerHTML = html; bg.dataset.for = theme || ''; }
     bg.hidden = !html;
   }
-  const DOC_ICON = { booking: 'file-text', passport: 'id-card', id: 'id-card', insurance: 'shield-check', health: 'heart-pulse', ticket: 'ticket', license: 'car-front', other: 'paperclip' };
+  const DOC_ICON = { booking: 'file-text', passport: 'id-card', id: 'id-card', insurance: 'shield-check', health: 'heart-pulse', ticket: 'ticket', license: 'car-front', other: 'paperclip', guestcard: 'id-card', email: 'inbox', portal: 'external-link', info: 'lightbulb' };
 
   const dFmt = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short' });
   const dFmtY = new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
@@ -387,7 +387,7 @@
 
   const TABS = [
     ['pack', 'Packliste', 'luggage'], ['plan', 'Tagesplan', 'calendar-days'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
-    ['docs', 'Unterlagen', 'folder-lock'],
+    ['budget', 'Budget', 'wallet'], ['docs', 'Unterlagen', 'folder-lock'],
   ];
   function tabCount(k) {
     const t = state.trip;
@@ -417,6 +417,7 @@
     }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
+    else if (state.tab === 'budget') panel.innerHTML = budgetHtml();
     else if (state.tab === 'docs') panel.innerHTML = docSectionsHtml(t.documents || [], t);
     else {
       panel.innerHTML = packHtml(animate);
@@ -663,10 +664,11 @@
     const add = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
     return `
       <div class="section-head"><h2>Buchungen & Tickets</h2><span>${icon('users', 'icon icon--xs')} ohne Passwort, für alle mitreisenden Familien</span></div>
-      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${add('booking', 'upload', 'Buchung oder Ticket ablegen', 'Eins oder mehrere – antippen oder Dateien hierher ziehen')}</div>
+      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${add('booking', 'upload', 'Buchung, Ticket & Co. ablegen', 'Auch Gästekarten, E-Mails und Infos – antippen oder Dateien hierher ziehen')}${add('portal', 'external-link', 'Link zum Gästeportal', 'Nur die Adresse, ohne Dokument')}</div>
       <div class="section-head"><h2>Ausweise & Krankenkasse</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>
       ${!state.vault.unlocked ? vaultHtml() : `<div class="docs">${safe.map((d) => docHtml(d, trip)).join('')}${add('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein')}</div>`}`;
   }
+  const urlHost = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return 'Link'; } };
   function docHtml(d, trip) {
     const end = trip ? (fam(trip).end_date || fam(trip).start_date) : null;
     const badges = [];
@@ -680,13 +682,15 @@
       const label = vu < today() ? 'Abgelaufen' : vu < limit ? 'Läuft vor Reiseende ab' : 'Gültig bis';
       badges.push(`<span class="doc__badge ${cls}">${icon(vu < limit ? 'triangle-alert' : 'calendar')}${label} ${esc(dFmtY.format(vu))}</span>`);
     }
-    if (!d.has_file) badges.push(`<span class="doc__badge">Ohne Datei</span>`);
+    if (d.url) badges.push(`<a class="doc__badge doc__link" href="${esc(d.url)}" target="_blank" rel="noopener noreferrer">${icon('external-link')}${esc(urlHost(d.url))}</a>`);
+    if (!d.has_file && !d.url && !(isOpenDoc(d) && d.notes)) badges.push(`<span class="doc__badge">Ohne Datei</span>`);
     const kind = state.docKinds[d.kind] || 'Dokument';
     const tripName = !trip && d.trip_id ? state.trips.find((x) => x.id === d.trip_id)?.name : null;
     return `<article class="doc" data-doc="${d.id}">
       <span class="doc__icon">${icon(DOC_ICON[d.kind] || 'paperclip')}</span>
       <span class="doc__title">${esc(d.title)}</span>
       <span class="doc__meta">${esc([kind, d.person, tripName].filter(Boolean).join(' · '))}</span>
+      ${isOpenDoc(d) && d.notes ? `<span class="doc__notes">${esc(d.notes)}</span>` : ''}
       ${badges.length ? `<span class="doc__badges">${badges.join('')}</span>` : ''}
       <span class="doc__actions">
         ${d.has_file ? `<a class="icon-btn" href="files.php?id=${d.id}" target="_blank" rel="noopener" aria-label="${esc(d.title)} öffnen" title="Öffnen">${icon('external-link')}</a>` : ''}
@@ -1167,6 +1171,100 @@
     </section>`;
   }
   const todoHtml = () => `${(isShared(state.trip) ? `<p class="scope">${icon('users', 'icon icon--sm')}<span><strong>Pro Aufgabe einstellbar</strong> – nur für eure Familie oder für alle. Gemeinsame Aufgaben sehen alle und haken sie ab.</span></p>` : '')}<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
+
+  // ---------------------------------------------------------------- budget
+  const budgetFam = (id) => state.trip.budget.families.find((f) => f.id === id);
+  const famName = (f) => `${f.name}${f.gone ? ' (nicht mehr dabei)' : ''}`;
+  function budgetHtml() {
+    const t = state.trip, b = t.budget, kitty = b.mode === 'kitty', several = b.families.length > 1;
+    const stat = (label, value, hint = '', cls = '') => `<div class="stat ${cls}"><small>${label}</small><strong>${priceFmt.format(value)}</strong>${hint ? `<span>${hint}</span>` : ''}</div>`;
+    const expenses = b.entries.filter((e) => e.kind === 'expense').length;
+    const modes = [['split', 'Kosten teilen'], ['kitty', 'Haushaltskasse']];
+    return `${scopeHtml(true, 'alle Familien sehen das Budget und tragen ihre eigenen Einträge ein.')}
+      <div class="budget__mode">
+        ${t.organizer ? `<div class="seg" role="group" aria-label="Art der Abrechnung">${modes.map(([k, l]) => `<button type="button" data-action="budget-mode" data-mode="${k}" aria-pressed="${b.mode === k}">${l}</button>`).join('')}</div>` : `<strong>${modes.find(([k]) => k === b.mode)[1]}</strong>`}
+        <p>${kitty ? 'Alle zahlen in eine gemeinsame Kasse ein. Wer etwas bezahlt, bekommt das Geld sofort aus der Kasse zurück.' : several ? 'Jede Familie trägt ein, was sie bezahlt hat. Am Ende wird die Summe geteilt.' : 'Alle Ausgaben auf einen Blick. Geteilt wird, sobald eine weitere Familie mitfährt.'}</p>
+      </div>
+      <div class="stats">${kitty
+        ? stat('In der Kasse', b.kitty, b.kitty < 0 ? 'Zu wenig eingezahlt – bitte auffüllen' : '', b.kitty < 0 ? 'stat--bad' : '') + stat('Eingezahlt', b.deposits) + stat('Ausgegeben', b.total, plural(expenses, 'Ausgabe', 'Ausgaben'))
+        : stat('Ausgegeben', b.total, plural(expenses, 'Ausgabe', 'Ausgaben'))}</div>
+      <div class="two-col">
+        <section class="panel">
+          <h3>${icon('receipt')}${kitty ? 'Kassenbuch' : 'Ausgaben'}</h3>
+          <div class="budget__add"><button class="btn btn--primary btn--sm" type="button" data-action="budget-new" data-kind="expense">${icon('plus', 'icon icon--sm')}Ausgabe eintragen</button>
+            ${kitty ? `<button class="btn btn--sm" type="button" data-action="budget-new" data-kind="deposit">${icon('piggy-bank', 'icon icon--sm')}Einzahlen</button>` : ''}</div>
+          ${b.entries.length ? `<ul class="clist">${b.entries.map(budgetRow).join('')}</ul>` : `<p class="empty-mini">${kitty ? 'Noch nichts in der Kasse. Tragt zuerst ein, wer wie viel einzahlt.' : 'Noch keine Ausgaben. Tragt ein, wer wann was für wie viel Euro gekauft hat.'}</p>`}
+        </section>
+        ${kitty ? kittyPanel(b) : several ? splitPanel(b) : ''}
+      </div>`;
+  }
+  function budgetRow(e) {
+    const kitty = state.trip.budget.mode === 'kitty', f = budgetFam(e.family_id), several = state.trip.budget.families.length > 1;
+    const who = e.person ? `${e.person}${several ? ` (${f.name})` : ''}` : f.name;
+    const title = e.kind === 'settlement' ? `${f.name} an ${budgetFam(e.to_family_id).name}` : e.kind === 'deposit' ? (e.text || 'Einzahlung') : e.text;
+    const d = parseD(e.spent_on);
+    const sub = [`${wdFmt.format(d)}, ${dFmtY.format(d)}`, e.kind === 'settlement' ? 'Ausgleich' : who, kitty && e.kind === 'expense' && 'aus der Kasse erstattet'].filter(Boolean).join(' · ');
+    return `<li class="crow" data-budget="${e.id}"><span class="crow__ic">${icon({ expense: 'receipt', deposit: 'piggy-bank', settlement: 'arrow-right-left' }[e.kind])}</span>
+      <span class="crow__text"><strong>${esc(title)}</strong><small>${esc(sub)}</small></span>
+      <span class="crow__side"><b class="num${e.kind === 'deposit' ? ' is-plus' : ''}">${e.kind === 'deposit' ? '+' : ''}${priceFmt.format(e.amount)}</b>${!e.own ? '' : e.kind === 'settlement'
+        ? `<button class="icon-btn icon-btn--danger" type="button" data-action="budget-del" aria-label="Ausgleich ${esc(title)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`
+        : `<button class="icon-btn" type="button" data-action="budget-edit" aria-label="${esc(title)} bearbeiten">${icon('pencil', 'icon icon--sm')}</button>`}</span></li>`;
+  }
+  const weightText = (w) => String(w).replace('.', ',');
+  function splitPanel(b) {
+    const equal = b.families.every((f) => f.weight === b.families[0].weight);
+    const bal = (f) => (f.balance > 0 ? `<b class="num is-plus">bekommt ${priceFmt.format(f.balance)}</b>` : f.balance < 0 ? `<b class="num is-minus">schuldet ${priceFmt.format(-f.balance)}</b>` : '<b>ausgeglichen</b>');
+    return `<section class="panel">
+      <h3>${icon('arrow-right-left')}Abrechnung</h3>
+      <p class="panel__lead">${equal ? 'Zu gleichen Teilen' : `Im Verhältnis ${b.families.map((f) => weightText(f.weight)).join(' : ')}`}${state.trip.organizer ? ' · <button class="link-btn" type="button" data-action="budget-shares">Verhältnis ändern</button>' : ''}</p>
+      <ul class="clist">${b.families.map((f) => `<li class="crow crow--fam"><span class="crow__text"><strong>${esc(famName(f))}</strong><small>bezahlt ${priceFmt.format(f.paid)} · Anteil ${priceFmt.format(f.share)}</small></span><span class="crow__side">${bal(f)}</span></li>`).join('')}</ul>
+      ${b.transfers.length ? `<h4 class="budget__h">So seid ihr quitt</h4><ul class="clist">${b.transfers.map((x, n) => `<li class="crow crow--fam"><span class="crow__text"><strong>${esc(budgetFam(x.from).name)} zahlt ${priceFmt.format(x.amount)}</strong><small>an ${esc(budgetFam(x.to).name)}</small></span>
+        <span class="crow__side">${[x.from, x.to].includes(state.family.id) || (state.trip.organizer && budgetFam(x.from).gone && budgetFam(x.to).gone) ? `<button class="btn btn--sm" type="button" data-action="budget-settle" data-n="${n}">${icon('check', 'icon icon--sm')}Bezahlt</button>` : ''}</span></li>`).join('')}</ul>`
+        : b.total ? '<p class="empty-mini">Alles ausgeglichen – niemand schuldet jemandem etwas.</p>' : ''}
+    </section>`;
+  }
+  const kittyPanel = (b) => `<section class="panel">
+      <h3>${icon('piggy-bank')}Einzahlungen</h3>
+      <ul class="clist">${b.families.map((f) => `<li class="crow crow--fam"><span class="crow__text"><strong>${esc(famName(f))}</strong></span><span class="crow__side"><b class="num">${priceFmt.format(f.deposit)}</b></span></li>`).join('')}</ul>
+    </section>`;
+  /** New or existing expense or deposit: who, when, what, how much. */
+  function budgetDialog(e, kind = e?.kind || 'expense') {
+    const t = state.trip, dep = kind === 'deposit', fid = e?.family_id ?? state.family.id;
+    const mine = people().filter((p) => p.family_id === fid);
+    const first = (s) => s.trim().split(/\s+/)[0].toLowerCase();
+    const me = mine.find((p) => p.id === -state.me.id) || mine.find((p) => first(p.name) === first(state.me.display_name));
+    const cur = e ? e.person || '' : me?.name || state.me.display_name;
+    const names = [...new Set([...mine.map((p) => p.name), cur].filter(Boolean))];
+    openDialog({
+      title: `${dep ? 'Einzahlung' : 'Ausgabe'} ${e ? 'bearbeiten' : 'eintragen'}`,
+      lead: t.budget.mode !== 'kitty' ? '' : dep ? 'Geld, das ihr in die Haushaltskasse legt.' : 'Der Betrag geht sofort aus der Haushaltskasse zurück an die Person.',
+      danger: e ? { label: 'Löschen' } : null,
+      body: `<div class="field"><label for="b-amount">Betrag (€)</label><input id="b-amount" type="text" name="amount" inputmode="decimal" maxlength="14" placeholder="23,50" autocomplete="off" required value="${e ? e.amount.toFixed(2).replace('.', ',') : ''}"></div>
+        <div class="field"><label for="b-text">${dep ? 'Notiz (optional)' : 'Was?'}</label><input id="b-text" type="text" name="text" maxlength="150" ${dep ? '' : 'required'} placeholder="${dep ? 'z. B. Anteil für die erste Woche' : 'z. B. Einkauf bei Edeka'}" value="${esc(e?.text || '')}"></div>
+        <div class="grid-2">
+          <div class="field"><label for="b-who">Wer?</label><select id="b-who" name="person">${names.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="" ${cur ? '' : 'selected'}>${esc(budgetFam(fid).name)} (ohne Person)</option></select></div>
+          <div class="field"><label for="b-on">Wann?</label><input id="b-on" type="date" name="spent_on" required value="${e?.spent_on || isoD(today())}"></div>
+        </div>`,
+      onSubmit: async (fd) => {
+        t.budget = (await api('budget.save', { ...(e ? { id: e.id } : { trip_id: t.id, kind }), ...Object.fromEntries(fd) })).budget;
+        renderTab(false);
+        const b = t.budget;
+        toast(b.mode === 'kitty' ? `Gespeichert – ${b.kitty < 0 ? `in der Kasse fehlen ${priceFmt.format(-b.kitty)}` : `in der Kasse sind ${priceFmt.format(b.kitty)}`}` : 'Gespeichert', { type: 'ok' });
+      },
+    });
+    dialog._dangerHandler = async () => {
+      if (!window.confirm(`„${e.text || 'Einzahlung'}“ über ${priceFmt.format(e.amount)} löschen?`)) return;
+      try { t.budget = (await api('budget.delete', { id: e.id })).budget; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
+    };
+  }
+  function budgetSharesDialog() {
+    const t = state.trip;
+    openDialog({
+      title: 'Verhältnis festlegen', lead: 'Zum Beispiel nach Personen: 4 für vier und 2 für zwei Mitreisende. Gleiche Zahlen teilen gleichmäßig, 0 zahlt nicht mit.',
+      body: t.budget.families.map((f) => `<div class="field"><label for="b-share-${f.id}">${esc(famName(f))}</label><input id="b-share-${f.id}" type="text" name="${f.id}" inputmode="decimal" maxlength="7" required value="${weightText(f.weight)}"></div>`).join(''),
+      onSubmit: async (fd) => { t.budget = (await api('budget.shares', { trip_id: t.id, shares: Object.fromEntries(fd) })).budget; renderTab(false); },
+    });
+  }
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
@@ -1923,7 +2021,7 @@
   async function route() {
     if (!state.me) return; // still booting – boot calls route() itself
     if (!state.family) return renderNoFamily();
-    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|docs))?/);
+    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|budget|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
@@ -2594,7 +2692,7 @@
       extraFoot: t.organizer ? '' : `<button class="btn btn--danger" type="button" data-action="share-leave">${icon('log-out', 'icon icon--sm')}<span>Aussteigen</span></button>`,
       body: `
         <div class="share-split">
-          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Buchungen und Tickets, Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
+          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Budget, Buchungen, Tickets und Gästekarten, Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
           <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Ausweise und Krankenkasse, Anreise und bei Bedarf ein eigener Zeitraum</p></div>
         </div>
         <h3 class="divider-title">Dabei</h3>
@@ -2629,7 +2727,7 @@
         case 'share-inv-del': renderShareInvites((await api('share.invite_delete', { trip_id: t.id, code })).invites); break;
         case 'share-remove': {
           const f = t.families.find((x) => x.id === Number(el.closest('[data-share-family]').dataset.shareFamily));
-          if (!window.confirm(`„${f.name}“ vom Urlaub abmelden? Die Familie behält ihre Packliste, Aufgaben und Unterlagen in einem eigenen Urlaub. Offene Einladungen werden ungültig.`)) return;
+          if (!window.confirm(`„${f.name}“ vom Urlaub abmelden? Die Familie behält ihre Packliste, Aufgaben und Unterlagen in einem eigenen Urlaub. Ihre Einträge im Budget bleiben hier. Offene Einladungen werden ungültig.`)) return;
           const res = await api('share.remove', { trip_id: t.id, family_id: f.id });
           state.trip = res.trip; state.trips = res.trips;
           renderTrip({ animate: false });
@@ -2638,7 +2736,7 @@
           break;
         }
         case 'share-leave': {
-          if (!window.confirm(`Bei „${t.name}“ aussteigen? Eure Packliste, Aufgaben und Unterlagen bleiben als eigener Urlaub erhalten. Essensplan, gemeinsame Listen und Unternehmungen bleiben bei den anderen Familien.`)) return;
+          if (!window.confirm(`Bei „${t.name}“ aussteigen? Eure Packliste, Aufgaben und Unterlagen bleiben als eigener Urlaub erhalten. Budget, Essensplan, gemeinsame Listen und Unternehmungen bleiben bei den anderen Familien.`)) return;
           const res = await api('share.leave', { trip_id: t.id });
           dialog.close();
           state.trips = res.trips; state.trip = null;
@@ -2867,7 +2965,7 @@
     });
   }
 
-  const TITLE_SUGGEST = { booking: 'Buchungsbestätigung', passport: 'Reisepass', id: 'Personalausweis', insurance: 'Auslandskrankenversicherung', health: 'Impfpass', ticket: 'Fährticket', license: 'Führerschein', other: '' };
+  const TITLE_SUGGEST = { booking: 'Buchungsbestätigung', passport: 'Reisepass', id: 'Personalausweis', insurance: 'Auslandskrankenversicherung', health: 'Impfpass', ticket: 'Fährticket', license: 'Führerschein', other: '', guestcard: 'Gästekarte', email: '', portal: 'Gästeportal', info: '' };
   async function docDialog(doc = null, { tripId = state.trip?.id ?? null, kind = 'booking' } = {}) {
     const d = doc || { kind, title: '', person: '', valid_until: '', notes: '', trip_id: tripId };
     const persons = new Set();
@@ -2889,7 +2987,8 @@
           ${state.vault.unlocked ? '' : '<p class="field__hint">Für Ausweise, Krankenkasse und Versicherungen zuerst die Notfallmappe mit dem Passwort öffnen.</p>'}
         </div>
         <div class="field"><label for="doc-title">Titel</label><input id="doc-title" name="title" maxlength="150" required value="${esc(d.title)}" placeholder="${esc(TITLE_SUGGEST[d.kind] || 'z. B. Buchungsbestätigung')}"></div>
-        <div class="grid-2">
+        <div class="field"><label for="doc-url">Link <span data-url-optional ${d.kind === 'portal' ? 'hidden' : ''}>(optional)</span></label><input id="doc-url" name="url" type="text" inputmode="url" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="500" value="${esc(d.url || '')}" placeholder="z. B. https://gast.beispiel.de/…"></div>
+        <div class="grid-2" data-no-portal ${d.kind === 'portal' ? 'hidden' : ''}>
           <div class="field"><label for="doc-person">Für wen</label><input id="doc-person" name="person" maxlength="100" list="doc-persons" value="${esc(d.person || '')}" placeholder="optional"><datalist id="doc-persons">${[...persons].map((n) => `<option value="${esc(n)}">`).join('')}</datalist></div>
           <div class="field"><label for="doc-valid">Gültig bis</label><input id="doc-valid" name="valid_until" type="date" value="${esc(d.valid_until || '')}"><p class="field__hint">Warnt, wenn es vor Reiseende abläuft.</p></div>
         </div>
@@ -2900,7 +2999,7 @@
               <select name="trip_id" style="margin-top:6px;min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface)">${tripChoices.map((x) => `<option value="${x.id}" ${x.id === scopeTrip ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></span></label>
           </div>
         </div>
-        <div class="field"><span class="label">Datei</span>
+        <div class="field" ${doc?.has_file ? '' : `data-no-portal ${d.kind === 'portal' ? 'hidden' : ''}`}><span class="label">Datei</span>
           ${doc?.has_file ? `<div class="file-current">${icon('paperclip', 'icon icon--sm')}<span>${esc(doc.file_name || 'Datei')}</span><a class="btn btn--sm btn--ghost" href="files.php?id=${doc.id}" target="_blank" rel="noopener">Öffnen</a>
             <label class="btn btn--sm btn--ghost"><input type="checkbox" name="remove_file" value="1" style="accent-color:var(--danger)"> Entfernen</label></div>` : ''}
           <label class="drop" id="drop">${icon('upload')}<strong id="drop-label">${doc?.has_file ? 'Andere Datei wählen' : doc ? 'Datei wählen oder hierher ziehen' : 'Datei(en) wählen oder hierher ziehen'}</strong><small>PDF, JPG, PNG, WEBP, HEIC · max. 15 MB · auf dem Handy auch direkt per Kamera</small>
@@ -2915,7 +3014,10 @@
         ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('is-over')));
         drop.addEventListener('drop', (e) => { e.preventDefault(); if (e.dataTransfer.files.length) { if (doc && e.dataTransfer.files.length > 1) return toast('Für ein bestehendes Dokument geht nur eine Datei.', { type: 'error' }); inp.files = e.dataTransfer.files; show(); } });
         form.addEventListener('change', (e) => {
-          if (e.target.name === 'kind') { const ti = $('#doc-title', form); ti.placeholder = TITLE_SUGGEST[e.target.value] || ''; }
+          if (e.target.name === 'kind') { const ti = $('#doc-title', form); ti.placeholder = TITLE_SUGGEST[e.target.value] || 'z. B. Anreise-Infos';
+            const portal = e.target.value === 'portal';
+            $$('[data-no-portal]', form).forEach((el) => { el.hidden = portal; });
+            $('[data-url-optional]', form).hidden = portal; }
           if (e.target.name === 'trip_id') $('input[name=scope][value=trip]', form).checked = true;
           const now = new FormData(form);
           $('[data-who-sees]', form).textContent = whoSees(now.get('kind'), now.get('scope'));
@@ -2929,6 +3031,7 @@
         const f = fd.get('file');
         if (f && f.size > 15 * 1048576) throw new Error('Die Datei ist größer als 15 MB.');
         if (f && !f.size) fd.delete('file');
+        if (fd.get('kind') === 'portal' && !String(fd.get('url')).trim()) throw new Error('Bitte gib den Link zum Gästeportal ein.');
         if (doc) fd.set('id', doc.id);
         await upload(fd);
         toast(doc ? 'Dokument gespeichert' : 'Dokument abgelegt', { type: 'ok' });
@@ -2950,9 +3053,9 @@
     const base = file.name.replace(/\.[^.]+$/, '').replace(/[_\s-]+/g, ' ').trim();
     const n = base.toLowerCase();
     const kind = [
-      ['passport', /reisepass|passport|(^| )pass( |$)/], ['id', /ausweis|\bperso\b|\bid ?card\b/], ['health', /impf|gesundheit|krankenkasse|krankenversicherungskarte|allergie|attest/],
+      ['guestcard', /gästekarte|gaestekarte|kurkarte|guest ?card/], ['passport', /reisepass|passport|(^| )pass( |$)/], ['id', /ausweis|\bperso\b|\bid ?card\b/], ['health', /impf|gesundheit|krankenkasse|krankenversicherungskarte|allergie|attest/],
       ['insurance', /versicher|insurance|police|\badac\b|\behic\b/], ['license', /führerschein|fuehrerschein|driving/],
-      ['ticket', /ticket|bordkarte|boarding|fahrkarte|fähre/], ['booking', /buchung|booking|reservier|bestätigung|bestaetigung|confirmation|mietvertrag/],
+      ['ticket', /ticket|bordkarte|boarding|fahrkarte|fähre/], ['booking', /buchung|booking|reservier|bestätigung|bestaetigung|confirmation|mietvertrag/], ['email', /(^| )(e ?)?mail( |$)/],
     ].find(([, re]) => re.test(n.normalize('NFC')))?.[0] || 'other';
     const camera = !/\p{L}{3}/u.test(n.replace(/\b(img|image|dsc|dscn|pxl|scan|scanned|foto|photo|bild|whatsapp|screenshot|dokument|document|at|am|um)\b/g, ''));
     return { title: camera ? '' : base.slice(0, 150), kind, person: persons.find((p) => ` ${n} `.includes(` ${p.toLowerCase()} `)) || '' };
@@ -2971,7 +3074,7 @@
       <button class="icon-btn icon-btn--danger" type="button" data-batch-remove aria-label="${esc(r.file.name)} nicht ablegen" title="Nicht ablegen">${icon('x')}</button>
       ${r.bad ? '' : `<div class="batch__fields">
         <label class="batch__title"><span>Titel</span><input data-f="title" maxlength="150" value="${esc(r.title)}" placeholder="${esc(TITLE_SUGGEST[r.kind] || 'z. B. Buchungsbestätigung')}" autocomplete="off"></label>
-        <label><span>Art</span><select data-f="kind">${[['Ohne Passwort, für alle Mitreisenden', true], ['Nur eure Familie, mit Passwort', false]].map(([label, open]) => `<optgroup label="${label}">${Object.entries(state.docKinds).filter(([k]) => state.docOpen.includes(k) === open).map(([k, l]) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></label>
+        <label><span>Art</span><select data-f="kind">${[['Ohne Passwort, für alle Mitreisenden', true], ['Nur eure Familie, mit Passwort', false]].map(([label, open]) => `<optgroup label="${label}">${Object.entries(state.docKinds).filter(([k]) => k !== 'portal' && state.docOpen.includes(k) === open).map(([k, l]) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <label><span>Für wen</span><input data-f="person" maxlength="100" list="batch-persons" value="${esc(r.person)}" placeholder="optional" autocomplete="off"></label>
         <label><span>Gültig bis</span><input data-f="valid_until" type="date" value="${esc(r.valid_until)}"></label>
         <label><span>Ablage</span><select data-f="trip">${scopeOptions(r.trip)}</select></label>
@@ -3804,6 +3907,22 @@
         break;
       }
       case 'store-edit': { const s = state.trip.stores.find((x) => x.id === Number(t.dataset.id)); if (s) storeDialog(s); break; }
+      case 'budget-new': budgetDialog(null, t.dataset.kind); break;
+      case 'budget-edit': { const x = state.trip.budget.entries.find((y) => y.id === Number(t.closest('[data-budget]').dataset.budget)); if (x) budgetDialog(x); break; }
+      case 'budget-shares': budgetSharesDialog(); break;
+      case 'budget-mode': case 'budget-del': case 'budget-settle': {
+        const tr = state.trip;
+        if (a === 'budget-mode' && t.dataset.mode === tr.budget.mode) break;
+        if (a === 'budget-del' && !window.confirm('Diese Ausgleichszahlung löschen? Der Betrag ist dann wieder offen.')) break;
+        t.disabled = true;
+        try {
+          tr.budget = (await (a === 'budget-mode' ? api('budget.mode', { trip_id: tr.id, mode: t.dataset.mode })
+            : a === 'budget-del' ? api('budget.delete', { id: Number(t.closest('[data-budget]').dataset.budget) })
+              : api('budget.settle', { trip_id: tr.id, ...tr.budget.transfers[Number(t.dataset.n)], spent_on: isoD(today()) }))).budget;
+          if (state.trip === tr) renderTab(false);
+        } catch (err) { fail(err); t.disabled = false; }
+        break;
+      }
       case 'lshop-del': {
         try { state.trip.plan = (await api('lshop.delete', { id: Number(t.closest('[data-lshop]').dataset.lshop) })).plan; renderTab(false); } catch (err) { fail(err); }
         break;
