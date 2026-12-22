@@ -27,6 +27,8 @@ if (!$trip) {
     http_response_code(404);
     exit('Urlaub nicht gefunden.');
 }
+$common = $trip; // the day plan covers the common dates, everything else the family's own ones
+$trip = family_view($trip);
 $cats = q("SELECT * FROM {categories} WHERE trip_id = ? AND (family_id = ? OR shared = 1) ORDER BY (kind = 'thing'), sort, id", [$tripId, $fid])->fetchAll();
 foreach ($cats as &$c) if ($c['shared']) $c['name'] .= ' (gemeinsam)';
 unset($c);
@@ -394,9 +396,9 @@ foreach ($cats as $c) {
 
 // ---------- Shopping at the destination (from the meal plan) ----------
 $slotName = ['morning' => 'Morgens', 'noon' => 'Mittags', 'afternoon' => 'Nachmittags', 'evening' => 'Abends', 'day' => 'Ganztags'];
-$dayName = function (int $n) use ($trip, $wd): string {
-    if (!$trip['start_date']) return "Tag $n";
-    $d = (new DateTimeImmutable($trip['start_date']))->modify('+' . ($n - 1) . ' days');
+$dayName = function (int $n) use ($common, $wd): string {
+    if (!$common['start_date']) return "Tag $n";
+    $d = (new DateTimeImmutable($common['start_date']))->modify('+' . ($n - 1) . ' days');
     return $wd[(int) $d->format('w')] . ' ' . $d->format('j.n.');
 };
 $localShop = [];
@@ -510,7 +512,15 @@ if ($withPlan && !$shopping) {
         $names = array_intersect_key($peopleNames, array_flip($actPeople[(int) $a['id']] ?? []));
         return $names ? ' (' . implode(', ', $names) . ')' : '';
     };
-    $nDays = max((int) ($days ?? 0), (int) max([0, ...array_map(fn($m) => (int) $m['day_no'], $meals), ...array_map(fn($a) => (int) $a['day_no'], $acts)]));
+    $awayOn = function (int $n) use ($common, $tripId): string { // families that are not there (yet / any more)
+        static $fams = null;
+        $fams ??= trip_families($tripId);
+        if (!$common['start_date']) return '';
+        $d = (new DateTimeImmutable($common['start_date']))->modify('+' . ($n - 1) . ' days')->format('Y-m-d');
+        $away = array_filter($fams, fn($f) => ($f['own_start'] && $d < $f['own_start']) || ($f['own_end'] && $d > $f['own_end']));
+        return $away ? "\nohne " . implode(', ', array_column($away, 'name')) : '';
+    };
+    $nDays = max((int) (trip_days($common) ?? 0), (int) max([0, ...array_map(fn($m) => (int) $m['day_no'], $meals), ...array_map(fn($a) => (int) $a['day_no'], $acts)]));
     $pdf->AddPage('L');
     $LW = 297 - 2 * $M;
     $y = $M;
@@ -528,7 +538,7 @@ if ($withPlan && !$shopping) {
     $y += 7;
     $bottomL = 210 - 18;
     for ($k = 1; $k <= $nDays; $k++) {
-        $cells = [$dayName($k)];
+        $cells = [$dayName($k) . $awayOn($k)];
         foreach (['morning', 'noon', 'afternoon', 'evening'] as $sl) {
             $m = array_values(array_filter($meals, fn($x) => (int) $x['day_no'] === $k && $x['slot'] === $sl))[0] ?? null;
             $cells[] = $m ? (($m['meal_time'] ? substr($m['meal_time'], 0, 5) . ' ' : '') . ($m['title'] !== '' ? $m['title'] : '') . ($m['eat_out'] ? ($m['title'] !== '' ? ' (auswärts)' : 'auswärts') : '')

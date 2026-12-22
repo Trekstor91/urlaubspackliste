@@ -12,7 +12,7 @@ declare(strict_types=1);
  *   Per family: packing list (categories.family_id), to-dos (todos.family_id), documents (documents.family_id)
  *               and the fields below (the organizer's are stored in {trips}, the others' in {trip_families}).
  */
-const FAMILY_TRIP_FIELDS = ['home_address', 'departure_time', 'arrive_by', 'persons_closed',
+const FAMILY_TRIP_FIELDS = ['own_start', 'own_end', 'home_address', 'departure_time', 'arrive_by', 'persons_closed',
     'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error', 'route_key'];
 
 /** A trip as seen by one family (with that family's own fields), or null if it does not take part. */
@@ -35,6 +35,43 @@ function family_trip(int $tripId, int $fid): ?array
     return $t;
 }
 
+/**
+ * Own dates of a family [start, end] within the common dates of the trip; null = like the trip.
+ * Dates that no longer fit because the trip was rescheduled are ignored.
+ */
+function own_dates(array $t): array
+{
+    [$s, $e, $os, $oe] = [$t['start_date'], $t['end_date'], $t['own_start'] ?? null, $t['own_end'] ?? null];
+    if (!$s || !$e) return [null, null];
+    $os = $os && $os > $s && $os <= $e ? $os : null;
+    $oe = $oe && $oe < $e && $oe >= ($os ?? $s) ? $oe : null;
+    return [$os, $oe];
+}
+
+/** The trip with the family's own dates in place of the common ones (packing, deadlines, journey – not for the day plan). */
+function family_view(array $t): array
+{
+    [$os, $oe] = own_dates($t);
+    if (!$os && !$oe) return $t;
+    return ['start_date' => $os ?? $t['start_date'], 'end_date' => $oe ?? $t['end_date'], 'stay_days' => null, 'own_start' => null, 'own_end' => null] + $t;
+}
+
+/** Own dates as entered by a family, checked against the common ones; [] if not sent. */
+function own_dates_in(array $in, ?string $start, ?string $end): array
+{
+    if (!array_key_exists('own_start', $in) && !array_key_exists('own_end', $in)) return [];
+    $os = date_in($in, 'own_start');
+    $oe = date_in($in, 'own_end');
+    if ($os || $oe) {
+        if (!$start || !$end) throw new ApiError('Für einen eigenen Zeitraum braucht der Urlaub zuerst Abreise und Rückreise.');
+        if (($os && ($os < $start || $os > $end)) || ($oe && ($oe < $start || $oe > $end))) {
+            throw new ApiError('Euer Zeitraum muss innerhalb des gemeinsamen Zeitraums liegen (' . date('d.m.Y', strtotime($start)) . ' – ' . date('d.m.Y', strtotime($end)) . ').');
+        }
+        if (($oe ?? $end) < ($os ?? $start)) throw new ApiError('Eure Rückreise liegt vor eurer Abreise.');
+    }
+    return ['own_start' => $os === $start ? null : $os, 'own_end' => $oe === $end ? null : $oe];
+}
+
 /** Stores fields that every family has for itself. */
 function set_family_trip_fields(int $tripId, int $fid, array $values): void
 {
@@ -51,10 +88,12 @@ function set_family_trip_fields(int $tripId, int $fid, array $values): void
 /** All families of a trip, organizer first. */
 function trip_families(int $tripId): array
 {
-    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'organizer' => (bool) $r['organizer']],
-        q('SELECT f.id, f.name, 1 AS organizer, NULL AS joined_at FROM {trips} t JOIN {families} f ON f.id = t.family_id WHERE t.id = ?
+    return array_map(function ($r) {
+        [$os, $oe] = own_dates($r);
+        return ['id' => (int) $r['id'], 'name' => $r['name'], 'organizer' => (bool) $r['organizer'], 'own_start' => $os, 'own_end' => $oe];
+    },  q('SELECT f.id, f.name, 1 AS organizer, NULL AS joined_at, t.start_date, t.end_date, t.own_start, t.own_end FROM {trips} t JOIN {families} f ON f.id = t.family_id WHERE t.id = ?
            UNION ALL
-           SELECT f.id, f.name, 0, tf.joined_at FROM {trip_families} tf JOIN {families} f ON f.id = tf.family_id WHERE tf.trip_id = ?
+           SELECT f.id, f.name, 0, tf.joined_at, t.start_date, t.end_date, tf.own_start, tf.own_end FROM {trip_families} tf JOIN {trips} t ON t.id = tf.trip_id JOIN {families} f ON f.id = tf.family_id WHERE tf.trip_id = ?
            ORDER BY organizer DESC, joined_at, id', [$tripId, $tripId])->fetchAll());
 }
 
@@ -129,6 +168,7 @@ function detach_family_trip(int $tripId, int $fid): int
     if (!$t || $t['organizer']) {
         throw new LogicException('Only a participating family can be detached.');
     }
+    $t = family_view($t); // its own dates become the dates of its own trip
     $cols = ['name', 'destination', 'start_date', 'end_date', 'stay_days', 'theme', 'house_address', 'checkin_time', ...FAMILY_TRIP_FIELDS];
     q('INSERT INTO {trips} (family_id, ' . implode(', ', $cols) . ') VALUES (?' . str_repeat(', ?', count($cols)) . ')',
         [$fid, ...array_map(fn($c) => $t[$c], $cols)]);

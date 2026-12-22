@@ -140,7 +140,10 @@
   const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
   const daysBetween = (a, b) => Math.round((b - a) / 86400000);
 
-  function tripDays(t) {
+  /** The trip with the own dates of this family (packing, deadlines, journey); the day plan uses the common dates. Mirrors family_view(). */
+  const fam = (t) => (t.own_start || t.own_end ? { ...t, start_date: t.own_start || t.start_date, end_date: t.own_end || t.end_date, stay_days: null, own_start: null, own_end: null, later: !!t.own_start } : t);
+  const tripDays = (t) => commonDays(fam(t));
+  function commonDays(t) {
     if (t.stay_days) return t.stay_days;
     const s = parseD(t.start_date), e = parseD(t.end_date);
     return s && e ? daysBetween(s, e) + 1 : null;
@@ -336,8 +339,8 @@
     document.title = `${t.name} · Packliste`;
     const persons = t.categories.filter((c) => c.kind === 'person');
     const things = t.categories.filter((c) => c.kind !== 'person');
-    const cd = countdown(t);
-    const s = parseD(t.start_date), e = parseD(t.end_date);
+    const cd = countdown(fam(t));
+    const s = parseD(fam(t).start_date), e = parseD(fam(t).end_date);
     const days = tripDays(t);
     state.view = 'trip';
     setWorld(t.theme);
@@ -359,6 +362,7 @@
             <div class="leg"><small>Abreise</small><strong>${s ? `${esc(wdFmt.format(s))}, ${esc(dFmt.format(s))}` : '–'}</strong></div>
             <div class="leg"><small>Rückreise</small><strong>${e ? `${esc(wdFmt.format(e))}, ${esc(dFmt.format(e))}` : '–'}</strong></div>
             <div class="leg" id="days-leg">${daysLegHtml(t)}</div>
+            ${s && fam(t) !== t ? `<div class="leg"><small>Gemeinsam</small><strong class="leg__common">${esc(dateRange(t))}</strong></div>` : ''}
             <div class="leg"><small>${isShared(t) ? 'Von euch dabei' : 'Mitreisende'}</small><strong>${persons.length}</strong></div>
           </div>
           <div id="travel">${travelHtml(t)}</div>
@@ -532,7 +536,7 @@
 
   function daysLegHtml(t) {
     const days = tripDays(t), auto = autoDays(t);
-    if (!t.organizer) return `<small>Tage vor Ort</small><strong class="num">${days ?? '–'}</strong>`;
+    if (!t.organizer || fam(t) !== t) return `<small>Tage vor Ort</small><strong class="num">${days ?? '–'}</strong>`;
     return `<small>Tage vor Ort</small>
       <span class="stepper"><button type="button" data-action="days" data-delta="-1" aria-label="Einen Tag weniger">−</button>
         <strong class="num" aria-live="polite">${days ?? '–'}</strong>
@@ -549,6 +553,7 @@
     return travelCoreHtml(t) + keyHtml(t);
   }
   function travelCoreHtml(t) {
+    t = fam(t);
     if (!t.house_address && !t.organizer) {
       return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Die Adresse der Unterkunft trägt „${esc(organizerName(t))}“ ein – dann rechnet die App eure Fahrzeit aus.</span></div>`;
     }
@@ -580,7 +585,7 @@
         const arrB = new Date(arr.getTime() + breakMin(dur) * 60000);
         facts.push(`<span>${icon('clock')}Abfahrt <strong>${esc(wdFmt.format(dep))} ${tFmt(dep)}</strong></span>`);
         facts.push(`<span>${icon('flag')}Ankunft ca. <strong>${tFmt(arr)}</strong>${breakMin(dur) ? ` · mit Pausen <strong>${tFmt(arrB)}</strong>` : ''}</span>`);
-        if (t.checkin_time) {
+        if (t.checkin_time && !t.later) {
           const ci = new Date(`${t.start_date}T${t.checkin_time}:00`);
           const diff = Math.round((ci - arrB) / 60000);
           facts.push(`<span>${icon('key-round')}Check-in ab <strong>${esc(t.checkin_time)}</strong>${diff > 0 ? ` – ihr seid ca. ${fmtDur(diff * 60)} früher da` : diff < 0 ? ` – <strong style="color:var(--danger)">${fmtDur(-diff * 60)} nach</strong> Check-in-Beginn` : ''}</span>`);
@@ -607,7 +612,8 @@
    * Driving time + breaks (15 min per 2 h) + reserve (10 % of the driving time, at least 15 min), rounded down to 5 minutes.
    */
   function departureSuggestion(t) {
-    const target = t.arrive_by || t.checkin_time;
+    t = fam(t);
+    const target = t.arrive_by || (t.later ? null : t.checkin_time); // check-in is on the first common day
     const dur = t.route_duration_s;
     if (!target || !dur || !t.start_date) return null;
     const brk = breakMin(dur) * 60;
@@ -654,7 +660,7 @@
   }
 
   function docHtml(d, trip) {
-    const end = trip ? (trip.end_date || trip.start_date) : null;
+    const end = trip ? (fam(trip).end_date || fam(trip).start_date) : null;
     const badges = [];
     if (d.trip_id === null) badges.push(`<span class="doc__badge">${icon('folder-lock')}Immer dabei</span>`);
     if (d.valid_until) {
@@ -798,6 +804,8 @@
         : `<span class="tip">${icon(x.ic)}${esc(x.name)} <small style="color:var(--ink-3)">${esc(x.why)}</small><button type="button" data-action="tip-add" data-name="${esc(x.name)}">+ Aufnehmen</button></span>`).join('')}</div>
       <div class="tips-foot">${tipsToggle('weather', 'Vorschläge ausblenden')}</div>`;
   }
+  /** Packing suggestions only look at the days the family is there. */
+  const ourWeather = (t, days) => { const f = fam(t); return f === t ? days : days.filter((d) => d.date >= f.start_date && d.date <= f.end_date); };
   function weatherHtml() {
     const t = state.trip;
     const w = state.weatherFor === t.id ? state.weather : null;
@@ -807,7 +815,7 @@
     if (w.status === 'later') return `<div class="panel weather"><p class="weather__info">${icon('cloud-sun')}Die Wettervorhersage für ${esc(t.destination || 'das Reiseziel')} gibt es ab dem ${esc(dFmtY.format(parseD(w.available_from)))} (höchstens 16 Tage im Voraus).</p></div>`;
     if (w.status === 'noplace') return `<div class="panel weather"><p class="weather__info">${icon('cloud-sun')}Für die Wettervorhersage bitte Reiseziel oder Adresse der Unterkunft eintragen.</p></div>`;
     if (w.status !== 'ok') return `<div class="panel weather"><p class="weather__info">${icon('triangle-alert')}${esc(w.error || 'Wetter nicht verfügbar.')} <button class="link-btn" type="button" data-action="weather-reload">Erneut laden</button></p></div>`;
-    const tips = weatherTips(w.days);
+    const tips = weatherTips(ourWeather(t, w.days));
     return `<div class="panel weather">
       <div class="weather__head"><h3>${icon('cloud-sun')}Wetter am Zielort</h3><span class="panel__lead">${esc(shortAddr(w.place))}${w.partial ? ' · weitere Tage folgen, sobald verfügbar' : ''} · Open-Meteo</span></div>
       <div class="weather__days">${w.days.map((d) => { const [ic, lbl] = WMO(d.code); const dt = parseD(d.date); return `<div class="wday" title="${lbl}">
@@ -842,6 +850,7 @@
       const meals = p.meals.filter((m) => m.day_no === k);
       const acts = p.activities.filter((a) => a.day_no === k);
       const isToday = d && daysBetween(now, d) === 0;
+      const away = awayOn(t, k).some((f) => f.id === state.family.id);
       const past = d && d < now;
       const wHtml = wd ? (() => { const [ic, lbl] = WMO(wd.code); return `<span class="dcard__w" title="${esc(lbl)}">${icon(ic)}<strong>${Math.round(wd.tmax)}°</strong><span>${Math.round(wd.tmin)}°</span>${wd.rain_prob != null ? `<em>${wd.rain_prob} %</em>` : ''}</span>`; })()
         : `<span class="dcard__w is-none">${icon('cloud-sun')}<span>${past ? 'vorbei' : 'noch kein Wetter'}</span></span>`;
@@ -852,14 +861,15 @@
       const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}${actWho(a) ? ` · ${esc(actWho(a))}` : ''}</span></li>`).join('')
         + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
       const rainNote = rainy(wd) && !acts.some((a) => a.bad_weather) ? `<span class="dcard__hint">${icon('cloud-rain', 'icon icon--xs')}Regen – Schlechtwetter-Idee?</span>` : '';
-      return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
+      return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}${away ? ' is-away' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
         <span class="dcard__head"><span><small>${isToday ? 'Heute' : `Tag ${k}`}</small><strong>${esc(d ? `${wdFmt.format(d)} ${d.getDate()}.${d.getMonth() + 1}.` : `Tag ${k}`)}</strong></span>${wHtml}</span>
         <span class="dcard__sec"><span class="dcard__label">${icon('utensils', 'icon icon--xs')}Essen</span>${mealLines ? `<ul>${mealLines}</ul>` : '<span class="dcard__empty">+ planen</span>'}</span>
         <span class="dcard__sec"><span class="dcard__label">${icon('compass', 'icon icon--xs')}Programm</span>${actLines ? `<ul>${actLines}</ul>` : '<span class="dcard__empty">frei</span>'}</span>
+        ${awayNames(t, k) ? `<span class="dcard__away">${icon('house', 'icon icon--xs')}ohne ${esc(awayNames(t, k))}</span>` : ''}
         ${rainNote}
       </button>`;
     }).join('');
-    const tips = w?.status === 'ok' ? weatherTips(w.days) : [];
+    const tips = w?.status === 'ok' ? weatherTips(ourWeather(t, w.days)) : [];
     return `<div class="panel weather dayhub">
       <div class="weather__head"><h3>${icon('calendar-days')}Eure Urlaubstage</h3><span class="panel__lead">${esc(info || 'Essen, Unternehmungen und Wetter pro Tag – antippen zum Planen')}</span></div>
       ${errHtml}
@@ -919,6 +929,7 @@
   const monthSeason = (m) => (m === 11 || m <= 1 ? 'winter' : m <= 4 ? 'spring' : m <= 7 ? 'summer' : 'autumn');
   /** Seasons of the trip (start and end month; southern hemisphere shifted by half a year, tropics count as summer). */
   function tripSeasons(t) {
+    t = fam(t);
     const s = parseD(t.start_date);
     if (!s) return [];
     const e = parseD(t.end_date) || s;
@@ -932,7 +943,7 @@
   function seasonList(t) {
     const hidden = seasonHidden(t);
     // Weather tips are more specific – don't suggest the same thing twice.
-    const w = state.weatherFor === t.id && state.weather?.status === 'ok' ? weatherTips(state.weather.days).map((x) => nameKey(x.name)) : [];
+    const w = state.weatherFor === t.id && state.weather?.status === 'ok' ? weatherTips(ourWeather(t, state.weather.days)).map((x) => nameKey(x.name)) : [];
     const out = [];
     for (const key of tripSeasons(t)) for (const [name, perPerson, cats] of SEASONS[key].items) {
       if (out.some((x) => x.name === name) || hidden.includes(name) || w.includes(nameKey(name))) continue;
@@ -942,7 +953,7 @@
   }
   function seasonHtml() {
     const t = state.trip;
-    const e = parseD(t.end_date) || parseD(t.start_date);
+    const e = parseD(fam(t).end_date) || parseD(t.start_date);
     if (!e || e < today()) return '';
     const list = seasonList(t);
     const open = list.filter((x) => !x.done);
@@ -983,7 +994,7 @@
     const here = (m) => m.times === 1 && m.last_trip === t.name;
     const missing = (t.memory || []).filter((m) => !here(m) && !tripHasItem(m.name));
     const noted = (t.memory || []).filter(here);
-    const started = t.start_date && parseD(t.start_date) <= today();
+    const started = t.start_date && parseD(fam(t).start_date) <= today();
     if (!missing.length && !started) return '';
     return `<section class="panel memory">
       <h3>${icon('history')}${missing.length ? 'Nicht vergessen!' : 'Etwas vergessen?'}</h3>
@@ -1107,7 +1118,7 @@
 
   // ---------------------------------------------------------------- todos
   function dueInfo(td) {
-    const t = state.trip;
+    const t = fam(state.trip);
     if (td.days_before == null) return null;
     if (!t.start_date) return { cls: '', text: td.days_before === 0 ? 'am Abreisetag' : `${td.days_before} Tage vorher` };
     const due = parseD(t.start_date); due.setDate(due.getDate() - td.days_before);
@@ -1166,7 +1177,7 @@
   function planDayCount(t) {
     const p = t.plan || { meals: [], activities: [] };
     const used = Math.max(0, ...p.meals.map((m) => m.day_no), ...p.activities.filter((a) => a.day_no).map((a) => a.day_no));
-    return Math.max(tripDays(t) || 0, used);
+    return Math.max(commonDays(t) || 0, used);
   }
   function dayDate(t, n) { const s = parseD(t.start_date); if (!s) return null; const d = new Date(s); d.setDate(d.getDate() + n - 1); return d; }
   function dayLabel(t, n, long = false) {
@@ -1174,6 +1185,13 @@
     if (!d) return `Tag ${n}`;
     return long ? `${wdFmt.format(d)}, ${dFmt.format(d)}` : `${wdFmt.format(d)} ${d.getDate()}.${d.getMonth() + 1}.`;
   }
+  /** Is a family not there (yet / any more) on a day of the plan? */
+  function isAway(t, f, n) {
+    const d = dayDate(t, n), iso = d && isoD(d);
+    return !!iso && !!((f.own_start && iso < f.own_start) || (f.own_end && iso > f.own_end));
+  }
+  const awayOn = (t, n) => (isShared(t) ? t.families.filter((f) => isAway(t, f, n)) : []);
+  const awayNames = (t, n) => awayOn(t, n).map((f) => f.name).join(', ');
   function currentPlanDay(t) {
     const n = planDayCount(t);
     if (state.planDay && state.planDay <= n && state.planFor === t.id) return state.planDay;
@@ -1285,7 +1303,7 @@
     const head = days.map((k) => {
       const d = dayDate(t, k), w = dayWeather(t, k);
       return `<button type="button" class="tt__day${isToday(k) ? ' is-today' : ''}" data-action="plan-day-view" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} als Tagesansicht öffnen">
-        <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? `${d.getDate()}.${d.getMonth() + 1}.` : k}</strong>${w ? `<span title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0], 'icon icon--xs')}${Math.round(w.tmax)}°</span>` : ''}</button>`;
+        <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? `${d.getDate()}.${d.getMonth() + 1}.` : k}</strong>${w ? `<span title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0], 'icon icon--xs')}${Math.round(w.tmax)}°</span>` : ''}${awayNames(t, k) ? `<em class="tt__away">ohne ${esc(awayNames(t, k))}</em>` : ''}</button>`;
     }).join('');
     const w = !week && dayWeather(t, day);
     const nav = (to, ic, label) => `<button class="icon-btn" type="button" data-action="plan-day" data-day="${to}" aria-label="${label}" title="${label}" ${to < 1 || to > n ? 'disabled' : ''}>${icon(ic)}</button>`;
@@ -1297,6 +1315,7 @@
         ${w ? `<span class="dayhead__w" title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0])}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>` : ''}
         <div class="seg" role="group" aria-label="Ansicht">${[['day', 'Tag'], ['week', 'Woche']].map(([k, l]) => `<button type="button" data-action="plan-view" data-view="${k}" aria-pressed="${planView() === k}">${l}</button>`).join('')}</div>
       </div>
+      ${!week && awayNames(t, day) ? `<p class="tt__awayline">${icon('house', 'icon icon--sm')}An diesem Tag nicht da: ${esc(awayNames(t, day))}</p>` : ''}
       <div class="tt__add" role="group" aria-label="Eintrag einplanen">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<button type="button" class="tt__chip" data-kind="${k}" data-action="act-new">${icon(ic, 'icon icon--sm')}${l}</button>`).join('')}</div>
       <div class="tt__scroll"><div class="tt__grid${week ? ' is-week' : ''}" style="--n:${days.length};--hours:${hi - lo}" data-lo="${lo}" data-hi="${hi}">
         ${week ? `<span class="tt__corner"></span>${head}` : ''}
@@ -1698,7 +1717,7 @@
         <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" type="text" maxlength="150" value="${esc(v.title)}" placeholder="z. B. Strandtag, Friseur, Oma anrufen" autocomplete="off" required></div>
         ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="a-who"><span class="label" id="a-who">Wer ist dabei?</span>
           <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
-          ${isShared(t) ? t.families.map((f) => { const own = crew.filter((p) => p.family_id === f.id); return own.length ? `<div class="who-fam"><small>${esc(f.name)}</small><div class="chip-radio">${own.map(whoChip).join('')}</div></div>` : ''; }).join('') : ''}</div>` : ''}
+          ${isShared(t) ? t.families.map((f) => { const own = crew.filter((p) => p.family_id === f.id); return own.length ? `<div class="who-fam" data-who-fam="${f.id}"><small>${esc(f.name)}<span hidden> – an diesem Tag nicht da</span></small><div class="chip-radio">${own.map(whoChip).join('')}</div></div>` : ''; }).join('') : ''}</div>` : ''}
         <div class="field"><label for="a-day">Tag</label><select id="a-day" name="day_no"><option value="">Noch kein Tag (Ideen-Sammlung)</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}" ${v.day_no === i + 1 ? 'selected' : ''}>${esc(dayLabel(t, i + 1, true))}</option>`).join('')}</select></div>
         ${isNew && n > 1 ? `<div class="field">${check('every', `Jeden Urlaubstag einplanen (${n} Tage)`)}</div>` : ''}
         <div class="grid-2 grid-2--times">
@@ -1710,7 +1729,13 @@
         ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Teilnehmer, Uhrzeit, Löschen)`)}</div>` : ''}`,
       onOpen: (form) => {
         const el = form.elements;
+        const markAway = () => $$('[data-who-fam]', form).forEach((box) => {
+          const off = !el.every?.checked && !!el.day_no.value && isAway(t, t.families.find((f) => f.id === Number(box.dataset.whoFam)), Number(el.day_no.value));
+          box.classList.toggle('is-away', off); $('small span', box).hidden = !off;
+        });
+        markAway();
         form.addEventListener('change', (e) => {
+          if (e.target.name === 'day_no' || e.target.name === 'every') markAway();
           // "Alle" and single people exclude each other; nobody ticked = everyone.
           if (e.target.name === 'people_all' || e.target.name === 'people') {
             const boxes = $$('[name="people"]', form);
@@ -1730,13 +1755,16 @@
         if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
         if (fd.get('end_time') && fd.get('end_time') <= fd.get('start_time')) throw new Error('Das Ende liegt vor dem Beginn.');
         const every = !!fd.get('every');
+        // Every day = every day on which at least one of the chosen people is there.
+        const fams = t.families.filter((f) => crew.some((p) => p.family_id === f.id && fd.getAll('people').includes(String(p.id))));
+        const days = every ? Array.from({ length: n }, (_, i) => i + 1).filter((k) => !fams.length || fams.some((f) => !isAway(t, f, k))) : [];
         const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: fd.get('kind'), title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
           ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}),
-          ...(every ? { days: Array.from({ length: n }, (_, i) => i + 1) } : {}) });
+          ...(every ? { days } : {}) });
         t.plan = res.plan;
         if (isNew && !every && fd.get('day_no')) { state.planDay = Number(fd.get('day_no')); state.planFor = t.id; }
         renderTab(false);
-        if (every) toast(`„${String(fd.get('title')).trim()}“ steht jetzt an jedem Urlaubstag im Plan`, { type: 'ok' });
+        if (every) toast(`„${String(fd.get('title')).trim()}“ steht jetzt an ${days.length === n ? 'jedem Urlaubstag' : `${days.length} Tagen`} im Plan`, { type: 'ok' });
       },
     });
     dialog._dangerHandler = async () => {
@@ -2491,25 +2519,45 @@
     return null;
   }
 
+  /** Own dates of a family within the common ones: arriving later and/or leaving earlier. */
+  function periodFields(t, limit = true) {
+    const f = fam(t), on = f !== t, lim = limit ? `min="${esc(t.start_date)}" max="${esc(t.end_date)}"` : '';
+    return `<div class="field"><label class="switch"><input type="checkbox" id="t-own" name="own_period" value="1" ${on ? 'checked' : ''}><i></i>Wir kommen später oder fahren früher</label>
+        <p class="field__hint" style="margin-top:6px">Gemeinsamer Zeitraum: ${esc(dateRange(t))}. Packmengen, Countdown und Aufgaben richten sich dann nach euren Tagen. Die anderen Familien sehen, wann ihr da seid.</p></div>
+      <div class="grid-2" data-own-period ${on ? '' : 'hidden'}>
+        <div class="field"><label for="t-own-start">Eure Abreise</label><input id="t-own-start" name="own_start" type="date" ${lim} value="${esc(f.start_date)}"></div>
+        <div class="field"><label for="t-own-end">Eure Rückreise</label><input id="t-own-end" name="own_end" type="date" ${lim} value="${esc(f.end_date)}"></div>
+      </div>`;
+  }
+  const bindPeriod = (form) => $('#t-own', form)?.addEventListener('change', (e) => { $('[data-own-period]', form).hidden = !e.target.checked; });
+  /** Form data; without the switch the common dates apply. */
+  function withPeriod(fd) {
+    const { own_period: on, ...data } = Object.fromEntries(fd);
+    if ('own_start' in data && !on) data.own_start = data.own_end = '';
+    if (data.own_start && data.own_end && data.own_end < data.own_start) throw new Error('Eure Rückreise liegt vor eurer Abreise.');
+    return data;
+  }
+
   /** Families taking part only edit their own journey; everything else belongs to the organizing family. */
   function journeyDialog(trip, focusId = null) {
     openDialog({
-      title: 'Eure Anreise',
-      lead: `Name, Zeitraum und Unterkunft pflegt „${organizerName(trip)}“. Eure Anreise tragt ihr selbst ein – die anderen Familien sehen sie nicht.`,
+      title: 'Euer Zeitraum und eure Anreise',
+      lead: `Name, gemeinsamen Zeitraum und Unterkunft pflegt „${organizerName(trip)}“. Startadresse und Uhrzeiten eurer Anreise sehen die anderen Familien nicht.`,
       extraFoot: `<button class="btn btn--ghost" type="button" data-action="trip-reset">${icon('list-checks', 'icon icon--sm')}<span>Häkchen zurücksetzen</span></button>`,
       body: `
+        ${trip.start_date && trip.end_date ? periodFields(trip) : ''}
         <div class="field"><label for="t-home">Startadresse</label><input id="t-home" name="home_address" maxlength="255" value="${esc(trip.home_address || '')}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
           <p class="field__hint">Für die Fahrzeit werden Start- und Zieladresse an Dienste von OpenStreetMap gesendet.</p></div>
         <div class="grid-2">
           <div class="field"><label for="t-dep">Abfahrtszeit</label><input id="t-dep" name="departure_time" type="time" value="${esc(trip.departure_time || '')}"></div>
           <div class="field"><label for="t-arrive">Wunsch-Ankunft</label><input id="t-arrive" name="arrive_by" type="time" value="${esc(trip.arrive_by || '')}"></div>
         </div>`,
-      onOpen: (form) => { if (focusId) setTimeout(() => $('#' + focusId, form)?.focus(), 30); },
+      onOpen: (form) => { bindPeriod(form); if (focusId) setTimeout(() => $('#' + focusId, form)?.focus(), 30); },
       onSubmit: async (fd) => {
-        const res = await api('trip.update', { id: trip.id, ...Object.fromEntries(fd) });
+        const res = await api('trip.update', { id: trip.id, ...withPeriod(fd) });
         state.trip = res.trip; state.trips = res.trips;
         renderTrip({ animate: false });
-        toast('Anreise gespeichert', { type: 'ok' });
+        toast('Gespeichert', { type: 'ok' });
         calcRoute();
       },
     });
@@ -2519,7 +2567,8 @@
   function shareDialog() {
     const t = state.trip;
     const row = (f) => `<li data-share-family="${f.id}">${avatar(f.name)}
-      <span class="meta"><strong>${esc(f.name)}${f.id === state.family.id ? ' (ihr)' : ''}</strong><small>${f.organizer ? 'hat den Urlaub angelegt' : 'fährt mit'}</small></span>
+      <span class="meta"><strong>${esc(f.name)}${f.id === state.family.id ? ' (ihr)' : ''}</strong><small>${f.organizer ? 'hat den Urlaub angelegt' : 'fährt mit'}${t.start_date && t.end_date ? ` · ${esc(dateRange(fam({ ...f, start_date: t.start_date, end_date: t.end_date })))}` : ''}</small></span>
+      ${f.id === state.family.id && t.start_date && t.end_date ? '<button class="btn btn--ghost btn--sm" type="button" data-action="trip-edit" data-focus="t-own">Zeitraum ändern</button>' : ''}
       ${t.organizer && !f.organizer ? `<button class="icon-btn icon-btn--danger" type="button" data-action="share-remove" title="Vom Urlaub abmelden" aria-label="${esc(f.name)} vom Urlaub abmelden">${icon('trash-2')}</button>` : ''}</li>`;
     openDialog({
       title: 'Mit anderen Familien reisen',
@@ -2528,7 +2577,7 @@
       body: `
         <div class="share-split">
           <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
-          <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Unterlagen und Anreise</p></div>
+          <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Unterlagen, Anreise und bei Bedarf ein eigener Zeitraum</p></div>
         </div>
         <h3 class="divider-title">Dabei</h3>
         <ul class="user-list">${t.families.map(row).join('')}</ul>
@@ -2599,10 +2648,12 @@
         ${state.families.length > 1 ? '<p class="field__hint">Falsche Familie? Brich ab, wechsle oben in der Seitenleiste die Familie und öffne den Link noch einmal.</p>' : ''}
         ${state.trips.length ? `<div class="field"><label for="j-copy">Packliste und Aufgaben übernehmen von</label>
           <select id="j-copy" name="copy_from"><option value="">Leer starten</option>${state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('')}</select></div>` : ''}
+        ${t.start_date && t.end_date ? periodFields(t) : ''}
         <div class="field"><label for="j-home">Eure Startadresse <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="j-home" name="home_address" maxlength="255" value="${esc(lastHome)}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
           <p class="field__hint">Für die Fahrzeit. Die Adresse wird dafür an Dienste von OpenStreetMap gesendet, die anderen Familien sehen sie nicht.</p></div>`,
+      onOpen: bindPeriod,
       onSubmit: async (fd) => {
-        const res = await api('share.join', { code, ...Object.fromEntries(fd) });
+        const res = await api('share.join', { code, ...withPeriod(fd) });
         state.trips = res.trips; state.trip = res.trip; state.tab = 'pack';
         history.pushState(null, '', `#/trip/${res.trip.id}`);
         renderTrip();
@@ -2631,6 +2682,7 @@
           <div class="field"><label for="t-start">Abreise</label><input id="t-start" name="start_date" type="date" value="${esc(t.start_date || '')}"></div>
           <div class="field"><label for="t-end">Rückreise</label><input id="t-end" name="end_date" type="date" value="${esc(t.end_date || '')}"></div>
         </div>
+        ${trip && trip.start_date && trip.end_date && (isShared(trip) || fam(trip) !== trip) ? periodFields(trip, false) : ''}
         <div class="field"><span class="label" id="t-theme-l">Art des Urlaubs <span class="field__hint" style="font-weight:400">– bestimmt das Aussehen</span></span>
           <div class="world-pick" role="radiogroup" aria-labelledby="t-theme-l">
             ${state.themes.map((th) => `<label data-theme="${th}"><input type="radio" name="theme" value="${th}" ${th === t.theme ? 'checked' : ''}><span><i>${icon(THEME_ICON[th])}</i>${esc(THEME_NAME[th])}</span></label>`).join('')}
@@ -2654,6 +2706,7 @@
           <p class="field__hint">Übernimmt Kategorien, Einträge und Details – alle Häkchen starten leer.</p></div>` : ''}
         <div class="field"><label for="t-notes">Notizen</label><textarea id="t-notes" name="notes" maxlength="5000" placeholder="Parkplatz, WLAN, Wichtiges …">${esc(t.notes || '')}</textarea></div>`,
       onOpen: (form) => {
+        bindPeriod(form);
         form.addEventListener('change', (e) => {
           if (e.target.name === 'theme') themeTouched = true;
           if (!themeTouched && (e.target.id === 't-dest' || e.target.id === 't-start')) {
@@ -2665,7 +2718,7 @@
         if (focusId) setTimeout(() => { const f = $('#' + focusId, form); f?.scrollIntoView({ block: 'center' }); f?.focus(); }, 30);
       },
       onSubmit: async (fd) => {
-        const data = Object.fromEntries(fd);
+        const data = withPeriod(fd);
         if (!data.name.trim()) throw new Error('Bitte gib dem Urlaub einen Namen.');
         if (data.start_date && data.end_date && data.end_date < data.start_date) throw new Error('Die Rückreise liegt vor der Abreise.');
         if (trip) {
