@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 19;
+const SCHEMA_VERSION = 20;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -387,6 +387,18 @@ function migrations(string $prefix): array
         ],
         // A family can arrive later or leave earlier than the common dates of the trip (NULL = like the trip).
         19 => array_map(fn($table) => "ALTER TABLE {$p($table)} ADD COLUMN own_start DATE NULL, ADD COLUMN own_end DATE NULL", ['trips', 'trip_families']),
+        // Whole trips kept as templates (see inc/copy.php).
+        20 => [
+            "CREATE TABLE IF NOT EXISTS {$p('trip_templates')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                family_id INT UNSIGNED NOT NULL,
+                name VARCHAR(150) NOT NULL,
+                data_json MEDIUMTEXT NOT NULL,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                UNIQUE KEY {$p('uq_trip_tpl')} (family_id, name),
+                CONSTRAINT {$p('fk_ttpl_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
     ];
 }
 

@@ -4,6 +4,8 @@ require __DIR__ . '/inc/bootstrap.php';
 require __DIR__ . '/inc/route.php';
 require __DIR__ . '/inc/docs.php';
 require __DIR__ . '/inc/templates_default.php';
+require __DIR__ . '/inc/calc.php';
+require __DIR__ . '/inc/copy.php';
 require __DIR__ . '/inc/weather.php';
 
 header('Content-Type: application/json; charset=utf-8');
@@ -602,6 +604,10 @@ try {
             if ($start && $end && $end < $start) {
                 throw new ApiError('Das Rückreisedatum liegt vor der Abreise.');
             }
+            if ($snap = reuse_source($in, fid())) {
+                $wanted = array_map('intval', is_array($in['family_ids'] ?? null) ? $in['family_ids'] : []);
+                $snap = limit_snapshot($snap, fid(), array_values(array_intersect(array_column(snapshot_families($snap), 'id'), $wanted)), !empty($in['with_plan']));
+            }
             db()->beginTransaction();
             q('INSERT INTO {trips} (family_id, name, destination, start_date, end_date, notes, theme, home_address, house_address, departure_time, checkin_time, arrive_by, key_pickup, key_pickup_note, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
                 [fid(), $name, str_in($in, 'destination', 150, false, 'Das Reiseziel'), $start, $end, str_in($in, 'notes', 5000, false, 'Die Notiz'), $theme,
@@ -609,13 +615,45 @@ try {
                  time_in($in, 'departure_time'), time_in($in, 'checkin_time'), time_in($in, 'arrive_by'),
                  str_in($in, 'key_pickup', 255, false, 'Der Ort der Schlüsselabholung'), str_in($in, 'key_pickup_note', 255, false, 'Der Hinweis zur Schlüsselabholung'), $me['id']]);
             $id = (int) db()->lastInsertId();
-            if (!empty($in['copy_from'])) {
+            if ($snap) {
+                fill_trip($snap, $id, fid());
+            } elseif (!empty($in['copy_from'])) { // app versions before 1.16.0
                 trip_row(id_in($in, 'copy_from'));
                 copy_trip_contents(id_in($in, 'copy_from'), $id, true);
             }
             db()->commit();
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
+
+        // ----- reusing a trip: copy to new dates, templates of whole trips (see inc/copy.php)
+        case 'trip.source': {
+            // What the form for a new trip needs to know about the original.
+            $snap = reuse_source($in, fid()) ?? throw new ApiError('Bitte wähle einen Urlaub oder eine Vorlage.');
+            $f = $snap['fields'];
+            foreach (['checkin_time', 'departure_time', 'arrive_by'] as $k) $f[$k] = $f[$k] ? substr($f[$k], 0, 5) : null;
+            $p = $snap['plan'];
+            out(['fields' => $f, 'days' => $snap['days'], 'families' => snapshot_families($snap),
+                 'has_plan' => $p && ($p['meals'] || $p['activities'] || $p['shop'])]);
+        }
+
+        case 'trip_template.list':
+            out(['trip_templates' => trip_templates(fid())]);
+
+        case 'trip_template.save': {
+            $tripId = id_in($in, 'trip_id');
+            $name = str_in($in, 'name', 150, true, 'Der Name');
+            $snap = trip_snapshot($tripId, fid());
+            $snap = limit_snapshot($snap, fid(), empty($in['with_families']) ? [] : array_column($snap['families'], 'id'), !empty($in['with_plan']));
+            $exists = q('SELECT id FROM {trip_templates} WHERE family_id = ? AND name = ?', [fid(), $name])->fetchColumn();
+            if ($exists && empty($in['overwrite'])) out(['exists' => true, 'name' => $name]);
+            q('INSERT INTO {trip_templates} (family_id, name, data_json) VALUES (?,?,?) ON DUPLICATE KEY UPDATE data_json = VALUES(data_json)',
+                [fid(), $name, json_encode($snap, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR)]);
+            out(['ok' => true, 'name' => $name]);
+        }
+
+        case 'trip_template.delete':
+            q('DELETE FROM {trip_templates} WHERE id = ? AND family_id = ?', [id_in($in), fid()]);
+            out(['trip_templates' => trip_templates(fid())]);
 
         case 'trip.update': {
             $id = id_in($in);
