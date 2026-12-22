@@ -100,6 +100,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 if ($v['seed']) {
                     seed_example_trip($pdo, $cfg['db_prefix'], $uid);
                     $pdo->prepare('UPDATE `' . $pre . 'trips` SET family_id = ? WHERE family_id IS NULL')->execute([$fid]);
+                    $pdo->prepare('UPDATE `' . $pre . 'categories` SET family_id = ? WHERE family_id IS NULL')->execute([$fid]);
                 }
 
                 if (!is_dir($configDir)) {

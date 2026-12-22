@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 8;
+const SCHEMA_VERSION = 9;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -270,6 +270,47 @@ function migrations(string $prefix): array
         8 => [
             "DROP TABLE IF EXISTS {$p('expenses')}",
             "ALTER TABLE {$p('trips')} DROP COLUMN budget",
+        ],
+        // Trips shared by several families (see inc/trips.php): packing lists and to-dos belong to one family.
+        9 => [
+            "CREATE TABLE IF NOT EXISTS {$p('trip_families')} (
+                trip_id INT UNSIGNED NOT NULL,
+                family_id INT UNSIGNED NOT NULL,
+                home_address VARCHAR(255) NULL,
+                departure_time TIME NULL,
+                arrive_by TIME NULL,
+                persons_closed TINYINT(1) NOT NULL DEFAULT 0,
+                route_distance_m INT UNSIGNED NULL,
+                route_duration_s INT UNSIGNED NULL,
+                route_from VARCHAR(64) NULL,
+                route_to VARCHAR(64) NULL,
+                route_error VARCHAR(255) NULL,
+                route_key CHAR(40) NULL,
+                joined_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+                PRIMARY KEY (trip_id, family_id),
+                INDEX (family_id),
+                CONSTRAINT {$p('fk_tf_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_tf_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('trip_invites')} (
+                code CHAR(12) PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                created_by INT UNSIGNED NULL,
+                max_uses SMALLINT UNSIGNED NOT NULL DEFAULT 1,
+                uses SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+                expires_at DATETIME NOT NULL,
+                created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_tinv_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_tinv_user')} FOREIGN KEY (created_by) REFERENCES {$p('users')}(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "ALTER TABLE {$p('categories')} ADD COLUMN family_id INT UNSIGNED NULL AFTER trip_id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_cat_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            "ALTER TABLE {$p('todos')} ADD COLUMN family_id INT UNSIGNED NULL AFTER trip_id, ADD INDEX (family_id),
+                ADD CONSTRAINT {$p('fk_todo_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE",
+            "UPDATE {$p('categories')} c JOIN {$p('trips')} t ON t.id = c.trip_id SET c.family_id = t.family_id",
+            "UPDATE {$p('todos')} x JOIN {$p('trips')} t ON t.id = x.trip_id SET x.family_id = t.family_id",
         ],
     ];
 }

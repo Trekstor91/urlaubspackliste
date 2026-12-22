@@ -94,7 +94,7 @@ try {
     $tripId = null;
     if (($_POST['scope'] ?? '') === 'trip') {
         $tripId = (int) ($_POST['trip_id'] ?? 0);
-        if (!q('SELECT 1 FROM {trips} WHERE id = ? AND family_id = ?', [$tripId, $fid])->fetchColumn()) fail_json('Der Urlaub existiert nicht (mehr).');
+        if (!family_trip($tripId, $fid)) fail_json('Der Urlaub existiert nicht (mehr).');
     }
 
     $file = $_FILES['file'] ?? null;

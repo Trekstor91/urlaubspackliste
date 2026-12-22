@@ -21,18 +21,19 @@ $withTodos = !empty($_GET['todos']);
 $withPlan = !empty($_GET['plan']);
 $shopping = ($_GET['mode'] ?? '') === 'shopping';
 
-$trip = q('SELECT * FROM {trips} WHERE id = ? AND family_id = ?', [$tripId, (int) current_family_id()])->fetch();
+$fid = (int) current_family_id();
+$trip = family_trip($tripId, $fid);
 if (!$trip) {
     http_response_code(404);
     exit('Urlaub nicht gefunden.');
 }
-$cats = q("SELECT * FROM {categories} WHERE trip_id = ? ORDER BY (kind = 'thing'), sort, id", [$tripId])->fetchAll();
+$cats = q("SELECT * FROM {categories} WHERE trip_id = ? AND family_id = ? ORDER BY (kind = 'thing'), sort, id", [$tripId, $fid])->fetchAll();
 $itemsByCat = [];
-foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? ORDER BY i.sort, i.id', [$tripId])->fetchAll() as $i) {
+foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
     $itemsByCat[(int) $i['category_id']][] = $i;
 }
 $detailsByItem = [];
-foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? ORDER BY d.sort, d.id', [$tripId])->fetchAll() as $d) {
+foreach (q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? ORDER BY d.sort, d.id', [$tripId, $fid])->fetchAll() as $d) {
     $detailsByItem[(int) $d['item_id']][] = $d;
 }
 $days = trip_days($trip);
@@ -208,6 +209,8 @@ if ($trip['route_duration_s']) {
 if ($trip['checkin_time']) $info[] = ['Check-in ab', substr($trip['checkin_time'], 0, 5) . ' Uhr'];
 if ($trip['key_pickup']) $info[] = ['Schlüssel abholen', $trip['key_pickup'] . ($trip['key_pickup_note'] ? ' – ' . $trip['key_pickup_note'] : '')];
 elseif ($trip['key_pickup_note']) $info[] = ['Schlüssel', $trip['key_pickup_note']];
+$others = array_filter(trip_families($tripId), fn($f) => $f['id'] !== $fid);
+if ($others) $info[] = ['Mit dabei', implode(', ', array_column($others, 'name'))];
 if ($info && !$shopping) {
     $pdf->SetFillColor(246, 243, 236);
     $rows = (int) ceil(count($info) / 2);
@@ -403,7 +406,7 @@ if ($shopping && !$toBuy && !$localShop) {
 
 // ---------- To-dos & return check ----------
 if ($withTodos && !$shopping) {
-    $todos = q('SELECT * FROM {todos} WHERE trip_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId])->fetchAll();
+    $todos = q('SELECT * FROM {todos} WHERE trip_id = ? AND family_id = ? ORDER BY phase, (days_before IS NULL), days_before DESC, sort, id', [$tripId, $fid])->fetchAll();
     $pdf->AddPage();
     $y = $M;
     foreach (['before' => 'Vor der Abreise', 'return' => 'Rückreise-Check'] as $phase => $title) {
@@ -509,7 +512,7 @@ if ($withPlan && !$shopping) {
 
 // ---------- Documents overview (no file contents) ----------
 if ($withDocs && !$shopping) {
-    $docs = $vaultOpen ? docs_for_trip((int) $trip['family_id'], $tripId) : [];
+    $docs = $vaultOpen ? docs_for_trip($fid, $tripId) : [];
     $pdf->AddPage();
     $y = $M;
     $pdf->SetXY($M, $y);

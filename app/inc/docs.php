@@ -74,10 +74,3 @@ function delete_doc_file(?string $stored): void
         @unlink(upload_dir() . '/' . $stored);
     }
 }
-
-function delete_trip_doc_files(int $tripId): void
-{
-    foreach (q('SELECT stored_name FROM {documents} WHERE trip_id = ?', [$tripId])->fetchAll() as $r) {
-        delete_doc_file($r['stored_name']);
-    }
-}

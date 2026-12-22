@@ -209,7 +209,7 @@
     try { json = await res.json(); } catch { /* ignore */ }
     if (res.status === 401) { location.href = 'login.php'; throw new Error('Bitte melde dich erneut an.'); }
     if (res.status === 423) { state.vault.unlocked = false; setTimeout(rerenderDocs, 0); }
-    if (!res.ok) throw new Error(json.error || 'Unbekannter Fehler.');
+    if (!res.ok) throw Object.assign(new Error(json.error || 'Unbekannter Fehler.'), { status: res.status });
     return json;
   }
 
@@ -260,7 +260,7 @@
     if (!state.trip) return;
     const s = tripStats(state.trip);
     const t = state.trips.find((x) => x.id === state.trip.id);
-    if (t) { t.total = s.total; t.packed = s.packed; }
+    if (t) { t.total = s.total; t.packed = s.packed; t.shared = isShared(state.trip); t.organizer = state.trip.organizer; }
     renderNav();
     if (state.view === 'trip') refreshTabs();
   }
@@ -284,7 +284,7 @@
       const pct = t.total ? Math.round((t.packed / t.total) * 100) : 0;
       return `<a class="trip-link" href="#/trip/${t.id}" data-theme="${esc(t.theme)}" ${state.trip?.id === t.id ? 'aria-current="page"' : ''}>
         <span class="trip-link__badge">${icon(THEME_ICON[t.theme] || 'luggage')}</span>
-        <span class="trip-link__name">${esc(t.name)}</span>
+        <span class="trip-link__name">${esc(t.name)}${t.shared ? `<span class="trip-link__shared" title="Gemeinsam mit anderen Familien">${icon('users', 'icon icon--xs')}<span class="sr-only">(gemeinsamer Urlaub)</span></span>` : ''}</span>
         <span class="trip-link__meta"><span class="num">${esc(dateRange(t))}</span>
           <span class="trip-link__bar" role="img" aria-label="${pct} Prozent gepackt"><i style="width:${pct}%"></i></span></span>
       </a>`;
@@ -312,6 +312,13 @@
     renderNav();
   }
 
+  // Shared trips: which families are on board, and who sees what
+  const isShared = (t) => (t?.families || []).length > 1;
+  const otherFamilies = (t) => t.families.filter((f) => f.id !== state.family.id).map((f) => f.name).join(', ');
+  const organizerName = (t) => t.families.find((f) => f.organizer)?.name || '';
+  const scopeHtml = (common, text) => !isShared(state.trip) ? '' :
+    `<p class="scope${common ? ' scope--common' : ''}">${icon(common ? 'users' : 'lock', 'icon icon--sm')}<span><strong>${common ? 'Gemeinsam' : 'Nur eure Familie'}</strong> – ${text}</span></p>`;
+
   function renderTrip({ animate = true } = {}) {
     const t = state.trip;
     if (!t) return renderEmpty();
@@ -333,6 +340,7 @@
         <div class="pass__main">
           <div class="pass__top">
             <span class="chip">${icon(THEME_ICON[t.theme] || 'luggage', 'icon icon--xs')}${esc(THEME_NAME[t.theme] || 'Urlaub')}</span>
+            <button class="chip chip--btn" type="button" data-action="share">${icon(isShared(t) ? 'users' : 'plus', 'icon icon--xs')}<span>${isShared(t) ? `Mit ${esc(otherFamilies(t))}` : 'Mit anderer Familie reisen'}</span></button>
             ${cd ? `<span class="chip ${cd.tone ? 'chip--' + cd.tone : ''}">${esc(cd.text)}</span>` : ''}
           </div>
           <h1 class="pass__title">${esc(t.name)}</h1>
@@ -341,7 +349,7 @@
             <div class="leg"><small>Abreise</small><strong>${s ? `${esc(wdFmt.format(s))}, ${esc(dFmt.format(s))}` : '–'}</strong></div>
             <div class="leg"><small>Rückreise</small><strong>${e ? `${esc(wdFmt.format(e))}, ${esc(dFmt.format(e))}` : '–'}</strong></div>
             <div class="leg" id="days-leg">${daysLegHtml(t)}</div>
-            <div class="leg"><small>Mitreisende</small><strong>${persons.length}</strong></div>
+            <div class="leg"><small>${isShared(t) ? 'Von euch dabei' : 'Mitreisende'}</small><strong>${persons.length}</strong></div>
           </div>
           <div id="travel">${travelHtml(t)}</div>
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
@@ -386,14 +394,14 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
-    if (state.tab === 'plan') { panel.innerHTML = planHtml(); loadWeather(); }
+    if (state.tab === 'plan') { panel.innerHTML = scopeHtml(true, 'Essen und Unternehmungen plant ihr mit allen Familien zusammen.') + planHtml(); loadWeather(); }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
-    else if (state.tab === 'docs') panel.innerHTML = !state.vault.unlocked ? vaultHtml() : `
+    else if (state.tab === 'docs') panel.innerHTML = scopeHtml(false, 'die anderen Familien sehen eure Unterlagen nicht.') + (!state.vault.unlocked ? vaultHtml() : `
       <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung · ${vaultBadge()}</span></div>
       <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
         <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokument ablegen</span><small>PDF oder Foto, max. 15 MB</small></button>
-      </div>`;
+      </div>`);
     else {
       panel.innerHTML = packHtml(animate);
       applyFilter();
@@ -410,6 +418,7 @@
       <div id="weather">${dayHubHtml()}</div>
       <div id="season">${seasonHtml()}</div>
       ${memoryHtml()}
+      ${scopeHtml(false, 'jede Familie hat ihre eigene Packliste.')}
       <div class="toolbar" style="margin-top:22px">
         <div class="search">${icon('search')}<input type="search" id="search" placeholder="Suchen, z. B. „Ladekabel“" value="${esc(state.search)}" aria-label="Einträge durchsuchen"></div>
         <div class="seg" role="group" aria-label="Filter">
@@ -427,7 +436,7 @@
         </button>`}
       </div>
 
-      <div class="section-head"><h2>Sachen für alle</h2><span>${plural(things.length, 'Kategorie', 'Kategorien')}</span></div>
+      <div class="section-head"><h2>${isShared(t) ? 'Sachen für eure ganze Familie' : 'Sachen für alle'}</h2><span>${plural(things.length, 'Kategorie', 'Kategorien')}</span></div>
       <div class="board">${things.map((c, i) => catHtml(c, i, animate)).join('')}
         <button class="cat cat--new" type="button" data-action="cat-new" data-kind="thing" ${animate ? `style="--i:${things.length}"` : 'style="animation:none"'}>
           <span class="plus">${icon('package')}</span><strong>Kategorie hinzufügen</strong><small>z. B. Spielzeug, Technik, Lebensmittel</small>
@@ -488,6 +497,7 @@
 
   function daysLegHtml(t) {
     const days = tripDays(t), auto = autoDays(t);
+    if (!t.organizer) return `<small>Tage vor Ort</small><strong class="num">${days ?? '–'}</strong>`;
     return `<small>Tage vor Ort</small>
       <span class="stepper"><button type="button" data-action="days" data-delta="-1" aria-label="Einen Tag weniger">−</button>
         <strong class="num" aria-live="polite">${days ?? '–'}</strong>
@@ -504,6 +514,9 @@
     return travelCoreHtml(t) + keyHtml(t);
   }
   function travelCoreHtml(t) {
+    if (!t.house_address && !t.organizer) {
+      return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Die Adresse der Unterkunft trägt „${esc(organizerName(t))}“ ein – dann rechnet die App eure Fahrzeit aus.</span></div>`;
+    }
     if (!t.home_address && !t.house_address) {
       return `<div class="travel travel--cta">${icon('car-front', 'icon icon--sm')}<span>Ferienhaus-Adresse eintragen und Fahrzeit berechnen lassen.</span><button type="button" data-action="trip-edit" data-focus="t-house">Anreise planen</button></div>`;
     }
@@ -944,6 +957,7 @@
     const days = tripDays(t);
     return `<div class="two-col"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
+      ${scopeHtml(false, 'kommt aus eurer Packliste.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft (der Eintrag bleibt auf der Packliste).</p>
       ${rows.length ? `<ul class="clist">${rows.map(({ i, c }) => `<li class="crow" data-item="${i.id}">
         <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(i.name)} gekauft" data-action="shop-done"><span class="pack__box">${checkSvg}</span></button>
@@ -993,7 +1007,7 @@
       <div class="panel__foot"><button class="link-btn" type="button" data-action="todo-defaults" data-phase="${phase}">${list.length ? 'Fehlende Standard-Aufgaben ergänzen' : 'Standard-Aufgaben einfügen'}</button></div>
     </section>`;
   }
-  const todoHtml = () => `<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
+  const todoHtml = () => `${scopeHtml(false, 'jede Familie hat ihre eigenen Aufgaben.')}<div class="two-col">${todoListHtml('before')}${todoListHtml('return')}</div>`;
 
   // ---------------------------------------------------------------- day plan: meals, activities, shopping at the destination
   const MEAL_SLOT = { morning: ['Morgens', 'sunrise'], noon: ['Mittags', 'sun'], afternoon: ['Nachmittags', 'coffee'], evening: ['Abends', 'moon'] };
@@ -1063,7 +1077,7 @@
       return `<div class="two-col"><section class="panel">
         <h3>${icon('calendar-days')}Tagesplan</h3>
         <p class="panel__lead">Für den Essens- und Tagesplan braucht die App die Reisedaten oder die Anzahl der Tage vor Ort.</p>
-        <div class="panel__foot"><button class="btn btn--sm btn--primary" type="button" data-action="trip-edit">Reisedaten eintragen</button></div>
+        <div class="panel__foot">${t.organizer ? '<button class="btn btn--sm btn--primary" type="button" data-action="trip-edit">Reisedaten eintragen</button>' : `Die Reisedaten trägt „${esc(organizerName(t))}“ ein.`}</div>
       </section>${ideasPanel}</div>`;
     }
     const day = currentPlanDay(t);
@@ -1193,6 +1207,7 @@
     const extra = p.shop.filter((s) => !s.meal_id);
     return `<section class="panel">
       <h3>${icon('utensils')}Am Urlaubsort einkaufen</h3>
+      ${scopeHtml(true, 'alle Familien sehen diese Liste und haken hier ab.')}
       <p class="panel__lead">Aus dem Essensplan im Reiter „Tagesplan“ – sortiert nach Tag. ${p.shop.length ? `${open} von ${p.shop.length} noch offen.` : ''}</p>
       ${groups}
       ${extra.length ? `<div class="lgroup"><h4><span>Außerdem</span></h4><ul class="clist">${extra.map(row).join('')}</ul></div>` : ''}
@@ -1261,9 +1276,19 @@
       window.scrollTo({ top: y });
       if (state.itemId) { if (findItem(state.itemId).item) renderDrawer(); else closeDrawer(); }
       syncNavCounts();
-    } catch {
+    } catch (err) {
+      if (err.status === 404) return await tripGone();
       if (live.ok) { live.ok = false; refreshTabs(); }
     } finally { live.busy = false; }
+  }
+  /** The open trip was deleted elsewhere, or another family ended the shared trip for us. */
+  async function tripGone() {
+    toast(isShared(state.trip) ? 'Ihr seid bei diesem gemeinsamen Urlaub nicht mehr dabei. Eure Listen liegen jetzt in einem eigenen Urlaub.' : 'Diesen Urlaub gibt es nicht mehr.', { ms: 8000 });
+    state.trip = null;
+    closeDrawer();
+    try { state.trips = (await api('trips.list')).trips; } catch (err) { fail(err); }
+    history.replaceState(null, '', '#');
+    route();
   }
   setInterval(syncTick, 8000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) syncTick(); });
@@ -1686,6 +1711,8 @@
       </div>`;
     dialogSubmit = onSubmit;
     dialog._danger = danger;
+    dialog._scope?.abort(); // drops the listeners of the previous dialog, the form element is reused
+    dialog._scope = new AbortController();
     lockScroll();
     if (!dialog.open) dialog.showModal();
     onOpen?.(dialogForm);
@@ -1793,7 +1820,129 @@
     return null;
   }
 
+  /** Families taking part only edit their own journey; everything else belongs to the organizing family. */
+  function journeyDialog(trip, focusId = null) {
+    openDialog({
+      title: 'Eure Anreise',
+      lead: `Name, Zeitraum und Unterkunft pflegt „${organizerName(trip)}“. Eure Anreise tragt ihr selbst ein – die anderen Familien sehen sie nicht.`,
+      extraFoot: `<button class="btn btn--ghost" type="button" data-action="trip-reset">${icon('list-checks', 'icon icon--sm')}<span>Häkchen zurücksetzen</span></button>`,
+      body: `
+        <div class="field"><label for="t-home">Startadresse</label><input id="t-home" name="home_address" maxlength="255" value="${esc(trip.home_address || '')}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
+          <p class="field__hint">Für die Fahrzeit werden Start- und Zieladresse an Dienste von OpenStreetMap gesendet.</p></div>
+        <div class="grid-2">
+          <div class="field"><label for="t-dep">Abfahrtszeit</label><input id="t-dep" name="departure_time" type="time" value="${esc(trip.departure_time || '')}"></div>
+          <div class="field"><label for="t-arrive">Wunsch-Ankunft</label><input id="t-arrive" name="arrive_by" type="time" value="${esc(trip.arrive_by || '')}"></div>
+        </div>`,
+      onOpen: (form) => { if (focusId) setTimeout(() => $('#' + focusId, form)?.focus(), 30); },
+      onSubmit: async (fd) => {
+        const res = await api('trip.update', { id: trip.id, ...Object.fromEntries(fd) });
+        state.trip = res.trip; state.trips = res.trips;
+        renderTrip({ animate: false });
+        toast('Anreise gespeichert', { type: 'ok' });
+        calcRoute();
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------- travelling with other families
+  function shareDialog() {
+    const t = state.trip;
+    const row = (f) => `<li data-share-family="${f.id}">${avatar(f.name)}
+      <span class="meta"><strong>${esc(f.name)}${f.id === state.family.id ? ' (ihr)' : ''}</strong><small>${f.organizer ? 'hat den Urlaub angelegt' : 'fährt mit'}</small></span>
+      ${t.organizer && !f.organizer ? `<button class="icon-btn icon-btn--danger" type="button" data-action="share-remove" title="Vom Urlaub abmelden" aria-label="${esc(f.name)} vom Urlaub abmelden">${icon('trash-2')}</button>` : ''}</li>`;
+    openDialog({
+      title: 'Mit anderen Familien reisen',
+      submitLabel: null,
+      extraFoot: t.organizer ? '' : `<button class="btn btn--danger" type="button" data-action="share-leave">${icon('log-out', 'icon icon--sm')}<span>Aussteigen</span></button>`,
+      body: `
+        <div class="share-split">
+          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten und Notizen</p></div>
+          <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Unterlagen und Anreise</p></div>
+        </div>
+        <h3 class="divider-title">Dabei</h3>
+        <ul class="user-list">${t.families.map(row).join('')}</ul>
+        ${t.organizer ? `
+        <h3 class="divider-title">Familie einladen</h3>
+        <p class="field__hint">Schick den Link an die andere Familie. Er gilt 30 Tage und für bis zu 10 Familien. Eine Familie, die die App noch nicht nutzt, braucht vorher ein eigenes Familienkonto${state.me.is_admin ? ' – den Code dafür erzeugst du im Betreiber-Bereich' : ' – den Code dafür gibt es beim Betreiber der App'}.</p>
+        <button class="btn btn--primary" type="button" data-action="share-invite">${icon('ticket', 'icon icon--sm')}<span>Einladungslink erzeugen</span></button>
+        <ul class="user-list" id="share-invites"></ul>` : ''}`,
+    });
+    if (t.organizer) api('share.invites', { trip_id: t.id }).then((r) => renderShareInvites(r.invites)).catch((err) => dialogError(err.message));
+  }
+  function renderShareInvites(invites) {
+    const el = $('#share-invites');
+    if (el) el.innerHTML = invites.map((i) => `<li data-code="${esc(i.code)}"><span class="ic">${icon('ticket')}</span>
+      <span class="meta"><strong class="num">${esc(prettyCode(i.code))}</strong><small>${i.uses}/${i.max_uses} genutzt · gültig bis ${esc(fmtDateTime(i.expires_at))}</small></span>
+      <button class="icon-btn" type="button" data-action="share-copy" title="Einladungslink kopieren" aria-label="Einladungslink kopieren">${icon('copy')}</button>
+      <button class="icon-btn icon-btn--danger" type="button" data-action="share-inv-del" title="Einladung löschen" aria-label="Einladung löschen">${icon('trash-2')}</button></li>`).join('');
+  }
+  async function shareAction(action, el) {
+    const t = state.trip;
+    const code = el.closest('[data-code]')?.dataset.code;
+    try {
+      switch (action) {
+        case 'share-invite': {
+          const res = await api('share.invite', { trip_id: t.id });
+          renderShareInvites(res.invites);
+          copyText(joinUrl(res.code), 'Einladungslink');
+          break;
+        }
+        case 'share-copy': copyText(joinUrl(code), 'Einladungslink'); break;
+        case 'share-inv-del': renderShareInvites((await api('share.invite_delete', { trip_id: t.id, code })).invites); break;
+        case 'share-remove': {
+          const f = t.families.find((x) => x.id === Number(el.closest('[data-share-family]').dataset.shareFamily));
+          if (!window.confirm(`„${f.name}“ vom Urlaub abmelden? Die Familie behält ihre Packliste, Aufgaben und Unterlagen in einem eigenen Urlaub. Offene Einladungen werden ungültig.`)) return;
+          const res = await api('share.remove', { trip_id: t.id, family_id: f.id });
+          state.trip = res.trip; state.trips = res.trips;
+          renderTrip({ animate: false });
+          shareDialog();
+          toast(`„${f.name}“ ist nicht mehr dabei`);
+          break;
+        }
+        case 'share-leave': {
+          if (!window.confirm(`Bei „${t.name}“ aussteigen? Eure Packliste, Aufgaben und Unterlagen bleiben als eigener Urlaub erhalten. Essensplan, Einkauf und Unternehmungen seht ihr dann nicht mehr.`)) return;
+          const res = await api('share.leave', { trip_id: t.id });
+          dialog.close();
+          state.trips = res.trips; state.trip = null;
+          history.replaceState(null, '', `#/trip/${res.trip_id}`);
+          route();
+          toast('Ihr seid ausgestiegen – das hier ist jetzt euer eigener Urlaub');
+          break;
+        }
+      }
+    } catch (err) { dialogError(err.message); }
+  }
+  /** Opened from an invitation link: the current family joins the shared trip. */
+  async function joinTripDialog(code) {
+    let info;
+    try { info = await api('share.check', { code }); } catch (err) { return fail(err); }
+    const t = info.trip;
+    if (info.joined) { location.hash = `#/trip/${t.id}`; return toast(`„${state.family.name}“ ist bei „${t.name}“ schon dabei`); }
+    const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
+    openDialog({
+      title: `Mitfahren: ${t.name}`,
+      lead: [t.destination, dateRange(t), `mit ${info.families.map((f) => f.name).join(', ')}`].filter(Boolean).join(' · '),
+      submitLabel: 'Mitfahren',
+      body: `
+        <p class="dialog-text">Du meldest <strong>„${esc(state.family.name)}“</strong> an. Essen, Einkauf am Urlaubsort und Unternehmungen plant ihr gemeinsam. Packliste, Aufgaben, Unterlagen und Anreise sieht nur eure Familie.</p>
+        ${state.families.length > 1 ? '<p class="field__hint">Falsche Familie? Brich ab, wechsle oben in der Seitenleiste die Familie und öffne den Link noch einmal.</p>' : ''}
+        ${state.trips.length ? `<div class="field"><label for="j-copy">Packliste und Aufgaben übernehmen von</label>
+          <select id="j-copy" name="copy_from"><option value="">Leer starten</option>${state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('')}</select></div>` : ''}
+        <div class="field"><label for="j-home">Eure Startadresse <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="j-home" name="home_address" maxlength="255" value="${esc(lastHome)}" placeholder="Straße Nr., PLZ Ort" autocomplete="street-address">
+          <p class="field__hint">Für die Fahrzeit. Die Adresse wird dafür an Dienste von OpenStreetMap gesendet, die anderen Familien sehen sie nicht.</p></div>`,
+      onSubmit: async (fd) => {
+        const res = await api('share.join', { code, ...Object.fromEntries(fd) });
+        state.trips = res.trips; state.trip = res.trip; state.tab = 'pack';
+        history.pushState(null, '', `#/trip/${res.trip.id}`);
+        renderTrip();
+        toast(`Ihr seid bei „${res.trip.name}“ dabei`, { type: 'ok' });
+        calcRoute();
+      },
+    });
+  }
+
   function tripDialog(trip = null, focusId = null) {
+    if (trip && !trip.organizer) return journeyDialog(trip, focusId);
     const lastHome = state.trips.find((x) => x.home_address)?.home_address || '';
     const t = trip || { name: '', destination: '', start_date: '', end_date: '', notes: '', theme: 'ocean', home_address: lastHome, house_address: '', departure_time: '', checkin_time: '', arrive_by: '', key_pickup: '', key_pickup_note: '' };
     const copyOpts = state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('');
@@ -1864,7 +2013,9 @@
       },
     });
     dialog._dangerHandler = async () => {
-      const ok = await confirmDialog({ title: `„${trip.name}“ löschen?`, lead: 'Alle Kategorien, Einträge, Details und die Reiseunterlagen dieses Urlaubs werden endgültig gelöscht.', confirmLabel: 'Urlaub löschen' });
+      const ok = await confirmDialog({ title: `„${trip.name}“ löschen?`, lead: isShared(trip)
+        ? `Eure Packliste, Aufgaben und Reiseunterlagen dieses Urlaubs werden endgültig gelöscht. ${otherFamilies(trip)} behalten den gemeinsamen Urlaub mit Essensplan, Einkauf und Unternehmungen.`
+        : 'Alle Kategorien, Einträge, Details und die Reiseunterlagen dieses Urlaubs werden endgültig gelöscht.', confirmLabel: 'Urlaub löschen' });
       if (!ok) return;
       try {
         const res = await api('trip.delete', { id: trip.id });
@@ -2280,8 +2431,8 @@
           <div class="field"><label for="m-pin">Start-PIN</label><input id="m-pin" type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="off" placeholder="6 Ziffern"></div>
           <button class="btn btn--ghost" type="button" data-act="create">${icon('plus', 'icon icon--sm')}<span>Konto anlegen</span></button>
         </details>` : ''}
-        <h3 class="divider-title">Weitere Familie</h3>
-        <p class="field__hint">Du hast einen Einladungscode einer anderen Familie? Dein Konto kann in mehreren Familien sein – du wechselst dann hier oben.</p>
+        <h3 class="divider-title">Einladungscode einlösen</h3>
+        <p class="field__hint">Für einen gemeinsamen Urlaub mit einer anderen Familie – oder um selbst Mitglied einer weiteren Familie zu werden (du wechselst dann hier oben).</p>
         <div class="inline-form"><input class="input" id="join-code" maxlength="20" placeholder="XXXX-XXXX-XXXX" autocapitalize="characters" autocomplete="off"><button class="btn btn--ghost" type="button" data-act="join">Einlösen</button></div>
         <h3 class="divider-title">Familie verlassen${isAdmin ? ' oder löschen' : ''}</h3>
         <div class="inline-form">
@@ -2363,7 +2514,7 @@
                 location.href = location.pathname;
                 break;
               case 'delete': {
-                const c = window.prompt(`Achtung: Das löscht ALLE Urlaube, Vorlagen und Dokumente von „${info.family.name}“ endgültig – für alle Mitglieder.\n\nZur Bestätigung den Namen der Familie eingeben:`);
+                const c = window.prompt(`Achtung: Das löscht ALLE Urlaube, Vorlagen und Dokumente von „${info.family.name}“ endgültig – für alle Mitglieder. Gemeinsame Urlaube bleiben den anderen Familien erhalten.\n\nZur Bestätigung den Namen der Familie eingeben:`);
                 if (c == null) return;
                 await api('family.delete', { confirm: c.trim() });
                 location.href = location.pathname;
@@ -2371,7 +2522,7 @@
               }
             }
           } catch (err) { dialogError(err.message); }
-        });
+        }, { signal: dialog._scope.signal });
       },
     });
   }
@@ -2451,7 +2602,7 @@
               }
             }
           } catch (err) { dialogError(err.message); }
-        });
+        }, { signal: dialog._scope.signal });
       },
     });
   }
@@ -2533,6 +2684,9 @@
     switch (a) {
       case 'trip-new': closeSidebar(); tripDialog(); break;
       case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
+      case 'share': shareDialog(); break;
+      case 'share-invite': case 'share-copy': case 'share-inv-del': case 'share-remove': case 'share-leave': shareAction(a, t); break;
+      case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
@@ -2897,6 +3051,11 @@
       if (!state.family) return renderNoFamily();
       renderNav();
       await route();
+      const tripCode = new URLSearchParams(location.search).get('mitfahren');
+      if (tripCode) {
+        history.replaceState(null, '', location.pathname + location.hash);
+        joinTripDialog(tripCode);
+      }
       if (new URLSearchParams(location.search).get('family')) {
         toast(`Willkommen in „${state.family.name}“!`, { type: 'ok' });
         history.replaceState(null, '', location.pathname + location.hash);
