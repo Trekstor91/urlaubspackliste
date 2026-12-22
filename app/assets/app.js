@@ -3082,6 +3082,7 @@
     const rows = [];
     const urls = [];
     let seq = 0;
+    let askPw = false; // storing failed because the emergency folder is locked
     const scopeOptions = (sel) => `<option value="" ${sel ? '' : 'selected'}>Notfallmappe – immer dabei</option>${state.trips.map((t) => `<option value="${t.id}" ${t.id === sel ? 'selected' : ''}>Nur: ${esc(t.name)}</option>`).join('')}`;
     const rowHtml = (r) => `<li class="batch__row${r.error ? ' is-error' : ''}" data-row="${r.id}">
       <a class="batch__thumb" href="${r.url}"${r.pdf ? ` data-pdf="${esc(r.file.name)}"` : ''} target="_blank" rel="noopener" title="Datei ansehen">${r.image ? `<img src="${r.url}" alt="">` : icon('file-text')}</a>
@@ -3102,6 +3103,11 @@
       btn.disabled = !n;
       $('.btn__label', btn).textContent = n === 1 ? '1 Dokument ablegen' : `${n} Dokumente ablegen`;
       $('[data-batch-all]', dialogForm).hidden = n < 2;
+      // The password is only needed while a protected kind is chosen – switching back must not leave it behind.
+      const pw = $('[data-batch-unlock]', dialogForm);
+      const need = askPw && !state.vault.unlocked && good().some((r) => !state.docOpen.includes(r.kind));
+      if (!need && !pw.hidden) { $('input', pw).value = ''; dialogError(''); }
+      pw.hidden = !need;
       dialog._keepOpen = n > 0; // a stray click beside the dialog must not throw the entries away
     };
     const add = (list) => {
@@ -3142,7 +3148,11 @@
           const r = rows.find((x) => x.id === Number(e.target.closest('[data-row]')?.dataset.row));
           if (!r || !e.target.dataset.f) return;
           r[e.target.dataset.f] = e.target.dataset.f === 'trip' ? Number(e.target.value) || null : e.target.value;
-          if (e.target.dataset.f === 'kind') $('[data-f=title]', e.target.closest('[data-row]')).placeholder = TITLE_SUGGEST[r.kind] || 'z. B. Buchungsbestätigung';
+          if (e.target.dataset.f === 'kind') {
+            $('[data-f=title]', e.target.closest('[data-row]')).placeholder = TITLE_SUGGEST[r.kind] || 'z. B. Buchungsbestätigung';
+            mark(r, '');
+            sync();
+          }
           if (e.target.dataset.f === 'trip') $('[data-all-trip]', form).value = 'keep';
         }, opt);
         form.addEventListener('change', (e) => {
@@ -3171,7 +3181,8 @@
         const pw = $('[data-batch-unlock]', dialogForm);
         if (!pw.hidden) {
           await afterVaultChange((await api('vault.unlock', { password: $('input', pw).value })).vault);
-          pw.hidden = true; $('input', pw).value = '';
+          askPw = false;
+          sync();
         }
         let stored = 0, failed = 0, locked = false;
         dialogForm.classList.add('is-sending');
@@ -3201,8 +3212,9 @@
           if (!locked) await refreshDocs();
         }
         if (!dialog.open) return;
+        if (locked) askPw = true;
         sync();
-        if (locked) { pw.hidden = false; $('input', pw).focus(); throw new Error(state.vault.set ? 'Die übrigen Dokumente gehören in die gesperrte Notfallmappe. Gib unten das Passwort ein, deine Angaben sind noch da.' : 'Die übrigen Dokumente brauchen den Schutz der Notfallmappe. Lege dafür zuerst ihr Passwort fest.'); }
+        if (locked) { $('input', pw).focus(); throw new Error(state.vault.set ? 'Die übrigen Dokumente gehören in die gesperrte Notfallmappe. Gib unten das Passwort ein, deine Angaben sind noch da.' : 'Die übrigen Dokumente brauchen den Schutz der Notfallmappe. Lege dafür zuerst ihr Passwort fest.'); }
         if (failed) throw new Error(`${plural(failed, 'Datei konnte', 'Dateien konnten')} nicht abgelegt werden – der Grund steht jeweils dabei.`);
       },
     });
