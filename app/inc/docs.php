@@ -6,11 +6,14 @@ const DOC_KINDS = [
     'passport'  => 'Reisepass',
     'id'        => 'Personalausweis',
     'insurance' => 'Versicherung',
-    'health'    => 'Gesundheit / Impfpass',
+    'health'    => 'Krankenkasse / Impfpass',
     'ticket'    => 'Ticket',
     'license'   => 'Führerschein',
     'other'     => 'Sonstiges',
 ];
+
+// Visible without the password of the emergency folder, and to all families of the trip they belong to.
+const DOC_OPEN_KINDS = ['booking', 'ticket'];
 
 const DOC_MIMES = [
     'application/pdf' => 'pdf',
@@ -58,14 +61,29 @@ function doc_shape(array $d): array
     ];
 }
 
+/** Needs the password of the emergency folder? Bookings and tickets do not. */
+function doc_protected(array $d): bool
+{
+    return !in_array($d['kind'], DOC_OPEN_KINDS, true);
+}
+
+/**
+ * Documents the family may see right now: its own ones (protected kinds only while the emergency folder is open) and
+ * the bookings and tickets that other families stored for a trip they make together. $tripId null = all trips.
+ */
 function docs_for_trip(int $familyId, ?int $tripId): array
 {
+    $open = "d.kind IN ('" . implode("','", DOC_OPEN_KINDS) . "')";
+    $own = 'd.family_id = ?' . (vault_unlocked() ? '' : " AND $open");
+    $select = 'SELECT d.*, f.name AS family_name FROM {documents} d JOIN {families} f ON f.id = d.family_id WHERE';
     if ($tripId === null) {
-        $rows = q('SELECT * FROM {documents} WHERE family_id = ? ORDER BY (trip_id IS NOT NULL), trip_id DESC, person, kind, title', [$familyId])->fetchAll();
-    } else {
-        $rows = q('SELECT * FROM {documents} WHERE family_id = ? AND (trip_id = ? OR trip_id IS NULL) ORDER BY (trip_id IS NULL), kind, person, title', [$familyId, $tripId])->fetchAll();
+        $rows = q("$select ($own) OR ($open AND d.trip_id IN (SELECT id FROM {trips} WHERE family_id = ? UNION SELECT trip_id FROM {trip_families} WHERE family_id = ?))
+                   ORDER BY (d.trip_id IS NOT NULL), d.trip_id DESC, d.person, d.kind, d.title", [$familyId, $familyId, $familyId])->fetchAll();
+    } else { // the caller has checked that the family takes part
+        $rows = q("$select ($own AND (d.trip_id = ? OR d.trip_id IS NULL)) OR ($open AND d.trip_id = ?)
+                   ORDER BY (d.trip_id IS NULL), d.kind, d.person, d.title", [$familyId, $tripId, $tripId])->fetchAll();
     }
-    return array_map('doc_shape', $rows);
+    return array_map(fn($d) => doc_shape($d) + ['family' => (int) $d['family_id'] === $familyId ? null : $d['family_name']], $rows);
 }
 
 function delete_doc_file(?string $stored): void

@@ -16,7 +16,7 @@
 
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
-    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
+    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, docOpen: [], view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
     vault: { set: false, unlocked: false, until: null, locked_for: 0 },
   };
 
@@ -393,7 +393,7 @@
     if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
     if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy && isOurs(c, i)).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
-    if (k === 'docs') return state.vault.unlocked ? (t.documents || []).length || '' : icon('lock', 'icon icon--xs');
+    if (k === 'docs') return (t.documents || []).length || (state.vault.unlocked ? '' : icon('lock', 'icon icon--xs'));
     return '';
   }
   function tabsHtml() {
@@ -416,11 +416,7 @@
     }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
-    else if (state.tab === 'docs') panel.innerHTML = scopeHtml(false, 'die anderen Familien sehen eure Unterlagen nicht.') + (!state.vault.unlocked ? vaultHtml() : `
-      <div class="section-head"><h2>Reiseunterlagen</h2><span>Buchung, Pässe, Versicherung · ${vaultBadge()}</span></div>
-      <div class="docs">${(t.documents || []).map((d) => docHtml(d, t)).join('')}
-        <button class="doc doc--new" type="button" data-action="doc-new">${icon('upload')}<span>Dokumente ablegen</span><small>Eins oder mehrere – antippen oder Dateien hierher ziehen</small></button>
-      </div>`);
+    else if (state.tab === 'docs') panel.innerHTML = docSectionsHtml(t.documents || [], t);
     else {
       panel.innerHTML = packHtml(animate);
       applyFilter();
@@ -659,10 +655,22 @@
     if (state.itemId) renderDrawer();
   }
 
+  const isOpenDoc = (d) => state.docOpen.includes(d.kind);
+  /** Bookings and tickets (no password, for all families of the trip) and below them the protected documents of the own family. */
+  function docSectionsHtml(docs, trip) {
+    const open = docs.filter(isOpenDoc), safe = docs.filter((d) => !isOpenDoc(d));
+    const add = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
+    return `
+      <div class="section-head"><h2>Buchungen & Tickets</h2><span>${icon('users', 'icon icon--xs')} ohne Passwort, für alle mitreisenden Familien</span></div>
+      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${add('booking', 'upload', 'Buchung oder Ticket ablegen', 'Eins oder mehrere – antippen oder Dateien hierher ziehen')}</div>
+      <div class="section-head"><h2>Ausweise & Krankenkasse</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>
+      ${!state.vault.unlocked ? vaultHtml() : `<div class="docs">${safe.map((d) => docHtml(d, trip)).join('')}${add('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein')}</div>`}`;
+  }
   function docHtml(d, trip) {
     const end = trip ? (fam(trip).end_date || fam(trip).start_date) : null;
     const badges = [];
-    if (d.trip_id === null) badges.push(`<span class="doc__badge">${icon('folder-lock')}Immer dabei</span>`);
+    if (d.family) badges.push(`<span class="doc__badge">${icon('users')}von ${esc(d.family)}</span>`);
+    if (d.trip_id === null) badges.push(`<span class="doc__badge">${icon('folder-lock')}Immer dabei${isOpenDoc(d) ? ' · nur eure Familie' : ''}</span>`);
     if (d.valid_until) {
       const vu = parseD(d.valid_until);
       const limit = end ? parseD(end) : today();
@@ -681,7 +689,7 @@
       ${badges.length ? `<span class="doc__badges">${badges.join('')}</span>` : ''}
       <span class="doc__actions">
         ${d.has_file ? `<a class="icon-btn" href="files.php?id=${d.id}" target="_blank" rel="noopener" aria-label="${esc(d.title)} öffnen" title="Öffnen">${icon('external-link')}</a>` : ''}
-        <button class="icon-btn" type="button" data-action="doc-edit" aria-label="${esc(d.title)} bearbeiten" title="Bearbeiten">${icon('pencil')}</button>
+        ${d.family ? '' : `<button class="icon-btn" type="button" data-action="doc-edit" aria-label="${esc(d.title)} bearbeiten" title="Bearbeiten">${icon('pencil')}</button>`}
       </span>
     </article>`;
   }
@@ -2576,8 +2584,8 @@
       extraFoot: t.organizer ? '' : `<button class="btn btn--danger" type="button" data-action="share-leave">${icon('log-out', 'icon icon--sm')}<span>Aussteigen</span></button>`,
       body: `
         <div class="share-split">
-          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
-          <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Unterlagen, Anreise und bei Bedarf ein eigener Zeitraum</p></div>
+          <div><h3>${icon('users', 'icon icon--sm')}Gemeinsam</h3><p>Buchungen und Tickets, Essensplan, Einkauf am Urlaubsort, Unternehmungen, Reisedaten, Notizen sowie Packkategorien und Aufgaben, die ihr für alle freigebt</p></div>
+          <div><h3>${icon('lock', 'icon icon--sm')}Jede Familie für sich</h3><p>Packliste, Aufgaben, Ausweise und Krankenkasse, Anreise und bei Bedarf ein eigener Zeitraum</p></div>
         </div>
         <h3 class="divider-title">Dabei</h3>
         <ul class="user-list">${t.families.map(row).join('')}</ul>
@@ -2644,7 +2652,7 @@
       lead: [t.destination, dateRange(t), `mit ${info.families.map((f) => f.name).join(', ')}`].filter(Boolean).join(' · '),
       submitLabel: 'Mitfahren',
       body: `
-        <p class="dialog-text">Du meldest <strong>„${esc(state.family.name)}“</strong> an. Essen, Einkauf am Urlaubsort und Unternehmungen plant ihr zusammen. Eure Packliste, Aufgaben, Unterlagen und Anreise sieht nur eure Familie.</p>
+        <p class="dialog-text">Du meldest <strong>„${esc(state.family.name)}“</strong> an. Essen, Einkauf am Urlaubsort und Unternehmungen plant ihr zusammen, Buchungen und Tickets zu diesem Urlaub sehen alle. Eure Packliste, Aufgaben, Ausweise und Anreise sieht nur eure Familie.</p>
         ${state.families.length > 1 ? '<p class="field__hint">Falsche Familie? Brich ab, wechsle oben in der Seitenleiste die Familie und öffne den Link noch einmal.</p>' : ''}
         ${state.trips.length ? `<div class="field"><label for="j-copy">Packliste und Aufgaben übernehmen von</label>
           <select id="j-copy" name="copy_from"><option value="">Leer starten</option>${state.trips.map((x) => `<option value="${x.id}">${esc(x.name)} (${x.total} Sachen)</option>`).join('')}</select></div>` : ''}
@@ -2785,20 +2793,25 @@
   }
 
   const TITLE_SUGGEST = { booking: 'Buchungsbestätigung', passport: 'Reisepass', id: 'Personalausweis', insurance: 'Auslandskrankenversicherung', health: 'Impfpass', ticket: 'Fährticket', license: 'Führerschein', other: '' };
-  async function docDialog(doc = null, { tripId = state.trip?.id ?? null } = {}) {
-    const d = doc || { kind: 'booking', title: '', person: '', valid_until: '', notes: '', trip_id: tripId };
+  async function docDialog(doc = null, { tripId = state.trip?.id ?? null, kind = 'booking' } = {}) {
+    const d = doc || { kind, title: '', person: '', valid_until: '', notes: '', trip_id: tripId };
     const persons = new Set();
     for (const c of state.trip?.categories || []) if (c.kind === 'person') persons.add(c.name);
     const tripChoices = state.trips;
     const scopeTrip = d.trip_id ?? tripId;
+    const kinds = Object.entries(state.docKinds).filter(([k]) => state.vault.unlocked || state.docOpen.includes(k));
+    const whoSees = (k, scope) => (!state.docOpen.includes(k) ? 'Nur eure Familie sieht das Dokument, geschützt mit dem Passwort der Notfallmappe.'
+      : scope === 'trip' ? 'Ohne Passwort sichtbar, auch für alle Familien, die bei diesem Urlaub mitfahren.' : 'Ohne Passwort sichtbar, aber nur für eure Familie. Für alle Mitreisenden unten einen Urlaub wählen.');
     openDialog({
       title: doc ? 'Dokument bearbeiten' : 'Dokument ablegen',
-      lead: doc ? '' : 'Reisebestätigung, Pässe oder Versicherungskarte – sicher abgelegt und nur nach Anmeldung abrufbar.',
+      lead: doc ? '' : 'Nur nach Anmeldung abrufbar.',
       submitLabel: doc ? 'Speichern' : 'Ablegen',
       danger: doc ? { label: 'Löschen' } : null,
       body: `
         <div class="field"><span class="label">Art</span>
-          <div class="chip-radio" role="radiogroup">${Object.entries(state.docKinds).map(([k, l]) => `<label><input type="radio" name="kind" value="${k}" ${k === d.kind ? 'checked' : ''}><span>${icon(DOC_ICON[k] || 'paperclip')}${esc(l)}</span></label>`).join('')}</div>
+          <div class="chip-radio" role="radiogroup">${kinds.map(([k, l]) => `<label><input type="radio" name="kind" value="${k}" ${k === d.kind ? 'checked' : ''}><span>${icon(DOC_ICON[k] || 'paperclip')}${esc(l)}</span></label>`).join('')}</div>
+          <p class="field__hint" data-who-sees style="margin-top:8px">${whoSees(d.kind, d.trip_id === null ? 'global' : 'trip')}</p>
+          ${state.vault.unlocked ? '' : '<p class="field__hint">Für Ausweise, Krankenkasse und Versicherungen zuerst die Notfallmappe mit dem Passwort öffnen.</p>'}
         </div>
         <div class="field"><label for="doc-title">Titel</label><input id="doc-title" name="title" maxlength="150" required value="${esc(d.title)}" placeholder="${esc(TITLE_SUGGEST[d.kind] || 'z. B. Buchungsbestätigung')}"></div>
         <div class="grid-2">
@@ -2829,6 +2842,8 @@
         form.addEventListener('change', (e) => {
           if (e.target.name === 'kind') { const ti = $('#doc-title', form); ti.placeholder = TITLE_SUGGEST[e.target.value] || ''; }
           if (e.target.name === 'trip_id') $('input[name=scope][value=trip]', form).checked = true;
+          const now = new FormData(form);
+          $('[data-who-sees]', form).textContent = whoSees(now.get('kind'), now.get('scope'));
         }, { signal: dialog._scope.signal });
       },
       onSubmit: async (fd) => {
@@ -2860,7 +2875,7 @@
     const base = file.name.replace(/\.[^.]+$/, '').replace(/[_\s-]+/g, ' ').trim();
     const n = base.toLowerCase();
     const kind = [
-      ['passport', /reisepass|passport|(^| )pass( |$)/], ['id', /ausweis|\bperso\b|\bid ?card\b/], ['health', /impf|gesundheit|allergie|attest/],
+      ['passport', /reisepass|passport|(^| )pass( |$)/], ['id', /ausweis|\bperso\b|\bid ?card\b/], ['health', /impf|gesundheit|krankenkasse|krankenversicherungskarte|allergie|attest/],
       ['insurance', /versicher|insurance|police|\badac\b|\behic\b/], ['license', /führerschein|fuehrerschein|driving/],
       ['ticket', /ticket|bordkarte|boarding|fahrkarte|fähre/], ['booking', /buchung|booking|reservier|bestätigung|bestaetigung|confirmation|mietvertrag/],
     ].find(([, re]) => re.test(n.normalize('NFC')))?.[0] || 'other';
@@ -2881,7 +2896,7 @@
       <button class="icon-btn icon-btn--danger" type="button" data-batch-remove aria-label="${esc(r.file.name)} nicht ablegen" title="Nicht ablegen">${icon('x')}</button>
       ${r.bad ? '' : `<div class="batch__fields">
         <label class="batch__title"><span>Titel</span><input data-f="title" maxlength="150" value="${esc(r.title)}" placeholder="${esc(TITLE_SUGGEST[r.kind] || 'z. B. Buchungsbestätigung')}" autocomplete="off"></label>
-        <label><span>Art</span><select data-f="kind">${Object.entries(state.docKinds).map(([k, l]) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+        <label><span>Art</span><select data-f="kind">${[['Ohne Passwort, für alle Mitreisenden', true], ['Nur eure Familie, mit Passwort', false]].map(([label, open]) => `<optgroup label="${label}">${Object.entries(state.docKinds).filter(([k]) => state.docOpen.includes(k) === open).map(([k, l]) => `<option value="${k}" ${k === r.kind ? 'selected' : ''}>${esc(l)}</option>`).join('')}</optgroup>`).join('')}</select></label>
         <label><span>Für wen</span><input data-f="person" maxlength="100" list="batch-persons" value="${esc(r.person)}" placeholder="optional" autocomplete="off"></label>
         <label><span>Gültig bis</span><input data-f="valid_until" type="date" value="${esc(r.valid_until)}"></label>
         <label><span>Ablage</span><select data-f="trip">${scopeOptions(r.trip)}</select></label>
@@ -2926,7 +2941,7 @@
         <ul class="batch" data-batch-list></ul>
         <label class="drop drop--more">${icon('plus')}<strong>Weitere Dateien wählen oder hierher ziehen</strong><small>PDF, JPG, PNG, WEBP, HEIC · max. 15 MB je Datei</small>
           <input type="file" multiple accept="application/pdf,image/jpeg,image/png,image/webp,image/heic,image/heif"></label>
-        <div class="field" data-batch-unlock hidden style="margin-top:14px"><label for="batch-pw">Die Notfallmappe hat sich inzwischen gesperrt. Passwort der Notfallmappe</label>
+        <div class="field" data-batch-unlock hidden style="margin-top:14px"><label for="batch-pw">Für Ausweise, Karten und Sonstiges: Passwort der Notfallmappe</label>
           <input id="batch-pw" type="password" autocomplete="current-password"></div>`,
       onOpen: (form) => {
         const opt = { signal: dialog._scope.signal };
@@ -2994,7 +3009,7 @@
         }
         if (!dialog.open) return;
         sync();
-        if (locked) { pw.hidden = false; $('input', pw).focus(); throw new Error('Die Notfallmappe ist wieder gesperrt. Gib unten das Passwort ein, deine Angaben sind noch da.'); }
+        if (locked) { pw.hidden = false; $('input', pw).focus(); throw new Error(state.vault.set ? 'Die übrigen Dokumente gehören in die gesperrte Notfallmappe. Gib unten das Passwort ein, deine Angaben sind noch da.' : 'Die übrigen Dokumente brauchen den Schutz der Notfallmappe. Lege dafür zuerst ihr Passwort fest.'); }
         if (failed) throw new Error(`${plural(failed, 'Datei konnte', 'Dateien konnten')} nicht abgelegt werden – der Grund steht jeweils dabei.`);
       },
     });
@@ -3007,7 +3022,7 @@
     document.addEventListener('dragover', (e) => {
       if (!hasFiles(e) || !onDocs()) return;
       e.preventDefault();
-      mark(!dialog.open && state.vault.unlocked);
+      mark(!dialog.open);
     });
     document.addEventListener('dragleave', (e) => { if (!e.relatedTarget) mark(false); });
     document.addEventListener('drop', (e) => {
@@ -3017,8 +3032,7 @@
       const files = [...e.dataTransfer.files];
       if (!files.length) return;
       if (dialog.open) return dialog._addFiles?.(files);
-      if (!state.vault.unlocked) return toast('Öffne zuerst die Notfallmappe mit ihrem Passwort.', { type: 'error' });
-      docBatchDialog(files, { tripId: state.view === 'trip' ? state.trip.id : null });
+      docBatchDialog(files, { tripId: state.view === 'trip' ? state.trip.id : pickDefaultTrip()?.id ?? null });
     });
   }
 
@@ -3030,7 +3044,7 @@
     if (!v.set) return `<section class="panel vault">
       <span class="vault__icon">${icon('folder-lock')}</span>
       <h3>Notfallmappe schützen</h3>
-      <p class="panel__lead">Lege ein eigenes Passwort für die Notfallmappe fest. Pässe, Ausweise und alle Reiseunterlagen sind dann nur noch nach Eingabe dieses Passworts sichtbar – zusätzlich zur Anmeldung. Das Passwort gilt für alle Benutzer.</p>
+      <p class="panel__lead">Lege ein eigenes Passwort für die Notfallmappe fest. Ausweise, Krankenkasse und Versicherungen sind dann nur nach Eingabe dieses Passworts sichtbar – zusätzlich zur Anmeldung. Das Passwort gilt für eure ganze Familie. Buchungen und Tickets brauchen es nicht.</p>
       <form class="vault__form" data-form="vault-set">
         <input name="new" type="password" minlength="6" autocomplete="new-password" placeholder="Neues Passwort (mind. 6 Zeichen)" aria-label="Neues Passwort" required>
         <input name="new2" type="password" autocomplete="new-password" placeholder="Wiederholen" aria-label="Passwort wiederholen" required>
@@ -3055,7 +3069,7 @@
   function scheduleVaultLock() {
     clearTimeout(vaultTimer);
     if (!state.vault.unlocked || !state.vault.until) return;
-    vaultTimer = setTimeout(() => { state.vault.unlocked = false; if (state.trip) state.trip.documents = []; rerenderDocs(); }, Math.max(0, state.vault.until * 1000 - Date.now()) + 500);
+    vaultTimer = setTimeout(() => { state.vault.unlocked = false; if (state.trip) state.trip.documents = (state.trip.documents || []).filter(isOpenDoc); rerenderDocs(); }, Math.max(0, state.vault.until * 1000 - Date.now()) + 500);
   }
   async function afterVaultChange(vault) {
     state.vault = vault;
@@ -3101,29 +3115,15 @@
     $('#mobile-title').textContent = 'Notfallmappe';
     document.title = 'Notfallmappe · Packliste';
     renderNav();
-    if (!state.vault.unlocked) {
-      view.innerHTML = `<header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
-        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen – zusätzlich mit eigenem Passwort geschützt.</p></div></header>${vaultHtml()}`;
-      return;
-    }
     let documents;
     try { ({ documents } = await api('docs.list', {})); } catch (err) { return fail(err); }
+    if (state.view !== 'docs') return; // left in the meantime
     docsCache = documents;
-    const global = documents.filter((d) => d.trip_id === null);
-    const byTrip = new Map();
-    for (const d of documents.filter((x) => x.trip_id !== null)) { if (!byTrip.has(d.trip_id)) byTrip.set(d.trip_id, []); byTrip.get(d.trip_id).push(d); }
-    const tripName = (id) => state.trips.find((t) => t.id === id)?.name || 'Urlaub';
     view.innerHTML = `
       <header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
-        <div class="page-head__text"><h1>Notfallmappe</h1><p>Pässe, Ausweise, Versicherungen und Buchungen an einem Ort – zusätzlich mit eigenem Passwort geschützt. ${vaultBadge()}</p></div>
-        <button class="btn btn--accent" type="button" data-action="doc-new-global">${icon('upload', 'icon icon--sm')}<span>Dokumente ablegen</span></button>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Buchungen für alle Mitreisenden, Ausweise und Krankenkasse nur für eure Familie und mit Passwort geschützt.</p></div>
       </header>
-      <div class="section-head"><h2>Immer dabei</h2><span>${plural(global.length, 'Dokument', 'Dokumente')}</span></div>
-      <div class="docs">${global.map((d) => docHtml(d, null)).join('')}
-        <button class="doc doc--new" type="button" data-action="doc-new-global">${icon('id-card')}<span>Pass oder Ausweis ablegen</span><small>Für alle Urlaube sichtbar – auch mehrere Dateien auf einmal hierher ziehen</small></button></div>
-      ${[...byTrip.entries()].map(([id, list]) => `
-        <div class="section-head"><h2><a href="#/trip/${id}">${esc(tripName(id))}</a></h2><span>${plural(list.length, 'Dokument', 'Dokumente')}</span></div>
-        <div class="docs">${list.map((d) => docHtml(d, null)).join('')}</div>`).join('')}`;
+      ${docSectionsHtml(documents, null)}`;
   }
 
   const THING_SUGGEST = ['Spielzeug', 'Technik', 'Lebensmittel', 'Kleidung', 'Kulturbeutel', 'Reiseapotheke', 'Dokumente', 'Strand', 'Auto', 'Haushalt'];
@@ -3627,10 +3627,9 @@
         $('#travel').innerHTML = travelHtml(tr);
         break;
       }
-      case 'doc-new': docDialog(null); break;
+      case 'doc-new': docDialog(null, { kind: t.dataset.kind, tripId: state.trip?.id ?? (t.dataset.kind === 'booking' ? pickDefaultTrip()?.id : null) ?? null }); break;
       case 'vault-lock': try { await afterVaultChange((await api('vault.lock')).vault); toast('Notfallmappe gesperrt'); } catch (err) { fail(err); } break;
       case 'vault-change': vaultChangeDialog(); break;
-      case 'doc-new-global': docDialog(null, { tripId: null }); break;
       case 'doc-edit': {
         const id = Number(t.closest('[data-doc]').dataset.doc);
         const d = (state.trip?.documents || docsCache).find((x) => x.id === id);
@@ -4015,7 +4014,7 @@
   (async () => {
     try {
       const data = await api('bootstrap');
-      Object.assign(state, { me: data.me, families: data.families, family: data.family, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds, shopDepts: data.shop_depts, vault: data.vault });
+      Object.assign(state, { me: data.me, families: data.families, family: data.family, trips: data.trips, themes: data.themes, icons: data.icons, docKinds: data.doc_kinds, docOpen: data.doc_open_kinds, shopDepts: data.shop_depts, vault: data.vault });
       scheduleVaultLock();
       $$('.avatar[data-name]').forEach((el) => { el.style.setProperty('--h', hue(el.dataset.name)); el.textContent = initials(el.dataset.name); });
       renderFamilyChip();
