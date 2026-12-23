@@ -41,6 +41,7 @@ page_head('Urlaube', 'page-app');
         </form>
       </div>
       <p class="sidebar__ver">Version <?= e(APP_VERSION) ?></p>
+      <?= legal_foot() ?>
     </div>
   </aside>
   <div class="scrim" data-action="sidebar-close" hidden></div>
