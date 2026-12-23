@@ -33,7 +33,7 @@ $steps = [
             'Zeigt, in welchem Bereich du gerade bist.',
             'Liste auf- oder zuklappen: auf den Kopf tippen. Das Gerät merkt sich, was zu ist; bei der Suche sind alle Listen offen.',
             'Neuen Eintrag unten eintippen.',
-            'Häkchen setzen = eingepackt.',
+            'Häkchen setzen = eingepackt. Abgehaktes rückt nach oben, offene Einträge stehen darunter.',
             'Kategorie-Menü (•••): umbenennen, als Vorlage speichern, löschen.',
         ],
     ],
@@ -44,7 +44,7 @@ $steps = [
         'co' => [
             'Bereich „Gemeinsam“ – erscheint, sobald eine zweite Familie dabei ist. Am Handy unten über „Packen“.',
             'So viele Familien haben schon abgehakt. Erledigt ist ein Eintrag erst, wenn jede Familie ihr Häkchen gesetzt hat.',
-            'Von allen abgehakt: Der Eintrag ist durchgestrichen und zählt als gepackt.',
+            'Von allen abgehakt: Der Eintrag ist durchgestrichen, zählt als gepackt und steht ganz oben. Darunter folgt, was nur ihr schon abgehakt habt, dann das Offene.',
             'Abschnitte je Familie: Hier genügt ein Häkchen.',
         ],
     ],

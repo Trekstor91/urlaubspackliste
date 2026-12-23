@@ -256,6 +256,9 @@
   }
   /** Entries for everyone (packed_by is set) are done once every family has ticked them; i.packed is the own tick. */
   const isDone = (i) => i.packed_by ? state.trip.families.every((f) => i.packed_by.includes(f.id)) : i.packed;
+  /** Lists show what is done first, then what the own family has ticked, open entries last; within each part the stored order. */
+  const tickRank = (i) => (isDone(i) ? 2 : i.packed ? 1 : 0);
+  const byTick = (items) => [...items].sort((a, b) => tickRank(b) - tickRank(a));
   function setPacked(i, on) {
     i.packed = on;
     if (i.packed_by) i.packed_by = [...i.packed_by.filter((f) => f !== state.family.id), ...(on ? [state.family.id] : [])];
@@ -605,7 +608,7 @@
           </div>
         </header>
         <div class="cat__body" id="cat-b-${c.id}" ${isCatClosed(c) ? 'hidden' : ''}>
-        ${hasSections(c) ? sectionsOf().map((s) => sectionHtml(c, s)).join('') : `<ul class="items">${c.items.map(itemHtml).join('')}</ul>`}
+        ${hasSections(c) ? sectionsOf().map((s) => sectionHtml(c, s)).join('') : `<ul class="items">${byTick(c.items).map(itemHtml).join('')}</ul>`}
         ${c.items.length ? '' : `<p class="cat__empty">${c.kind === 'person' ? `Was braucht ${esc(c.name)}?` : 'Noch leer.'} Tippe unten den ersten Eintrag.</p>`}
         <p class="filter-empty" hidden>Nichts passt zum Filter.</p>
         ${hasSections(c) ? '' : addRowHtml(c, 0, c.name)}
@@ -622,7 +625,7 @@
     const items = sectionItems(c, s.id);
     return `<section class="cat__sec" data-sec="${s.id}" aria-label="${esc(c.name)}: ${esc(s.name)}">
           <h4><span>${esc(s.name)}</span><small data-sec-count>${sectionCount(items)}</small></h4>
-          <ul class="items">${items.map(itemHtml).join('')}</ul>
+          <ul class="items">${byTick(items).map(itemHtml).join('')}</ul>
           ${addRowHtml(c, s.id, `${c.name}, ${s.name}`)}
         </section>`;
   }
@@ -866,10 +869,26 @@
     }
     if (quiet) return;
     const { cat } = findItem(item.id);
-    if (cat) refreshCatHead(cat);
+    if (cat) { refreshCatHead(cat); if (li) reorderItems(li, cat, item); }
     renderStub(true);
     syncNavCounts();
     applyFilter();
+  }
+
+  /** Brings a list into order after an entry was ticked. The entry itself stays in the DOM (focus, check animation), the others move around it. */
+  function reorderItems(li, cat, item) {
+    const now = [...li.parentElement.children];
+    const els = new Map(now.map((el) => [Number(el.dataset.item), el]));
+    const want = byTick(hasSections(cat) ? sectionItems(cat, item.family_id || 0) : cat.items).map((i) => els.get(i.id)).filter(Boolean);
+    if (want.length !== now.length || want.every((el, k) => el === now[k])) return;
+    const top = new Map(reduceMotion ? [] : now.map((el) => [el, el.getBoundingClientRect().top]));
+    const at = want.indexOf(li);
+    want.slice(0, at).forEach((el) => li.before(el));
+    want.slice(at + 1).reverse().forEach((el) => li.after(el));
+    for (const [el, y] of top) {
+      const dy = y - el.getBoundingClientRect().top;
+      if (dy) el.animate([{ translate: `0 ${dy}px` }, { translate: '0 0' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)' });
+    }
   }
 
   function refreshCatHead(cat) {
@@ -2507,6 +2526,15 @@
   }
 
   // ---------------------------------------------------------------- drag & drop in the common categories
+  /** Stored order of a category with the entry at its new place. "shown" = ids of the section as displayed (ticked ones first); only neighbours in the same state count. */
+  function placedIds(item, to, shown) {
+    const ids = to.items.map((i) => i.id).filter((x) => x !== item.id);
+    const alike = (id) => { const o = to.items.find((i) => i.id === id); return o && tickRank(o) === tickRank(item); };
+    const k = shown.indexOf(item.id);
+    const next = shown.slice(k + 1).find(alike), prev = shown.slice(0, k).reverse().find(alike);
+    ids.splice(next ? ids.indexOf(next) : prev ? ids.indexOf(prev) + 1 : ids.length, 0, item.id);
+    return ids;
+  }
   /** Stores a new place: category, section and the order of all entries there. */
   async function moveItem(item, catId, famId, ids) {
     const from = findItem(item.id).cat, to = state.trip.categories.find((c) => c.id === catId);
@@ -2557,14 +2585,15 @@
       const cat = target?.cat, sec = target?.box.dataset.sec;
       let ids = null;
       if (drop && target) {
-        ids = [];
-        for (const el of $$('.item[data-item], .drop-line', cat)) { if (el === line) ids.push(item.id); else if (el !== li) ids.push(idOf(el)); }
+        const shown = [];
+        for (const el of $$('.item[data-item], .drop-line', target.box)) { if (el === line) shown.push(item.id); else if (el !== li) shown.push(idOf(el)); }
+        ids = placedIds(item, state.trip.categories.find((c) => c.id === Number(cat.dataset.cat)), shown);
       }
       line.remove(); ghost.remove(); li.classList.remove('is-dragged'); document.body.classList.remove('is-dragging');
       d = null; state.dragging = false;
       if (!ids) return;
       const catId = Number(cat.dataset.cat), famId = Number(sec || 0);
-      const same = catId === item.category_id && (sec === undefined || famId === (item.family_id || 0)) && ids.join() === listOf(cat).map(idOf).join();
+      const same = catId === item.category_id && (sec === undefined || famId === (item.family_id || 0)) && ids.join() === state.trip.categories.find((c) => c.id === catId).items.map((i) => i.id).join();
       if (!same) moveItem(item, catId, sec === undefined ? 0 : famId, ids);
     }
     view.addEventListener('pointerdown', (e) => {
@@ -2603,9 +2632,10 @@
       const { item, cat } = findItem(idOf(li));
       const other = e.key === 'ArrowUp' ? li.previousElementSibling : li.nextElementSibling;
       if (!other?.dataset.item) return;
-      const ids = listOf(li.closest('.cat')).map(idOf).filter((x) => x !== item.id);
-      ids.splice(ids.indexOf(idOf(other)) + (e.key === 'ArrowDown' ? 1 : 0), 0, item.id);
-      await moveItem(item, cat.id, item.family_id || 0, ids);
+      if (tickRank(findItem(idOf(other)).item) !== tickRank(item)) return; // ticked entries stay above the open ones
+      const shown = listOf(li.parentElement).map(idOf).filter((x) => x !== item.id);
+      shown.splice(shown.indexOf(idOf(other)) + (e.key === 'ArrowDown' ? 1 : 0), 0, item.id);
+      await moveItem(item, cat.id, item.family_id || 0, placedIds(item, cat, shown));
       $(`[data-item="${item.id}"] [data-grip]`)?.focus();
     });
   }
@@ -2868,6 +2898,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.4.1', items: ['Abgehakte Einträge rücken jetzt auch in den Packlisten und unter „Gemeinsam“ nach oben'] },
     { v: '2.4.0', items: [
       'Abgehakte Aufgaben rücken nach oben, die offenen stehen gesammelt darunter',
       'Tagesplan: Der Schalter „Nur bestimmte Personen“ zeigt nur Einträge, an denen die Auswahl teilnimmt. Er ersetzt die Übersicht „Wer hat wann frei?“',
