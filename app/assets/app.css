@@ -1769,3 +1769,18 @@ button.scope-btn:hover { color: var(--ink); }
 .freep__gaps span { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--accent-ink, var(--accent)); background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-radius: 999px; padding: 1px 8px; }
 .freep__gaps em { font-size: 11.5px; color: var(--ink-2); font-style: normal; }
 @media (max-width: 560px) { .freep__axisrow, .freep__row { grid-template-columns: 84px 1fr; column-gap: 8px; } .freep__who { font-size: 12.5px; } }
+
+/* Eintragsart: Dropdown mit Vorschau-Icon, Löschen und Panel für eigene Kategorien */
+.kind-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.kind-row__ic { display: inline-flex; width: 36px; height: 36px; align-items: center; justify-content: center; border-radius: 9px; background: color-mix(in oklab, var(--accent) 14%, var(--surface)); color: var(--accent); flex-shrink: 0; }
+.kind-row select { flex: 1 1 160px; min-width: 150px; }
+.kind-row__del { flex-shrink: 0; }
+.kind-row__confirm { font-size: 13px; color: var(--ink-2); display: inline-flex; align-items: center; gap: 6px; }
+.kind-row__confirm .link-btn { font-weight: 600; }
+.kind-new { margin-top: 10px; padding: 12px; border: 1px dashed color-mix(in oklab, var(--accent) 42%, var(--line)); border-radius: 12px; background: color-mix(in oklab, var(--accent) 6%, var(--surface)); display: grid; gap: 10px; }
+.kind-new > input { width: 100%; }
+.kind-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 6px; }
+.kind-icons__b { display: inline-flex; align-items: center; justify-content: center; height: 42px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--ink-2); cursor: pointer; transition: border-color 120ms ease, color 120ms ease, background 120ms ease; }
+.kind-icons__b:hover { border-color: var(--accent); color: var(--accent); }
+.kind-icons__b[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in oklab, var(--accent) 16%, var(--surface)); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.kind-new__act { display: flex; gap: 8px; }

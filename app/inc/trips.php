@@ -302,3 +302,16 @@ function set_meal_people(int $mealId, array $people): void
         else q('INSERT INTO {meal_users} (meal_id, user_id) VALUES (?,?)', [$mealId, -$p]);
     }
 }
+
+/** Own entry types ("Art") of a trip for the day plan, as [{id, name, icon}]. */
+function trip_kinds(int $tripId): array
+{
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'icon' => $r['icon']],
+        q('SELECT id, name, icon FROM {activity_kinds} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll());
+}
+
+/** Valid "kind" strings for an activity of a trip: the built-in keys plus "cat:<id>" of its own categories. */
+function valid_kinds(int $tripId, array $builtin): array
+{
+    return array_merge($builtin, array_map(fn($k) => 'cat:' . $k['id'], trip_kinds($tripId)));
+}

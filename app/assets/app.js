@@ -1370,7 +1370,26 @@
   const TT_SNAP = 15;
   const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
   const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  const kindIcon = (a) => ACT_KIND[a.kind]?.[1] || 'compass';
+  // Own entry types ("Art") live in the plan; built-ins in ACT_KIND. "cat:<id>" points to an own one.
+  const planKinds = () => plan()?.kinds || [];
+  const kindOf = (k) => {
+    if (String(k).startsWith('cat:')) { const c = planKinds().find((x) => `cat:${x.id}` === k); return c ? { label: c.name, icon: c.icon } : { label: 'Eigener Eintrag', icon: 'tag' }; }
+    const b = ACT_KIND[k]; return b ? { label: b[0], icon: b[1] } : { label: 'Eigener Eintrag', icon: 'tag' };
+  };
+  const kindIcon = (a) => (String(a.kind).startsWith('cat:') ? kindOf(a.kind).icon : ACT_KIND[a.kind]?.[1]) || 'compass';
+  // Icons offered for an own category, and a keyword guess from its name.
+  const KIND_ICONS = ['palmtree', 'waves', 'mountain-snow', 'tent', 'route', 'car', 'plane', 'camera', 'utensils', 'coffee', 'shopping-bag', 'map-pin', 'gamepad-2', 'bed', 'sun', 'umbrella', 'dog', 'apple', 'leaf', 'book-open', 'bath', 'sparkles', 'pill', 'baby', 'ticket', 'heart', 'star', 'compass', 'tag'];
+  const KIND_ICON_HINTS = [
+    [/schwimm|baden|strand|see|meer|pool|wasser/, 'waves'], [/wander|berg|gipfel|klettern|gipf/, 'mountain-snow'], [/rad|fahrrad|velo|bike/, 'route'],
+    [/essen|restaurant|mittag|abend|grill|picknick/, 'utensils'], [/kaffee|caf|frühstück|fruehstueck|bäck|baeck/, 'coffee'], [/shopp|einkauf|laden|markt|mall/, 'shopping-bag'],
+    [/museum|kultur|stadt|sehensw|besichtig|kirche|schloss/, 'map-pin'], [/kino|film|spiel|zocken|brettspiel/, 'gamepad-2'], [/auto|fahrt|ausflug|roadtrip/, 'car'],
+    [/flug|flughafen|airport/, 'plane'], [/schlaf|ruhe|nap|siesta|mittagsschlaf|pause/, 'bed'], [/foto|sightsee/, 'camera'], [/camping|zelt/, 'tent'],
+    [/sonne|sonnen|liegen|faul/, 'sun'], [/tier|zoo|hund|safari/, 'dog'], [/lesen|buch|bücher/, 'book-open'], [/wellness|spa|sauna|therme|massage/, 'bath'],
+    [/party|feier|fest|tanz|disco|bar/, 'sparkles'], [/arzt|apotheke|medik|tablett|krank/, 'pill'], [/kind|baby|spielplatz/, 'baby'],
+    [/ticket|event|konzert|show|theater/, 'ticket'], [/sport|lauf|jogg|fitness|gym/, 'heart'], [/wein|weingut|brauerei|trink/, 'apple'], [/natur|park|garten|wald/, 'leaf'],
+    [/regen|schirm/, 'umbrella'], [/palme|tropen|insel/, 'palmtree'], [/segel|boot|schiff|kreuzfahrt/, 'waves'],
+  ];
+  const iconForName = (name) => { const s = (name || '').toLowerCase(); return (KIND_ICON_HINTS.find(([re]) => re.test(s)) || [, 'tag'])[1]; };
   const stored = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback; } catch { return fallback; } };
   const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
   const planView = () => state.planView || (state.planView = stored('pl-plan-view', matchMedia('(max-width: 860px)').matches ? 'day' : 'week'));
@@ -1936,7 +1955,7 @@
     const isNew = !a;
     const kind = a?.kind || preset.kind || 'trip';
     const suggest = (k) => {
-      const [, , title, at, dur] = ACT_KIND[k];
+      const [, , title, at, dur] = ACT_KIND[k] || [, , '', '10:00', 60]; // own categories: no suggested name, 1 h at 10:00
       const start = preset.start ?? toMin(at);
       return { title, start_time: toTime(start), end_time: toTime(Math.min(1439, start + dur)) };
     };
@@ -1946,13 +1965,26 @@
     const chosen = crew.filter((p) => a?.people?.includes(p.id)).map((p) => p.id);
     const whoChip = (p) => `<label><input type="checkbox" name="people" value="${p.id}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`;
     const check = (name, label, on = false) => `<label class="check-row"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>${label}</span></label>`;
+    const kindOpts = (sel) => `${Object.entries(ACT_KIND).map(([k, [l]]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(l)}</option>`).join('')}${planKinds().length ? `<optgroup label="Eigene Kategorien">${planKinds().map((c) => `<option value="cat:${c.id}" ${`cat:${c.id}` === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : ''}<option value="__new__">＋ Eigene Kategorie …</option>`;
     openDialog({
       title: isNew ? 'Neuer Eintrag' : a.title,
       returnTo: isNew ? null : fromGrid ? `[data-tt="act-${a.id}"]` : `[data-act="${a.id}"] [data-action="act-edit"]`,
       submitLabel: isNew ? 'Einplanen' : 'Speichern',
       danger: isNew ? null : { label: 'Löschen' },
       body: `
-        <div class="field"><span class="label">Art</span><div class="chip-radio" role="radiogroup" aria-label="Art">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<label><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${icon(ic)}${l}</span></label>`).join('')}</div></div>
+        <div class="field"><label for="a-kind">Art</label>
+          <div class="kind-row">
+            <span class="kind-row__ic" data-kind-ic>${icon(kindOf(kind).icon)}</span>
+            <select id="a-kind" name="kind">${kindOpts(kind)}</select>
+            <button type="button" class="icon-btn kind-row__del" data-kdel title="Diese Kategorie löschen" aria-label="Diese Kategorie löschen" ${String(kind).startsWith('cat:') ? '' : 'hidden'}>${icon('trash-2', 'icon icon--sm')}</button>
+            <span class="kind-row__confirm" data-kdel-confirm hidden>Löschen? <button type="button" class="link-btn" data-kdel-yes>Ja</button> <button type="button" class="link-btn" data-kdel-no>Nein</button></span>
+          </div>
+          <div class="kind-new" data-kind-new hidden>
+            <input type="text" name="kind_name" maxlength="40" placeholder="Name, z. B. Schwimmen" autocomplete="off">
+            <div class="kind-icons" role="radiogroup" aria-label="Symbol wählen">${KIND_ICONS.map((ic) => `<button type="button" class="kind-icons__b" data-kic="${ic}" aria-pressed="false" title="${ic}">${icon(ic)}</button>`).join('')}</div>
+            <div class="kind-new__act"><button type="button" class="btn btn--sm btn--primary" data-kadd>Hinzufügen</button><button type="button" class="btn btn--sm btn--ghost" data-kcancel>Abbrechen</button></div>
+          </div>
+        </div>
         <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" type="text" maxlength="150" value="${esc(v.title)}" placeholder="z. B. Strandtag, Friseur, Oma anrufen" autocomplete="off" required></div>
         ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="a-who"><span class="label" id="a-who">Wer ist dabei?</span>
           <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
@@ -1968,27 +2000,75 @@
         ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Teilnehmer, Uhrzeit, Löschen)`)}</div>` : ''}`,
       onOpen: (form) => {
         const el = form.elements;
+        const signal = dialog._scope.signal;
         const markAway = () => $$('[data-who-fam]', form).forEach((box) => {
           const off = !el.every?.checked && !!el.day_no.value && isAway(t, t.families.find((f) => f.id === Number(box.dataset.whoFam)), Number(el.day_no.value));
           box.classList.toggle('is-away', off); $('small span', box).hidden = !off;
         });
         markAway();
+        // --- "Art": preview icon, suggestions, and the "own category" panel ---
+        const panel = $('[data-kind-new]', form), nameIn = () => el.kind_name;
+        let prevKind = kind, iconManual = false;
+        const pickedIcon = () => $('.kind-icons__b[aria-pressed="true"]', form)?.dataset.kic;
+        const setIcon = (ic) => $$('.kind-icons__b', form).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kic === ic)));
+        const syncKind = () => {
+          const k = el.kind.value;
+          $('[data-kind-ic]', form).innerHTML = icon(kindOf(k).icon);
+          $('[data-kdel]', form).hidden = !String(k).startsWith('cat:');
+          $('[data-kdel-confirm]', form).hidden = true;
+        };
+        const applySuggest = (k) => { // suggestions follow the type as long as they were not changed by hand
+          if (!isNew) return;
+          const old = form._suggest || suggest(prevKind), next = form._suggest = suggest(k);
+          if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
+          if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
+        };
+        const openNew = () => { panel.hidden = false; iconManual = false; setIcon(iconForName('')); nameIn().value = ''; nameIn().focus(); $('[data-kdel]', form).hidden = true; };
+        const closeNew = (toKind) => { panel.hidden = true; el.kind.value = toKind; prevKind = toKind; syncKind(); applySuggest(toKind); };
+        form._suggest = null; syncKind();
         form.addEventListener('change', (e) => {
           if (e.target.name === 'day_no' || e.target.name === 'every') markAway();
-          // "Alle" and single people exclude each other; nobody ticked = everyone.
           if (e.target.name === 'people_all' || e.target.name === 'people') {
             const boxes = $$('[name="people"]', form);
             if (e.target.name === 'people_all') boxes.forEach((b) => { b.checked = false; });
             el.people_all.checked = !boxes.some((b) => b.checked);
           }
           if (e.target.name === 'every') el.day_no.disabled = e.target.checked;
-          if (e.target.name !== 'kind' || !isNew) return;
-          // Suggestions follow the type as long as they were not changed by hand.
-          const old = form._suggest || suggest(kind), next = form._suggest = suggest(e.target.value);
-          if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
-          if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
-        }, { signal: dialog._scope.signal });
-        form._suggest = null;
+          if (e.target.name === 'kind') {
+            if (el.kind.value === '__new__') { openNew(); return; }
+            prevKind = el.kind.value; syncKind(); applySuggest(el.kind.value);
+          }
+        }, { signal });
+        form.addEventListener('input', (e) => { if (e.target.name === 'kind_name' && !iconManual) setIcon(iconForName(e.target.value)); }, { signal });
+        form.addEventListener('click', async (e) => {
+          const ib = e.target.closest('.kind-icons__b');
+          if (ib) { iconManual = true; setIcon(ib.dataset.kic); return; }
+          if (e.target.closest('[data-kcancel]')) { closeNew(prevKind); return; }
+          if (e.target.closest('[data-kadd]')) {
+            const name = nameIn().value.trim();
+            if (!name) { nameIn().focus(); return; }
+            const add = e.target.closest('[data-kadd]'); add.disabled = true;
+            try {
+              const res = await api('kind.save', { trip_id: t.id, name, icon: pickedIcon() || iconForName(name) });
+              t.plan = res.plan;
+              el.kind.innerHTML = kindOpts(`cat:${res.kind_id}`);
+              closeNew(`cat:${res.kind_id}`);
+            } catch (err) { fail(err); } finally { add.disabled = false; }
+            return;
+          }
+          if (e.target.closest('[data-kdel]')) { $('[data-kdel-confirm]', form).hidden = false; return; }
+          if (e.target.closest('[data-kdel-no]')) { $('[data-kdel-confirm]', form).hidden = true; return; }
+          if (e.target.closest('[data-kdel-yes]')) {
+            const k = el.kind.value;
+            if (!String(k).startsWith('cat:')) return;
+            try {
+              const res = await api('kind.delete', { id: Number(k.slice(4)) });
+              t.plan = res.plan;
+              el.kind.innerHTML = kindOpts('other');
+              closeNew('other');
+            } catch (err) { fail(err); }
+          }
+        }, { signal });
       },
       onSubmit: async (fd) => {
         if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
@@ -1997,7 +2077,8 @@
         // Every day = every day on which at least one of the chosen people is there.
         const fams = t.families.filter((f) => crew.some((p) => p.family_id === f.id && fd.getAll('people').includes(String(p.id))));
         const days = every ? Array.from({ length: n }, (_, i) => i + 1).filter((k) => !fams.length || fams.some((f) => !isAway(t, f, k))) : [];
-        const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: fd.get('kind'), title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
+        const kindVal = fd.get('kind') === '__new__' ? (a?.kind || 'trip') : fd.get('kind'); // "new category" left open = keep a sensible type
+        const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: kindVal, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
           ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}),
           ...(every ? { days } : {}) });
         t.plan = res.plan;

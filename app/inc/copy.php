@@ -49,6 +49,7 @@ function plan_snapshot(int $tripId): array
         'activities' => array_map(fn($a) => array_intersect_key($a, array_flip(['day_no', 'slot', 'kind', 'start_time', 'end_time', 'title', 'notes', 'bad_weather', 'sort']))
             + ['people' => array_map(fn($p) => ['id' => $p, 'family' => $familyOf[$p] ?? null], $people[(int) $a['id']] ?? [])],
             q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll()),
+        'kinds' => trip_kinds($tripId),
     ];
 }
 
@@ -172,6 +173,12 @@ function insert_plan(array $plan, int $to, array $map): void
     };
     $shop($plan['shop'], null);
     $known = array_column(trip_people($to), 'id');
+    // Own entry types ("Art"): copy them and remember old id => new "cat:<id>".
+    $kindMap = [];
+    foreach ($plan['kinds'] ?? [] as $k) {
+        q('INSERT INTO {activity_kinds} (trip_id, name, icon, sort) VALUES (?,?,?,?)', [$to, $k['name'], $k['icon'], count($kindMap)]);
+        $kindMap['cat:' . $k['id']] = 'cat:' . (int) db()->lastInsertId();
+    }
     foreach ($plan['meals'] as $m) {
         if ($days && $m['day_no'] > $days) continue; // the new trip is shorter
         q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?)',
@@ -188,8 +195,9 @@ function insert_plan(array $plan, int $to, array $map): void
             $kept[$a['title']] = true;               // anything else goes back to the collection of ideas, once
             [$a['day_no'], $a['slot'], $a['start_time'], $a['end_time']] = [null, 'day', null, null];
         }
+        $kind = str_starts_with((string) $a['kind'], 'cat:') ? ($kindMap[$a['kind']] ?? 'other') : $a['kind'];
         q('INSERT INTO {activities} (trip_id, day_no, slot, kind, start_time, end_time, title, notes, bad_weather, sort) VALUES (?,?,?,?,?,?,?,?,?,?)',
-            [$to, $a['day_no'], $a['slot'], $a['kind'], $a['start_time'], $a['end_time'], $a['title'], $a['notes'], $a['bad_weather'], $a['sort']]);
+            [$to, $a['day_no'], $a['slot'], $kind, $a['start_time'], $a['end_time'], $a['title'], $a['notes'], $a['bad_weather'], $a['sort']]);
         $people = array_map(fn($p) => $p['id'] > 0 ? $map[$p['id']] ?? 0 : $p['id'], $a['people']);
         set_activity_people((int) db()->lastInsertId(), array_values(array_unique(array_intersect($people, $known))));
     }

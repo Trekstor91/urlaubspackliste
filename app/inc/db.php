@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 23;
+const SCHEMA_VERSION = 24;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -440,6 +440,18 @@ function migrations(string $prefix): array
                 INDEX (user_id),
                 CONSTRAINT {$p('fk_mu_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE,
                 CONSTRAINT {$p('fk_mu_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        24 => [
+            // Own entry types ("Art") for the day plan, per trip; chosen in the activity dialog.
+            "CREATE TABLE IF NOT EXISTS {$p('activity_kinds')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                name VARCHAR(40) NOT NULL,
+                icon VARCHAR(40) NOT NULL DEFAULT 'tag',
+                sort INT NOT NULL DEFAULT 0,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_ak_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];

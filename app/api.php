@@ -396,6 +396,7 @@ function plan_for(int $tripId): array
             'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
             'people' => $people[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
+        'kinds' => trip_kinds($tripId),
     ];
 }
 
@@ -1192,7 +1193,7 @@ try {
             if ($start) $slot = act_slot_for($start);
             $old = $id ? q('SELECT * FROM {activities} WHERE id = ?', [$id])->fetch() : null;
             // Not sent by pages still open from before the update = keep it.
-            $kind = in_array($in['kind'] ?? '', ACT_KINDS, true) ? $in['kind'] : ($old['kind'] ?? 'trip');
+            $kind = in_array($in['kind'] ?? '', valid_kinds($tripId, ACT_KINDS), true) ? $in['kind'] : ($old['kind'] ?? 'trip');
             $oldPeople = $id ? (activity_people($tripId)[$id] ?? []) : [];
             $people = array_key_exists('people', $in) ? people_in($in, $tripId) : $oldPeople;
             $vals = [day_in($in, true), $slot, $kind, $start, $end, str_in($in, 'title', 150, true, 'Der Titel'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
@@ -1242,6 +1243,34 @@ try {
                 foreach (same_activities($tripId, $a['title'], $a['kind'], activity_people($tripId)[id_in($in)] ?? []) as $tw) q('DELETE FROM {activities} WHERE id = ?', [$tw['id']]);
             }
             q('DELETE FROM {activities} WHERE id = ?', [id_in($in)]);
+            out(['plan' => plan_for($tripId)]);
+        }
+
+        case 'kind.save': {
+            $id = isset($in['id']) && $in['id'] !== '' && $in['id'] !== null ? id_in($in) : null;
+            $tripId = $id ? (int) q('SELECT trip_id FROM {activity_kinds} WHERE id = ?', [$id])->fetchColumn() : id_in($in, 'trip_id');
+            if (!$tripId) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            trip_row($tripId);
+            $name = str_in($in, 'name', 40, true, 'Der Name');
+            $icon = preg_match('/^[a-z0-9-]{1,40}$/', (string) ($in['icon'] ?? '')) ? $in['icon'] : 'tag';
+            if ($id) {
+                q('UPDATE {activity_kinds} SET name = ?, icon = ? WHERE id = ? AND trip_id = ?', [$name, $icon, $id, $tripId]);
+            } else {
+                if ((int) q('SELECT COUNT(*) FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn() >= 40) throw new ApiError('Es sind schon sehr viele eigene Kategorien angelegt.');
+                $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn();
+                q('INSERT INTO {activity_kinds} (trip_id, name, icon, sort) VALUES (?,?,?,?)', [$tripId, $name, $icon, $sort]);
+                $id = (int) db()->lastInsertId();
+            }
+            out(['plan' => plan_for($tripId), 'kind_id' => $id]);
+        }
+
+        case 'kind.delete': {
+            $id = id_in($in);
+            $tripId = (int) q('SELECT trip_id FROM {activity_kinds} WHERE id = ?', [$id])->fetchColumn();
+            if (!$tripId) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            trip_row($tripId);
+            q("UPDATE {activities} SET kind = 'other' WHERE trip_id = ? AND kind = ?", [$tripId, 'cat:' . $id]);
+            q('DELETE FROM {activity_kinds} WHERE id = ?', [$id]);
             out(['plan' => plan_for($tripId)]);
         }
 
