@@ -19,14 +19,79 @@ function current_user(): ?array
     if (!empty($_SESSION['uid'])) {
         $row = q('SELECT id, username, display_name, is_admin, pin_hash, last_family_id FROM {users} WHERE id = ?', [$_SESSION['uid']])->fetch();
         if ($row) {
+            // A session is bound to the PIN it was opened with: after a PIN change all other devices are signed out.
+            $mark = pin_mark($row['pin_hash']);
+            if (!hash_equals($_SESSION['pin_mark'] ??= $mark, $mark)) {
+                unset($_SESSION['uid'], $_SESSION['pin_mark'], $_SESSION['vault_until'], $_SESSION['fid']);
+                return null;
+            }
             $row['has_pin'] = $row['pin_hash'] !== null;
             unset($row['pin_hash']);
             $user = $row;
         } else {
-            unset($_SESSION['uid']);
+            unset($_SESSION['uid'], $_SESSION['pin_mark']);
         }
     }
     return $user;
+}
+
+function pin_mark(?string $pinHash): string
+{
+    return substr(hash('sha256', (string) $pinHash), 0, 32);
+}
+
+/** Stores a new PIN, signs out all other devices of the user and unlocks the account. $own = this session stays signed in (needs a writable session). */
+function set_pin(int $uid, string $pin, bool $own): void
+{
+    $hash = password_hash($pin, PASSWORD_DEFAULT);
+    q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [$hash, $uid]);
+    if ($own) {
+        remember_revoke_others($uid);
+        session_regenerate_id(true);
+        $_SESSION['pin_mark'] = pin_mark($hash);
+        unset($_SESSION['must_set_pin']);
+    } else {
+        q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+    }
+}
+
+/** Runs $fn while no other request does so for the same $name. Attempts at a secret are counted one by one this way. */
+function one_at_a_time(string $name, callable $fn): mixed
+{
+    $lock = substr(sha1(__DIR__ . (config()['db_prefix'] ?? '') . $name), 0, 40);
+    if (!q('SELECT GET_LOCK(?, 10)', [$lock])->fetchColumn()) {
+        throw new RuntimeException('Gerade laufen zu viele Anfragen. Bitte versuche es gleich noch einmal.');
+    }
+    try {
+        return $fn();
+    } finally {
+        q('SELECT RELEASE_LOCK(?)', [$lock])->fetchColumn();
+    }
+}
+
+/** Counts a failed attempt; returns the seconds the account is locked now (5 → 5 min, 10 → 1 h, 15+ → 24 h), or 0. */
+function count_login_fail(int $uid, int $before): int
+{
+    $n = $before + 1;
+    $lock = $n >= 15 ? 86400 : ($n >= 10 ? 3600 : ($n % 5 === 0 ? 300 : 0));
+    q('UPDATE {users} SET login_fails = ?, locked_until = ? WHERE id = ?', [$n, $lock ? date('Y-m-d H:i:s', time() + $lock) : null, $uid]);
+    return $lock;
+}
+
+/** Checks the current PIN of a signed-in user (same limit as signing in). Returns null or an error message. */
+function confirm_pin(int $uid, string $pin): ?string
+{
+    return one_at_a_time('login:' . $uid, function () use ($uid, $pin) {
+        $row = q('SELECT pin_hash, login_fails, locked_until FROM {users} WHERE id = ?', [$uid])->fetch();
+        if ($wait = user_lock_seconds($row ?: null)) {
+            return 'Zu viele Fehlversuche. Das Konto ist noch ' . lock_text($wait) . ' gesperrt.';
+        }
+        if (!$row || $row['pin_hash'] === null || !is_valid_pin($pin) || !password_verify($pin, $row['pin_hash'])) {
+            $lock = $row ? count_login_fail($uid, (int) $row['login_fails']) : 0;
+            return $lock ? 'Zu viele Fehlversuche. Das Konto ist jetzt ' . lock_text($lock) . ' gesperrt.' : 'Die aktuelle PIN stimmt nicht.';
+        }
+        return null;
+    });
 }
 
 function require_installed(): void
@@ -48,7 +113,7 @@ function require_login(): array
 
 function is_valid_pin(string $pin): bool
 {
-    return (bool) preg_match('/^\d{6}$/', $pin);
+    return (bool) preg_match('/^\d{6}$/D', $pin);
 }
 
 /** Returns an error message for a weak or malformed PIN, or null. */
@@ -80,6 +145,18 @@ function user_lock_seconds(?array $row): int
 function attempt_login(string $username, string $secret, bool $remember): array
 {
     start_session();
+    try {
+        return one_at_a_time('login:' . (q('SELECT id FROM {users} WHERE username = ?', [$username])->fetchColumn() ?: 'unknown:' . session_id()),
+            fn() => attempt_login_now($username, $secret, $remember));
+    } catch (PDOException $e) {
+        throw $e;
+    } catch (RuntimeException $e) {
+        return ['ok' => false, 'error' => $e->getMessage()];
+    }
+}
+
+function attempt_login_now(string $username, string $secret, bool $remember): array
+{
     $row = q('SELECT id, password_hash, pin_hash, login_fails, locked_until FROM {users} WHERE username = ?', [$username])->fetch();
     $wait = user_lock_seconds($row ?: null);
     if ($wait > 0) {
@@ -95,23 +172,20 @@ function attempt_login(string $username, string $secret, bool $remember): array
     $needsPin = false;
     if ($row) {
         if ($row['pin_hash'] !== null) {
-            $ok = is_valid_pin($secret) && password_verify($secret, $row['pin_hash']);
+            $ok = password_verify($secret, $row['pin_hash']) && is_valid_pin($secret);
         } else {
             $ok = password_verify($secret, $row['password_hash']);
             $needsPin = $ok;
         }
     } else {
-        password_verify($secret, '$2y$12$L98GaR7NRA9g9c2BPJupze38QB0KwfPBms9wjDoiC2RV1ZecBeQWy'); // even out timing
+        password_hash('000000', PASSWORD_DEFAULT); // takes as long as checking a PIN: does not reveal whether the name exists
     }
 
     if (!$ok) {
         $_SESSION['login_fails'] = $fails + 1;
         $_SESSION['login_last_fail'] = time();
         if ($row) {
-            $n = (int) $row['login_fails'] + 1;
-            $lock = $n >= 15 ? 86400 : ($n >= 10 ? 3600 : ($n % 5 === 0 ? 300 : 0));
-            q('UPDATE {users} SET login_fails = ?, locked_until = ? WHERE id = ?', [$n, $lock ? date('Y-m-d H:i:s', time() + $lock) : null, $row['id']]);
-            if ($lock) {
+            if ($lock = count_login_fail((int) $row['id'], (int) $row['login_fails'])) {
                 return ['ok' => false, 'error' => 'Zu viele Fehlversuche. Das Konto ist jetzt ' . lock_text($lock) . ' gesperrt.'];
             }
         }
@@ -120,8 +194,9 @@ function attempt_login(string $username, string $secret, bool $remember): array
 
     session_regenerate_id(true);
     $_SESSION['uid'] = (int) $row['id'];
+    $_SESSION['pin_mark'] = pin_mark($row['pin_hash']);
     $_SESSION['login_fails'] = 0;
-    unset($_SESSION['vault_until'], $_SESSION['fid']);
+    unset($_SESSION['vault_until'], $_SESSION['fid'], $_SESSION['must_set_pin']);
     q('UPDATE {users} SET login_fails = 0, locked_until = NULL WHERE id = ?', [$row['id']]);
     if ($needsPin) {
         $_SESSION['must_set_pin'] = true;
@@ -142,17 +217,12 @@ function lock_text(int $sec): string
     return $m === 1 ? 'eine Minute' : $m . ' Minuten';
 }
 
-function cookie_secure(): bool
-{
-    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
-}
-
 function set_remember_cookie(string $value, int $expires): void
 {
     setcookie(REMEMBER_COOKIE, $value, [
         'expires' => $expires,
         'path' => '/',
-        'secure' => cookie_secure(),
+        'secure' => is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
@@ -190,6 +260,7 @@ function remember_login(): void
         return;
     }
     session_regenerate_id(true);
+    unset($_SESSION['pin_mark'], $_SESSION['vault_until'], $_SESSION['fid']);
     $_SESSION['uid'] = (int) $row['user_id'];
     // Not rotated on every use (parallel requests of the home-screen app would log each other out);
     // a fresh token is issued once the current one gets close to its end.
@@ -236,18 +307,22 @@ function vault_unlocked(): bool
 {
     start_session();
     $until = $_SESSION['vault_until'] ?? [];
-    return vault_is_set() && is_array($until) && ($until[current_family_id()] ?? 0) > time();
+    if (!vault_is_set() || !is_array($until)) {
+        return false;
+    }
+    $open = $until[current_family_id()] ?? null; // [time, mark of the password it was opened with]
+    return is_array($open) && $open[0] > time() && hash_equals($open[1], pin_mark(setting(vkey('vault_hash'))));
 }
 
 function vault_until(): ?int
 {
-    return vault_unlocked() ? (int) $_SESSION['vault_until'][current_family_id()] : null;
+    return vault_unlocked() ? (int) $_SESSION['vault_until'][current_family_id()][0] : null;
 }
 
 function vault_open_session(): void
 {
     $until = is_array($_SESSION['vault_until'] ?? null) ? $_SESSION['vault_until'] : [];
-    $until[current_family_id()] = time() + VAULT_MINUTES * 60;
+    $until[current_family_id()] = [time() + VAULT_MINUTES * 60, pin_mark(setting(vkey('vault_hash')))];
     $_SESSION['vault_until'] = $until;
 }
 
@@ -265,6 +340,11 @@ function vault_lock_seconds(): int
 
 /** Returns null on success or an error message. Needs a writable session. */
 function vault_unlock(string $password): ?string
+{
+    return one_at_a_time('vault:' . (int) current_family_id(), fn() => vault_unlock_now($password));
+}
+
+function vault_unlock_now(string $password): ?string
 {
     $wait = vault_lock_seconds();
     if ($wait > 0) {

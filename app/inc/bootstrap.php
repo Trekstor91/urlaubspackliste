@@ -11,6 +11,16 @@ ini_set('display_errors', '0');
 header('X-Content-Type-Options: nosniff');
 header('Referrer-Policy: same-origin');
 header('X-Frame-Options: DENY');
+header('Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()');
+header_remove('X-Powered-By');
+if (is_https()) {
+    header('Strict-Transport-Security: max-age=31536000');
+}
+
+function is_https(): bool
+{
+    return (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
+}
 
 function is_installed(): bool
 {
@@ -31,17 +41,17 @@ function start_session(): void
     if (session_status() === PHP_SESSION_ACTIVE) {
         return;
     }
-    $secure = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
-        || (($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https');
     session_name('packliste');
     session_set_cookie_params([
         'lifetime' => 60 * 60 * 24 * 30,
         'path' => '/',
-        'secure' => $secure,
+        'secure' => is_https(),
         'httponly' => true,
         'samesite' => 'Lax',
     ]);
     ini_set('session.gc_maxlifetime', (string) (60 * 60 * 24 * 30));
+    ini_set('session.use_strict_mode', '1'); // never adopt a session id the server did not issue
+    ini_set('session.use_only_cookies', '1');
     session_start();
 }
 

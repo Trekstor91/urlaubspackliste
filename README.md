@@ -23,6 +23,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **PDF-Export**: zweispaltige Checkliste (alle, nur offene Einträge oder **Einkaufslisten** vor der Reise und am Urlaubsort), Anreise-Infos, optional Tagesplan, Aufgaben/Rückreise-Check und eine Übersicht der Reiseunterlagen.
 - **PDF-Anzeige in der App**: PDFs (Unterlagen, Export, Einkaufslisten) öffnen sich in einem eigenen Fenster über der Seite – mit Schließen-Knopf, Zoom, Herunterladen und (am Computer) Drucken. Fotos öffnen weiterhin in einem neuen Tab.
 - **Reiter pro Urlaub**: Packliste · Tagesplan · Einkaufen · Aufgaben · Budget · Unterlagen (auch per Link, z. B. `#/trip/1/plan`).
+  Beim Öffnen eines Urlaubs ist die Urlaubskarte (Reisedaten, Anreise, Packfortschritt) ausgeklappt. Beim Wechsel in einen Bereich klappt sie zu einer Zusammenfassungszeile ein; Antippen klappt sie wieder auf.
 - **Eure Urlaubstage**: eine Karte pro Urlaubstag als Zentrale – **Wetter** (Open-Meteo, ab 16 Tage vor Abreise), geplantes **Essen** und **Unternehmungen** (mit Uhrzeit), Hinweis bei Regen ohne Schlechtwetter-Programm. Antippen öffnet den Tag im Tagesplan. Dazu Packvorschläge aus dem Wetter wie Regenjacke, Sonnencreme oder Mütze – per Klick auf die Liste. Die Vorschläge zum Wetter und zur Jahreszeit lassen sich pro Urlaub ausblenden und wieder einblenden (gilt für das jeweilige Gerät).
 - **Vorschläge zur Jahreszeit** (Winter, Frühling, Sommer, Herbst – nach Reisedatum; auf der Südhalbkugel um ein halbes Jahr versetzt, in den Tropen „Sommer“): Kleidung landet per Klick in der Liste **jeder Person**, der Rest in der passenden Kategorie. Einzelne Vorschläge lassen sich ausblenden (pro Gerät).
 - **Vergessen-Gedächtnis**: Was im Urlaub gefehlt hat, merkt sich die App und erinnert beim nächsten Urlaub daran.
@@ -48,6 +49,9 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
 - **Handy & Desktop**: auf dem Handy im **Liquid-Glass-Stil** (schwebende Glas-Leisten oben und unten, die untere Reiterleiste verkleinert sich beim Scrollen, Glas-Sheets; bei „Transparenz reduzieren“ bzw. „Kontrast erhöhen“ automatisch deckend), große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
 - **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
+- **Änderungsprotokoll**: Klick auf die Versionsnummer in der Seitenleiste zeigt kurz, was sich je Version geändert hat.
+- **Hilfe & Anleitung** (`hilfe.php`): bebilderte Erklärungsseite mit beschrifteten Screenshots, erreichbar über das Konto-Menü und den leeren Startbildschirm.
+- **Impressum & Datenschutz** sind im Fuß der Anmeldeseiten und in der Seitenleiste verlinkt (extern auf brand-itc.de), mit Hinweis auf den Betreiber (Brand IT-Consulting · Julian Brand).
 - Hell/Dunkel automatisch nach System-Einstellung.
 - **Setup beim ersten Aufruf** (Datenbank + erstes Konto). Das erste Konto ist **Betreiber** der App und Admin der ersten Familie.
 - **Familien**: Jede Familie hat ihre eigenen Urlaube, Vorlagen, „Vergessen“-Erinnerungen und ihre eigene Notfallmappe (mit eigenem Passwort). Mitglieder einer Familie sehen nur deren Daten.
@@ -68,6 +72,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   - Eine Familie, die die App noch nicht nutzt, braucht zuerst einen Einladungscode vom Betreiber für ihr Familienkonto.
 - **Anmeldung mit 6-stelliger PIN** statt Passwort. Nach 5 Fehlversuchen wird das Konto 5 Minuten gesperrt, nach 10 eine Stunde, ab 15 einen Tag (der Admin kann per neuer PIN entsperren). Bestehende Konten melden sich einmalig mit dem alten Passwort an („Mit bisherigem Passwort anmelden“) und legen dann ihre PIN fest.
 - **Angemeldet bleiben**: auf Wunsch ein Jahr lang per Cookie (nur ein Hash des Tokens liegt in der Datenbank; Abmelden löscht ihn, PIN-Änderung meldet andere Geräte ab).
+- **Sicherheit**: Nach einer PIN-Änderung sind alle anderen Geräte sofort abgemeldet; die eigene PIN lässt sich nur mit der aktuellen PIN ändern (Fehlversuche zählen wie beim Anmelden). Ein neues Passwort der Notfallmappe schließt sie auf allen anderen Geräten. Wird ein Mitglied aus der Familie entfernt, verfallen deren offene Einladungscodes. Eine Content-Security-Policy lässt nur Skripte der App selbst zu.
 
 ## Voraussetzungen (Webspace)
 
@@ -83,6 +88,8 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 2. Die Seite im Browser öffnen → das Setup startet automatisch.
 3. Datenbank-Zugang, Tabellen-Präfix und Admin-Konto eintragen. Das Setup legt die Tabellen an und schreibt `config/config.php`.
    Der Ordner `config/` muss dafür für PHP beschreibbar sein.
+
+Wichtig bei nginx: Neben `inc/`, `config/` und `uploads/` auch `lib/` sperren (die `.htaccess`-Dateien gelten nur für Apache/LiteSpeed).
 
 Neu einrichten: `config/config.php` auf dem Server löschen und die Tabellen entfernen (oder ein anderes Präfix wählen).
 

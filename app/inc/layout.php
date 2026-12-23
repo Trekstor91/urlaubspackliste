@@ -1,8 +1,26 @@
 <?php
 declare(strict_types=1);
 
+// Operator of this installation and its legal pages (shown in the footer and on the sign-in pages).
+const IMPRINT_URL = 'https://brand-itc.de/impressum/';
+const PRIVACY_URL = 'https://brand-itc.de/datenschutz/';
+const OPERATOR_NAME = 'Brand IT-Consulting · Julian Brand';
+
+/** Impressum and Datenschutz links, with the operator note when $withOperator. */
+function legal_foot(bool $withOperator = true): string
+{
+    $links = '<a href="' . e(IMPRINT_URL) . '" target="_blank" rel="noopener">Impressum</a>'
+        . '<a href="' . e(PRIVACY_URL) . '" target="_blank" rel="noopener">Datenschutz</a>';
+    $op = $withOperator ? '<span class="legal__op">Betreiber: ' . e(OPERATOR_NAME) . '</span>' : '';
+    return '<footer class="legal">' . $op . $links . '</footer>';
+}
+
 function page_head(string $title, string $bodyClass = ''): void
 {
+    // Scripts only from this app: even if a text were not escaped somewhere, it could not run code.
+    // blob:/wasm: PDF viewer; inline styles are used for progress bars and colours.
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; "
+        . "connect-src 'self' blob:; worker-src 'self' blob:; frame-src blob:; object-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     ?><!DOCTYPE html>
 <html lang="de">
 <head>
@@ -66,5 +84,5 @@ function auth_shell_start(string $title, string $lead): void
 
 function auth_shell_end(): void
 {
-    echo "  </section>\n</main>\n";
+    echo '    ' . legal_foot() . "\n  </section>\n</main>\n";
 }

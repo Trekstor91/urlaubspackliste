@@ -29,6 +29,9 @@ function out(array $data, int $status = 200): never
 
 function str_in(array $in, string $key, int $max, bool $required = false, string $label = 'Feld'): ?string
 {
+    if (isset($in[$key]) && !is_scalar($in[$key])) {
+        throw new ApiError($label . ' ist ungültig.');
+    }
     $v = isset($in[$key]) ? trim((string) $in[$key]) : '';
     if ($v === '') {
         if ($required) {
@@ -268,7 +271,7 @@ function trip_row(int $id): array
     }
     [$t['own_start'], $t['own_end']] = own_dates($t);
     $t = array_intersect_key($t, array_flip(['id', 'organizer', 'own_start', 'own_end', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
-        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error']));
+        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error', 'cal_token']));
     $t['id'] = (int) $t['id'];
     $t['persons_closed'] = (bool) $t['persons_closed'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
@@ -376,10 +379,13 @@ function ingredient_lines(mixed $text): array
 function plan_for(int $tripId): array
 {
     $people = activity_people($tripId);
+    $mealPeople = meal_people($tripId);
     return [
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
             'kids_title' => $r['kids_title'], 'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'], 'time' => hm($r['meal_time']),
+            'duration' => $r['duration'] !== null ? (int) $r['duration'] : null,
+            'people' => $mealPeople[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'kids' => (bool) $r['kids'], 'text' => $r['text'], 'bought' => (bool) $r['bought'],
@@ -391,6 +397,7 @@ function plan_for(int $tripId): array
             'start_time' => hm($r['start_time']), 'end_time' => hm($r['end_time']),
             'people' => $people[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {activities} WHERE trip_id = ? ORDER BY (day_no IS NULL), day_no, (start_time IS NULL), start_time, FIELD(slot, \'day\', \'morning\', \'noon\', \'afternoon\', \'evening\'), sort, id', [$tripId])->fetchAll()),
+        'kinds' => trip_kinds($tripId),
     ];
 }
 
@@ -577,7 +584,7 @@ try {
         throw new ApiError('Ungültige Anfrage.');
     }
     $action = (string) ($in['action'] ?? '');
-    if (!str_starts_with($action, 'vault.') && !in_array($action, ['family.switch', 'family.redeem', 'family.leave', 'family.delete'], true)) {
+    if (!str_starts_with($action, 'vault.') && !in_array($action, ['family.switch', 'family.redeem', 'family.leave', 'family.delete', 'me.pin'], true)) {
         session_write_close(); // only these actions write to the session
     }
 
@@ -998,6 +1005,8 @@ try {
                 q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?)', [$tripId, $day, $slot, $mealTime, $title, $kids, $notes, $eatOut]);
                 $mealId = (int) db()->lastInsertId();
             }
+            // Participants (categories/users of kind person); no entry = everyone. Not sent (old page) = keep.
+            if (array_key_exists('people', $in)) set_meal_people($mealId, people_in($in, $tripId));
             // Sync ingredients into the shopping list; keep "bought" for lines that stay.
             $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {local_shop} WHERE trip_id = ?', [$tripId])->fetchColumn();
             foreach ($lists as $forKids => $lines) {
@@ -1042,8 +1051,14 @@ try {
             $day = day_in($in, false);
             $slot = in_array($in['slot'] ?? '', MEAL_SLOTS, true) ? $in['slot'] : throw new ApiError('Unbekannte Mahlzeit.');
             $time = time_in($in, 'time');
+            $hasDur = array_key_exists('duration', $in);
+            $dur = $hasDur && $in['duration'] !== null ? max(15, min(600, (int) $in['duration'])) : null; // own meal length, 15 min … 10 h; null = back to default
             if ($time !== null) {
-                q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time)', [$tripId, $day, $slot, $time]);
+                if ($hasDur) {
+                    q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, duration) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time), duration = VALUES(duration)', [$tripId, $day, $slot, $time, $dur]);
+                } else {
+                    q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time)', [$tripId, $day, $slot, $time]);
+                }
             } else {
                 q('UPDATE {meals} SET meal_time = NULL WHERE trip_id = ? AND day_no = ? AND slot = ?', [$tripId, $day, $slot]);
                 q("DELETE FROM {meals} WHERE trip_id = ? AND day_no = ? AND slot = ? AND title = '' AND kids_title IS NULL AND COALESCE(notes, '') = '' AND eat_out = 0
@@ -1185,7 +1200,7 @@ try {
             if ($start) $slot = act_slot_for($start);
             $old = $id ? q('SELECT * FROM {activities} WHERE id = ?', [$id])->fetch() : null;
             // Not sent by pages still open from before the update = keep it.
-            $kind = in_array($in['kind'] ?? '', ACT_KINDS, true) ? $in['kind'] : ($old['kind'] ?? 'trip');
+            $kind = in_array($in['kind'] ?? '', valid_kinds($tripId, ACT_KINDS), true) ? $in['kind'] : ($old['kind'] ?? 'trip');
             $oldPeople = $id ? (activity_people($tripId)[$id] ?? []) : [];
             $people = array_key_exists('people', $in) ? people_in($in, $tripId) : $oldPeople;
             $vals = [day_in($in, true), $slot, $kind, $start, $end, str_in($in, 'title', 150, true, 'Der Titel'), str_in($in, 'notes', 2000, false, 'Die Notiz'), !empty($in['bad_weather']) ? 1 : 0];
@@ -1236,6 +1251,50 @@ try {
             }
             q('DELETE FROM {activities} WHERE id = ?', [id_in($in)]);
             out(['plan' => plan_for($tripId)]);
+        }
+
+        case 'kind.save': {
+            $id = isset($in['id']) && $in['id'] !== '' && $in['id'] !== null ? id_in($in) : null;
+            $tripId = $id ? (int) q('SELECT trip_id FROM {activity_kinds} WHERE id = ?', [$id])->fetchColumn() : id_in($in, 'trip_id');
+            if (!$tripId) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            trip_row($tripId);
+            $name = str_in($in, 'name', 40, true, 'Der Name');
+            $icon = preg_match('/^[a-z0-9-]{1,40}$/', (string) ($in['icon'] ?? '')) ? $in['icon'] : 'tag';
+            if ($id) {
+                q('UPDATE {activity_kinds} SET name = ?, icon = ? WHERE id = ? AND trip_id = ?', [$name, $icon, $id, $tripId]);
+            } else {
+                if ((int) q('SELECT COUNT(*) FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn() >= 40) throw new ApiError('Es sind schon sehr viele eigene Kategorien angelegt.');
+                $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn();
+                q('INSERT INTO {activity_kinds} (trip_id, name, icon, sort) VALUES (?,?,?,?)', [$tripId, $name, $icon, $sort]);
+                $id = (int) db()->lastInsertId();
+            }
+            out(['plan' => plan_for($tripId), 'kind_id' => $id]);
+        }
+
+        case 'kind.delete': {
+            $id = id_in($in);
+            $tripId = (int) q('SELECT trip_id FROM {activity_kinds} WHERE id = ?', [$id])->fetchColumn();
+            if (!$tripId) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
+            trip_row($tripId);
+            q("UPDATE {activities} SET kind = 'other' WHERE trip_id = ? AND kind = ?", [$tripId, 'cat:' . $id]);
+            q('DELETE FROM {activity_kinds} WHERE id = ?', [$id]);
+            out(['plan' => plan_for($tripId)]);
+        }
+
+        // Read-only calendar subscription (.ics): creates the secret token on first use.
+        case 'cal.link': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            $tok = q('SELECT cal_token FROM {trips} WHERE id = ?', [$id])->fetchColumn();
+            if (!$tok) q('UPDATE {trips} SET cal_token = ? WHERE id = ?', [bin2hex(random_bytes(16)), $id]);
+            out(['trip' => trip_full($id)]);
+        }
+
+        case 'cal.reset': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            q('UPDATE {trips} SET cal_token = ? WHERE id = ?', [bin2hex(random_bytes(16)), $id]);
+            out(['trip' => trip_full($id)]);
         }
 
         case 'trip.reset': {
@@ -1385,14 +1444,10 @@ try {
         }
 
         case 'me.pin': {
-            $row = q('SELECT pin_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
-            if (!$row['pin_hash'] || !password_verify((string) ($in['current'] ?? ''), $row['pin_hash'])) {
-                throw new ApiError('Die aktuelle PIN stimmt nicht.');
-            }
-            $new = (string) ($in['new'] ?? '');
+            $new = str_in($in, 'new', 6, true, 'Die neue PIN');
             if ($p = pin_problem($new)) throw new ApiError($p);
-            q('UPDATE {users} SET pin_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
-            remember_revoke_others((int) $me['id']);
+            if ($err = confirm_pin((int) $me['id'], (string) str_in($in, 'current', 60, false, 'Die aktuelle PIN'))) throw new ApiError($err);
+            set_pin((int) $me['id'], $new, true);
             out(['ok' => true]);
         }
 
@@ -1522,9 +1577,9 @@ try {
                 }
                 if (array_key_exists('display_name', $in)) q('UPDATE {users} SET display_name = ? WHERE id = ?', [str_in($in, 'display_name', 100, true, 'Der Anzeigename'), $uid]);
                 if (!empty($in['pin'])) {
+                    if ($uid === (int) $me['id']) throw new ApiError('Deine eigene PIN änderst du unter „PIN ändern“ – dafür brauchst du die aktuelle PIN.', 403);
                     if ($p = pin_problem((string) $in['pin'])) throw new ApiError($p);
-                    q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash((string) $in['pin'], PASSWORD_DEFAULT), $uid]);
-                    if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+                    set_pin($uid, (string) $in['pin'], false);
                 }
             }
             out(['ok' => true]);
@@ -1535,6 +1590,7 @@ try {
             $uid = id_in($in, 'user_id');
             if ($uid === (int) $me['id']) throw new ApiError('Um selbst auszutreten, nutze „Familie verlassen“.');
             q('DELETE FROM {family_members} WHERE family_id = ? AND user_id = ?', [fid(), $uid]);
+            q('DELETE FROM {invites} WHERE family_id = ?', [fid()]); // the removed person may still know a code
             // An account that now belongs to no family and is not the operator is removed completely.
             if (!q('SELECT 1 FROM {family_members} WHERE user_id = ?', [$uid])->fetchColumn()) {
                 q('DELETE FROM {users} WHERE id = ? AND is_admin = 0', [$uid]);
@@ -1596,10 +1652,10 @@ try {
         case 'admin.user_pin': {
             require_operator($me);
             $uid = id_in($in);
+            if ($uid === (int) $me['id']) throw new ApiError('Deine eigene PIN änderst du unter „PIN ändern“ – dafür brauchst du die aktuelle PIN.', 403);
             $pin = (string) ($in['pin'] ?? '');
             if ($p = pin_problem($pin)) throw new ApiError($p);
-            q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $uid]);
-            if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+            set_pin($uid, $pin, false);
             out(['ok' => true]);
         }
 

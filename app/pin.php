@@ -20,9 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     } elseif ($pin !== $pin2) {
         $error = 'Die beiden PINs stimmen nicht überein.';
     } else {
-        q('UPDATE {users} SET pin_hash = ? WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $me['id']]);
-        remember_revoke_others((int) $me['id']);
-        unset($_SESSION['must_set_pin']);
+        set_pin((int) $me['id'], $pin, true);
         redirect('index.php?pin=1');
     }
 }

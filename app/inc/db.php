@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 22;
+const SCHEMA_VERSION = 26;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -422,6 +422,45 @@ function migrations(string $prefix): array
         // Documents can have a link, e.g. to the guest portal, with or without a file.
         22 => [
             "ALTER TABLE {$p('documents')} ADD COLUMN url VARCHAR(500) NULL AFTER notes",
+        ],
+        // Who takes part in a meal (like activity_persons/_users); no rows = everyone.
+        23 => [
+            "CREATE TABLE IF NOT EXISTS {$p('meal_persons')} (
+                meal_id INT UNSIGNED NOT NULL,
+                category_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (meal_id, category_id),
+                INDEX (category_id),
+                CONSTRAINT {$p('fk_mp_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_mp_category')} FOREIGN KEY (category_id) REFERENCES {$p('categories')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('meal_users')} (
+                meal_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (meal_id, user_id),
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_mu_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_mu_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        24 => [
+            // Own entry types ("Art") for the day plan, per trip; chosen in the activity dialog.
+            "CREATE TABLE IF NOT EXISTS {$p('activity_kinds')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                name VARCHAR(40) NOT NULL,
+                icon VARCHAR(40) NOT NULL DEFAULT 'tag',
+                sort INT NOT NULL DEFAULT 0,
+                INDEX (trip_id),
+                CONSTRAINT {$p('fk_ak_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        25 => [
+            // Own length of a meal in the schedule (minutes); NULL = the slot's suggested default.
+            "ALTER TABLE {$p('meals')} ADD COLUMN duration SMALLINT UNSIGNED NULL DEFAULT NULL AFTER meal_time",
+        ],
+        26 => [
+            // Secret token for the read-only calendar subscription feed (cal.php); NULL = no link created yet.
+            "ALTER TABLE {$p('trips')} ADD COLUMN cal_token CHAR(32) NULL DEFAULT NULL",
         ],
     ];
 }

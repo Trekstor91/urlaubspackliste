@@ -29,6 +29,7 @@ page_head('Urlaube', 'page-app');
         <?= icon('ellipsis', 'icon icon--sm') ?>
       </button>
       <div class="menu" id="user-menu" role="menu" hidden>
+        <a role="menuitem" href="hilfe.php"><?= icon('book-open') ?>Hilfe &amp; Anleitung</a>
         <button role="menuitem" type="button" data-action="templates"><?= icon('bookmark') ?>Vorlagen verwalten</button>
         <button role="menuitem" type="button" data-action="password"><?= icon('key-round') ?>PIN ändern</button>
         <button role="menuitem" type="button" data-action="family"><?= icon('users') ?>Familie verwalten</button>
@@ -40,7 +41,8 @@ page_head('Urlaube', 'page-app');
           <button role="menuitem" type="submit"><?= icon('log-out') ?>Abmelden</button>
         </form>
       </div>
-      <p class="sidebar__ver">Version <?= e(APP_VERSION) ?></p>
+      <button class="sidebar__ver" type="button" data-action="changelog" title="Was ist neu?">Version <?= e(APP_VERSION) ?></button>
+      <?= legal_foot() ?>
     </div>
   </aside>
   <div class="scrim" data-action="sidebar-close" hidden></div>

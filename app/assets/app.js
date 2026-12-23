@@ -16,7 +16,7 @@
 
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
-    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, docOpen: [], view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
+    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, docOpen: [], view: null, routeLoading: null, tab: 'pack', passOpen: true, weather: null, weatherFor: null, weatherLoading: null,
     vault: { set: false, unlocked: false, until: null, locked_for: 0 },
   };
 
@@ -310,6 +310,7 @@
         <p>Lege einen Urlaub an, füge alle Mitreisenden hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
         <div class="empty__actions">
           <button class="btn btn--accent btn--lg" type="button" data-action="trip-new">${icon('plus')}<span>Ersten Urlaub anlegen</span></button>
+          <a class="btn btn--ghost btn--lg" href="hilfe.php">${icon('book-open')}<span>So funktioniert's</span></a>
         </div>
       </section>`;
     renderNav();
@@ -349,7 +350,8 @@
     const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset;
 
     view.innerHTML = `
-      <article class="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
+      <button class="passbar" type="button" id="passbar" data-action="pass-toggle" data-theme="${esc(t.theme)}" aria-controls="pass"></button>
+      <article class="pass" id="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
         <div class="pass__main">
           <div class="pass__top">
             <span class="chip">${icon(THEME_ICON[t.theme] || 'luggage', 'icon icon--xs')}${esc(THEME_NAME[t.theme] || 'Urlaub')}</span>
@@ -369,6 +371,7 @@
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
           <div class="pass__actions">
             <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
+            <button class="icon-btn" type="button" data-action="cal-sub" aria-label="Tagesplan im Kalender abonnieren" title="Im Kalender abonnieren">${icon('calendar-days')}</button>
             <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
             <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
           </div>
@@ -378,11 +381,28 @@
       </article>
 
       <nav class="tabs" role="tablist" aria-label="Bereiche" id="tabs">${tabsHtml()}</nav>
-      <div id="tab-panel" class="tab-panel" role="tabpanel"></div>`;
+      <h2 class="area-head" id="area-head"></h2>
+      <div id="tab-panel" class="tab-panel" role="tabpanel" aria-labelledby="area-head"></div>`;
     renderStub(false);
     renderTab(animate);
     renderNav();
     if (focused) $(`[data-add-cat="${focused.addCat}"][data-add-fam="${focused.addFam}"] input`)?.focus();
+  }
+
+  /** Trip card: open when a trip is opened, a one-line summary inside the areas. */
+  function renderPassbar() {
+    const bar = $('#passbar'), t = state.trip;
+    if (!bar || !t) return;
+    const open = state.passOpen, cd = countdown(fam(t)), pct = `${tripStats(t).pct} % gepackt`;
+    $('#pass').hidden = !open;
+    bar.classList.toggle('is-open', open);
+    bar.setAttribute('aria-expanded', String(open));
+    bar.innerHTML = (open
+      ? '<span class="passbar__text"><small>Urlaubsübersicht einklappen</small></span>'
+      : `<span class="passbar__icon">${icon(THEME_ICON[t.theme] || 'luggage')}</span>
+        <span class="passbar__text"><strong class="passbar__wide">${esc(t.name)}</strong><strong class="passbar__slim num">${cd ? `${esc(cd.text)} · ` : ''}${pct}</strong>
+          <small class="num">${esc(dateRange(fam(t)))}<span class="passbar__wide"> · ${pct}</span></small></span>
+        ${cd ? `<span class="chip passbar__wide ${cd.tone ? 'chip--' + cd.tone : ''}">${esc(cd.text)}</span>` : ''}`) + icon('chevron-down', 'icon icon--sm passbar__chev');
   }
 
   const TABS = [
@@ -409,6 +429,8 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
+    const [, label, ic] = TABS.find(([k]) => k === state.tab);
+    $('#area-head').innerHTML = `${icon(ic)}${label}`;
     if (state.tab === 'plan') {
       const at = ['.daystrip', '.tt__scroll'].map((q) => $(q, panel)?.scrollLeft);
       panel.innerHTML = scopeHtml(true, 'Den Tagesplan mit Essen und allen Terminen macht ihr mit allen Familien zusammen.') + planHtml();
@@ -418,7 +440,7 @@
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
     else if (state.tab === 'budget') panel.innerHTML = budgetHtml();
-    else if (state.tab === 'docs') panel.innerHTML = docSectionsHtml(t.documents || [], t);
+    else if (state.tab === 'docs') panel.innerHTML = tripDocsHtml(t);
     else {
       panel.innerHTML = packHtml(animate);
       applyFilter();
@@ -475,6 +497,7 @@
   function renderStub(celebrateIfDone) {
     const stub = $('#stub');
     if (!stub || !state.trip) return;
+    renderPassbar();
     const st = tripStats(state.trip);
     const done = st.total > 0 && st.packed === st.total;
     const prevDone = stub.dataset.done === '1';
@@ -660,15 +683,31 @@
   const isOpenDoc = (d) => state.docOpen.includes(d.kind);
   /** Marks a link to a document's file so that PDFs open in the viewer. */
   const pdfAttrs = (d) => (d.mime === 'application/pdf' ? ` data-pdf="${esc(d.title)}"${isOpenDoc(d) ? '' : ' data-pdf-locked'}` : '');
-  /** Bookings and tickets (no password, for all families of the trip) and below them the protected documents of the own family. */
-  function docSectionsHtml(docs, trip) {
-    const open = docs.filter(isOpenDoc), safe = docs.filter((d) => !isOpenDoc(d));
-    const add = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
+  const docAddBtn = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
+  /** Trip "Unterlagen" tab: only the open bookings and tickets, shared with all families of the trip. Protected papers live in the emergency folder. */
+  function tripDocsHtml(trip) {
+    const open = (trip.documents || []).filter(isOpenDoc);
     return `
       <div class="section-head"><h2>Buchungen & Tickets</h2><span>${icon('users', 'icon icon--xs')} ohne Passwort, für alle mitreisenden Familien</span></div>
-      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${add('booking', 'upload', 'Buchung, Ticket & Co. ablegen', 'Auch Gästekarten, E-Mails und Infos – antippen oder Dateien hierher ziehen')}${add('portal', 'external-link', 'Link zum Gästeportal', 'Nur die Adresse, ohne Dokument')}</div>
-      <div class="section-head"><h2>Ausweise & Krankenkasse</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>
-      ${!state.vault.unlocked ? vaultHtml() : `<div class="docs">${safe.map((d) => docHtml(d, trip)).join('')}${add('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein')}</div>`}`;
+      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${docAddBtn('booking', 'upload', 'Buchung, Ticket & Co. ablegen', 'Auch Gästekarten, E-Mails und Infos – antippen oder Dateien hierher ziehen')}${docAddBtn('portal', 'external-link', 'Link zum Gästeportal', 'Nur die Adresse, ohne Dokument')}</div>
+      <p class="docs__hint">${icon('folder-lock', 'icon icon--xs')}<span>Ausweise, Krankenkasse & Versicherungen liegen geschützt in der <button class="link-btn" type="button" data-action="go-vault">Notfallmappe</button>.</span></p>`;
+  }
+  /** Emergency folder: only the password-protected papers, grouped by trip – plus "Immer dabei" for the ones without a trip. */
+  function vaultDocsHtml(docs) {
+    const head = `<div class="section-head"><h2>Geschützte Unterlagen</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>`;
+    if (!state.vault.unlocked) return head + vaultHtml();
+    const addId = docAddBtn('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein');
+    const byTrip = new Map();
+    for (const d of docs.filter((d) => !isOpenDoc(d))) { const k = d.trip_id || 0; if (!byTrip.has(k)) byTrip.set(k, []); byTrip.get(k).push(d); }
+    const tripKeys = [...byTrip.keys()].filter((k) => k !== 0).sort((a, b) => {
+      const ia = state.trips.findIndex((t) => t.id === a), ib = state.trips.findIndex((t) => t.id === b);
+      return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+    });
+    const group = (label, ic, arr, trip, extra = '') => `<h3 class="docs__group">${icon(ic, 'icon icon--sm')}${esc(label)}</h3>
+        <div class="docs">${arr.map((d) => docHtml(d, trip)).join('')}${extra}</div>`;
+    let out = group('Immer dabei', 'folder-lock', byTrip.get(0) || [], null, addId);
+    for (const k of tripKeys) { const trip = state.trips.find((t) => t.id === k); out += group(trip?.name || 'Reise', 'calendar-days', byTrip.get(k), trip || null); }
+    return head + out;
   }
   const urlHost = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return 'Link'; } };
   function docHtml(d, trip) {
@@ -1279,6 +1318,8 @@
   };
   /** Names of those taking part in an entry, '' = everyone. */
   const actWho = (a) => (a.people?.length ? people().filter((p) => a.people.includes(p.id)).map((p) => p.name).join(', ') : '');
+  // Participants as round icons (no subset = everyone, nothing shown). Used consistently in lists and the time grid.
+  const whoDots = (ids) => { const c = ids?.length ? people().filter((p) => ids.includes(p.id)) : []; return c.length ? `<span class="who-dots" title="${esc(c.map((p) => p.name).join(', '))}">${c.map((p) => avatar(p.name, 'avatar--xs')).join('')}</span>` : ''; };
   const kidsLabel = (m) => `Kinder: ${m.kids_title || 'eigenes Menü'}`;
   const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1329,7 +1370,7 @@
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
       <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
         ${when ? `<span class="time-chip">${icon('clock', 'icon icon--xs')}${esc(when)}</span>` : ''}
-        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong><small>${[actWho(a), a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
+        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong>${whoDots(a.people)}${(() => { const s = [a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean); return s.length ? `<small>${s.map(esc).join(' · ')}</small>` : ''; })()}</button>
       ${idea && n ? `<span class="crow__side"><select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></span>` : ''}
     </li>`;
   }
@@ -1346,7 +1387,26 @@
   const TT_SNAP = 15;
   const toMin = (s) => Number(s.slice(0, 2)) * 60 + Number(s.slice(3, 5));
   const toTime = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-  const kindIcon = (a) => ACT_KIND[a.kind]?.[1] || 'compass';
+  // Own entry types ("Art") live in the plan; built-ins in ACT_KIND. "cat:<id>" points to an own one.
+  const planKinds = () => plan()?.kinds || [];
+  const kindOf = (k) => {
+    if (String(k).startsWith('cat:')) { const c = planKinds().find((x) => `cat:${x.id}` === k); return c ? { label: c.name, icon: c.icon } : { label: 'Eigener Eintrag', icon: 'tag' }; }
+    const b = ACT_KIND[k]; return b ? { label: b[0], icon: b[1] } : { label: 'Eigener Eintrag', icon: 'tag' };
+  };
+  const kindIcon = (a) => (String(a.kind).startsWith('cat:') ? kindOf(a.kind).icon : ACT_KIND[a.kind]?.[1]) || 'compass';
+  // Icons offered for an own category, and a keyword guess from its name.
+  const KIND_ICONS = ['palmtree', 'waves', 'mountain-snow', 'tent', 'route', 'car', 'plane', 'camera', 'utensils', 'coffee', 'shopping-bag', 'map-pin', 'gamepad-2', 'bed', 'sun', 'umbrella', 'dog', 'apple', 'leaf', 'book-open', 'bath', 'sparkles', 'pill', 'baby', 'ticket', 'heart', 'star', 'compass', 'tag'];
+  const KIND_ICON_HINTS = [
+    [/schwimm|baden|strand|see|meer|pool|wasser/, 'waves'], [/wander|berg|gipfel|klettern|gipf/, 'mountain-snow'], [/rad|fahrrad|velo|bike/, 'route'],
+    [/essen|restaurant|mittag|abend|grill|picknick/, 'utensils'], [/kaffee|caf|frühstück|fruehstueck|bäck|baeck/, 'coffee'], [/shopp|einkauf|laden|markt|mall/, 'shopping-bag'],
+    [/museum|kultur|stadt|sehensw|besichtig|kirche|schloss/, 'map-pin'], [/kino|film|spiel|zocken|brettspiel/, 'gamepad-2'], [/auto|fahrt|ausflug|roadtrip/, 'car'],
+    [/flug|flughafen|airport/, 'plane'], [/schlaf|ruhe|nap|siesta|mittagsschlaf|pause/, 'bed'], [/foto|sightsee/, 'camera'], [/camping|zelt/, 'tent'],
+    [/sonne|sonnen|liegen|faul/, 'sun'], [/tier|zoo|hund|safari/, 'dog'], [/lesen|buch|bücher/, 'book-open'], [/wellness|spa|sauna|therme|massage/, 'bath'],
+    [/party|feier|fest|tanz|disco|bar/, 'sparkles'], [/arzt|apotheke|medik|tablett|krank/, 'pill'], [/kind|baby|spielplatz/, 'baby'],
+    [/ticket|event|konzert|show|theater/, 'ticket'], [/sport|lauf|jogg|fitness|gym/, 'heart'], [/wein|weingut|brauerei|trink/, 'apple'], [/natur|park|garten|wald/, 'leaf'],
+    [/regen|schirm/, 'umbrella'], [/palme|tropen|insel/, 'palmtree'], [/segel|boot|schiff|kreuzfahrt/, 'waves'],
+  ];
+  const iconForName = (name) => { const s = (name || '').toLowerCase(); return (KIND_ICON_HINTS.find(([re]) => re.test(s)) || [, 'tag'])[1]; };
   const stored = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback; } catch { return fallback; } };
   const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
   const planView = () => state.planView || (state.planView = stored('pl-plan-view', matchMedia('(max-width: 860px)').matches ? 'day' : 'week'));
@@ -1358,7 +1418,7 @@
     const meals = Object.entries(MEAL_PLAN).map(([slot, [label, at, dur]]) => {
       const m = p.meals.find((x) => x.day_no === day && x.slot === slot);
       if (!m && !hints) return null;
-      return { key: `meal-${day}-${slot}`, type: 'meal', day, slot, m, label, title: m?.title || (m?.eat_out ? 'Auswärts essen' : ''), icon: MEAL_SLOT[slot][1], start: toMin(m?.time || at), dur, fixed: !!m?.time };
+      return { key: `meal-${day}-${slot}`, type: 'meal', day, slot, m, label, title: m?.title || (m?.eat_out ? 'Auswärts essen' : ''), icon: MEAL_SLOT[slot][1], start: toMin(m?.time || at), dur: m?.duration ?? dur, fixed: !!m?.time };
     }).filter(Boolean);
     const acts = p.activities.filter((a) => a.day_no === day).map((a) => {
       const start = a.start_time ? toMin(a.start_time) : null;
@@ -1387,16 +1447,19 @@
   function ttEvent(it, lo) {
     const kind = it.type === 'meal' ? 'meal' : it.a.kind;
     const name = it.type === 'meal' ? it.label : it.title;
-    const sub = it.type === 'meal' ? it.title : actWho(it.a);
+    const dish = it.type === 'meal' ? it.title : ''; // meals: the dish name under the slot name
+    // Participants as round icons under the name – the same for meals and activities. No subset = everyone (nothing shown).
+    const partIds = it.type === 'meal' ? (it.m?.people || []) : (it.a.people || []);
+    const crew = partIds.length ? people().filter((p) => partIds.includes(p.id)) : [];
+    const whoAv = crew.map((p) => avatar(p.name, 'avatar--xs')).join('');
+    const whoNames = crew.map((p) => p.name).join(', ');
     const timed = it.start !== null;
     const len = Math.max(30, it.dur);
-    // Side by side in the week there is no room for names and time: initials instead, the grid shows the time.
     const narrow = timed && it.cols > 1 && planView() === 'week';
-    const who = narrow && it.type === 'act' && sub ? people().filter((p) => it.a.people.includes(p.id)).map((p) => avatar(p.name, 'avatar--xs')).join('') : '';
     return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
       ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
-      ${narrow ? `title="${esc([ttRange(it), name, sub].filter(Boolean).join(' · '))}"` : ''} aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, sub].filter(Boolean).join(', '))}">
-      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}${who}</span><strong>${escBreak(name)}</strong>${sub && !who ? `<small>${escBreak(sub)}</small>` : ''}</button>`;
+      title="${esc([ttRange(it), name, dish, whoNames].filter(Boolean).join(' · '))}" aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, dish, whoNames && `mit ${whoNames}`].filter(Boolean).join(', '))}">
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}${timed && (it.type === 'act' || it.m) ? '<span class="tt__grip tt__grip--top" data-ttgrip="top" aria-hidden="true"></span><span class="tt__grip tt__grip--bottom" data-ttgrip="bottom" aria-hidden="true"></span>' : ''}</button>`;
   }
   function timetableHtml(t, n, day) {
     const week = planView() === 'week';
@@ -1437,6 +1500,47 @@
     </section>`;
   }
 
+  /** Merge of a person's occupied intervals and the free gaps between them, per day. */
+  function personFree(day) {
+    const t = state.trip, crew = people(t);
+    const items = ttItems(day, false).filter((x) => x.start !== null);
+    if (!crew.length || !items.length) return null;
+    const lo = Math.min(6, ...items.map((x) => Math.floor(x.start / 60)));
+    const hi = Math.min(24, Math.max(23, ...items.map((x) => Math.ceil((x.start + Math.max(30, x.dur)) / 60))));
+    const L = lo * 60, H = hi * 60;
+    const rows = crew.map((person) => {
+      const mine = items.filter((it) => { const ids = it.type === 'meal' ? (it.m?.people || []) : it.a.people; return !ids.length || ids.includes(person.id); })
+        .map((it) => [Math.max(L, it.start), Math.min(H, it.start + Math.max(30, it.dur))]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+      const busy = [];
+      for (const [s, e] of mine) { const last = busy[busy.length - 1]; if (last && s <= last[1]) last[1] = Math.max(last[1], e); else busy.push([s, e]); }
+      const gaps = []; let c = L;
+      for (const [s, e] of busy) { if (s > c) gaps.push([c, s]); c = Math.max(c, e); }
+      if (c < H) gaps.push([c, H]);
+      return { person, busy, gaps: gaps.filter(([s, e]) => e - s >= 30) };
+    });
+    return { rows, L, H };
+  }
+  function freePanelHtml(t, day) {
+    const f = personFree(day);
+    if (!f) return '';
+    const { rows, L, H } = f, span = H - L, pct = (m) => ((m - L) / span) * 100;
+    const gapChip = ([s, e]) => s <= L ? `bis ${toTime(e)}` : e >= H ? `ab ${toTime(s)}` : `${toTime(s)}–${toTime(e)}`;
+    const ticks = Array.from({ length: Math.floor(H / 60) - Math.ceil(L / 60) + 1 }, (_, i) => Math.ceil(L / 60) + i);
+    return `<details class="panel freep" open>
+      <summary class="freep__sum">${icon('users')}<strong>Wer hat wann frei?</strong><small>${esc(dayLabel(t, day, true))}</small></summary>
+      <p class="panel__lead">Belegt ist, wer bei einem Ereignis dabei ist (Essen ohne Auswahl zählt für alle). Die hellen Abschnitte sind freie Zeit.</p>
+      <div class="freep__grid">
+        <div class="freep__axisrow"><span class="freep__who"></span><div class="freep__axis" aria-hidden="true">${ticks.map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join('')}</div></div>
+        ${rows.map(({ person, busy, gaps }) => `<div class="freep__row">
+          <span class="freep__who">${avatar(person.name, 'avatar--sm')}<span>${esc(person.name)}</span></span>
+          <span class="freep__bar" role="img" aria-label="${esc(person.name)}: ${busy.length ? `belegt ${busy.map(([s, e]) => `${toTime(s)}–${toTime(e)}`).join(', ')}` : 'ganzer Tag frei'}">
+            ${busy.map(([s, e]) => `<span class="freep__busy" style="left:${pct(s)}%;width:${Math.max(1.2, pct(e) - pct(s))}%" title="belegt ${toTime(s)}–${toTime(e)}"></span>`).join('')}</span>
+          <small class="freep__gaps">${gaps.length ? gaps.map((g) => `<span>${gapChip(g)}</span>`).join('') : (busy.length ? '<em>durchgeplant</em>' : '<em>ganzer Tag frei</em>')}</small>
+        </div>`).join('')}
+      </div>
+    </details>`;
+  }
+
   /** New day and/or start (minutes, null = without time) for an entry; offers undo. */
   async function ttMove(it, day, start) {
     const t = state.trip;
@@ -1466,8 +1570,56 @@
 
   /** Mouse: drag right away. Finger: hold briefly, then drag (so the page still scrolls). */
   function bindTimetable() {
-    let d = null, wait = null, saving = false, justDragged = 0;
+    let d = null, wait = null, saving = false, justDragged = 0, rz = null;
     const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
+    // Resize: drag an activity's top or bottom edge to change its start or end time.
+    function beginResize({ el, it, id, edge, y }) {
+      stopWait();
+      el.classList.add('is-resizing'); document.body.classList.add('is-dragging');
+      state.dragging = true;
+      rz = { el, it, id, edge, grid: el.closest('.tt__grid'), col: el.closest('.tt__col'), start: it.start, end: it.start + it.dur, cur: null };
+      resizeMove(y);
+    }
+    function resizeMove(y) {
+      if (!rz) return;
+      const { grid, col, edge } = rz;
+      const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hiCap = Math.min(1439, Number(grid.dataset.hi) * 60);
+      const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
+      const at = Math.max(lo, Math.min(hiCap, Math.round(raw / TT_SNAP) * TT_SNAP));
+      let s = rz.start, en = rz.end;
+      if (edge === 'bottom') en = Math.max(s + TT_SNAP, at);
+      else s = Math.min(en - TT_SNAP, at);
+      rz.cur = { start: s, end: en };
+      rz.el.style.setProperty('--s', (s - lo) / 60);
+      rz.el.style.setProperty('--l', (en - s) / 60);
+      const lbl = $('[data-tt-time]', rz.el);
+      if (lbl) lbl.textContent = `${toTime(s)}–${toTime(en)}`;
+    }
+    async function resizeEnd(commit) {
+      const { it, el, cur } = rz, t = state.trip;
+      document.body.classList.remove('is-dragging'); el.classList.remove('is-resizing');
+      state.dragging = false; justDragged = Date.now();
+      const changed = commit && cur && (cur.start !== it.start || cur.end !== it.start + it.dur);
+      rz = null;
+      if (!changed) { if (state.tab === 'plan') renderTab(false); return; }
+      const isAct = it.type === 'act', name = isAct ? it.title : it.label;
+      // Meals keep a start time and an own length; activities keep start and end.
+      const save = (v) => isAct
+        ? api('activity.update', { id: it.a.id, day_no: it.day, start_time: v.start, end_time: v.end })
+        : api('meal.time', { trip_id: t.id, day_no: it.day, slot: it.slot, time: v.start, duration: v.dur });
+      const prev = isAct ? { start: it.a.start_time, end: it.a.end_time } : { start: it.m?.time ?? null, dur: it.m?.duration ?? null };
+      const next = isAct ? { start: toTime(cur.start), end: toTime(cur.end) } : { start: toTime(cur.start), dur: cur.end - cur.start };
+      saving = true;
+      try {
+        t.plan = (await save(next)).plan;
+        toast(`„${name}“: ${toTime(cur.start)}–${toTime(cur.end)} Uhr`, {
+          type: 'ok', ms: 6000, actionLabel: 'Rückgängig',
+          onAction: async () => { try { t.plan = (await save(prev)).plan; if (state.trip === t && state.tab === 'plan') renderTab(false); } catch (err) { fail(err); } },
+        });
+      } catch (err) { fail(err); }
+      saving = false;
+      if (state.tab === 'plan') renderTab(false);
+    }
     const startOf = (grid, it, y, col) => {
       const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hi = Math.min(1439, Number(grid.dataset.hi) * 60);
       const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
@@ -1548,14 +1700,17 @@
     }
     view.addEventListener('pointerdown', (e) => {
       const el = e.target.closest('[data-tt]');
-      if (!el || d || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
+      if (!el || d || rz || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
       const it = ttFind(el.dataset.tt);
       if (!it) return;
+      const grip = e.target.closest('[data-ttgrip]');
+      if (grip && (it.type === 'act' || it.m) && it.start !== null) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); beginResize({ el, it, id: e.pointerId, edge: grip.dataset.ttgrip, y: e.clientY }); return; }
       stopWait();
       const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
       if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);
     });
     window.addEventListener('pointermove', (e) => {
+      if (rz && e.pointerId === rz.id) { resizeMove(e.clientY); return; }
       if (wait && e.pointerId === wait.id) {
         const far = Math.hypot(e.clientX - wait.x, e.clientY - wait.y);
         if (wait.mouse && far > 4) begin(wait);
@@ -1565,10 +1720,10 @@
       d.x = e.clientX; d.y = e.clientY;
       place();
     });
-    window.addEventListener('pointerup', (e) => { stopWait(); if (d && e.pointerId === d.id) end(true); });
-    window.addEventListener('pointercancel', (e) => { stopWait(); if (d && e.pointerId === d.id) end(false); });
-    window.addEventListener('keydown', (e) => { if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
-    view.addEventListener('touchmove', (e) => { if (d) e.preventDefault(); }, { passive: false });
+    window.addEventListener('pointerup', (e) => { stopWait(); if (rz && e.pointerId === rz.id) { resizeEnd(true); return; } if (d && e.pointerId === d.id) end(true); });
+    window.addEventListener('pointercancel', (e) => { stopWait(); if (rz && e.pointerId === rz.id) { resizeEnd(false); return; } if (d && e.pointerId === d.id) end(false); });
+    window.addEventListener('keydown', (e) => { if (rz && e.key === 'Escape') { e.stopPropagation(); resizeEnd(false); return; } if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
+    view.addEventListener('touchmove', (e) => { if (d || rz) e.preventDefault(); }, { passive: false });
     view.addEventListener('contextmenu', (e) => { if (d || (wait && !wait.mouse)) e.preventDefault(); });
     // The click that follows a drag must not open the entry.
     view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -1585,7 +1740,7 @@
       if (!el || !dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       const it = ttFind(el.dataset.tt);
-      if (!it || saving || d) return;
+      if (!it || saving || d || rz) return;
       const day = it.day + dir[0];
       if (day < 1 || day > planDayCount(state.trip) || (dir[0] && it.type === 'meal' && !it.m)) return;
       const start = !dir[1] ? it.start : it.start === null ? 600 : it.start + dir[1] * TT_SNAP;
@@ -1653,6 +1808,7 @@
               <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Gericht noch offen')) : 'Noch nichts geplant'}</strong>
               ${m && m.kids_title != null ? `<span class="meal__kids">${icon('baby', 'icon icon--xs')}<span>${escBreak(kidsLabel(m))}</span></span>` : ''}
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
+              ${m ? whoDots(m.people) : ''}
             </button>`;
           }).join('')}</div>
           ${meals.length ? '<p class="field__hint" style="margin-top:6px">Verschieben: Gericht antippen und Tag oder Mahlzeit ändern.<span class="mouse-only"> Mit der Maus geht es auch per Ziehen, auf ein anderes Feld oder oben auf einen Tag.</span></p>' : ''}
@@ -1667,7 +1823,8 @@
           <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf einen Eintrag tippen.</p>
         </section>
         ${ideasPanel}</div>
-      </div>`}`;
+      </div>
+      ${freePanelHtml(t, day)}`}`;
     /* Überblick aller Tage am Ende des Tagesplans, bis auf Weiteres abgeschaltet (zum Einschalten wieder ans Template anhängen):
       <section class="panel overview">
         <h3>${icon('calendar-days')}Überblick</h3>
@@ -1745,6 +1902,9 @@
     const m = plan().meals.find((x) => x.day_no === day && x.slot === slot);
     const ingText = (kids) => (m ? plan().shop.filter((s) => s.meal_id === m.id && s.kids === kids).map((s) => s.text).join('\n') : '');
     const kids = m?.kids_title != null;
+    const crew = people(t);
+    const chosen = crew.filter((p) => m?.people?.includes(p.id)).map((p) => p.id);
+    const whoChip = (p) => `<label><input type="checkbox" name="people" value="${p.id}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`;
     openDialog({
       title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
       returnTo: fromGrid ? `[data-tt="meal-${day}-${slot}"]` : `[data-action="meal-edit"][data-slot="${slot}"]`,
@@ -1762,6 +1922,9 @@
           <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || (m ? '' : MEAL_PLAN[slot][1]))}"></div>
         </div>
         <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
+        ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="m-who" style="margin-top:14px"><span class="label" id="m-who">Wer isst mit?</span>
+          <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
+          ${isShared(t) ? t.families.map((f) => { const own = crew.filter((p) => p.family_id === f.id); return own.length ? `<div class="who-fam" data-who-fam="${f.id}"><small>${esc(f.name)}</small><div class="chip-radio">${own.map(whoChip).join('')}</div></div>` : ''; }).join('') : ''}</div>` : ''}
         <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ingText(false))}</textarea></div>
         <div class="field"><label class="switch"><input type="checkbox" name="kids" value="1" ${kids ? 'checked' : ''}><i></i>Separates Kindermenü</label></div>
         <div data-kids ${kids ? '' : 'hidden'}>
@@ -1774,6 +1937,12 @@
           if (e.target.name === 'kids') {
             $('[data-kids]', form).hidden = !e.target.checked;
             if (e.target.checked) $('#m-kids', form).focus();
+          }
+          // "Alle" and single people exclude each other; nobody ticked = everyone.
+          if (e.target.name === 'people_all' || e.target.name === 'people') {
+            const boxes = $$('[name="people"]', form);
+            if (e.target.name === 'people_all') boxes.forEach((b) => { b.checked = false; });
+            form.elements.people_all.checked = !boxes.some((b) => b.checked);
           }
           if (e.target.name !== 'day_no' && e.target.name !== 'slot') return;
           const fd = new FormData(form), toDay = Number(fd.get('day_no')), toSlot = fd.get('slot');
@@ -1791,7 +1960,8 @@
         const moved = m && (toDay !== day || toSlot !== slot);
         if (moved) t.plan = (await api('meal.move', { id: m.id, day_no: toDay, slot: toSlot })).plan;
         const res = await api('meal.save', { trip_id: t.id, day_no: toDay, slot: toSlot, time: fd.get('time'), title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients'),
-          kids_title: fd.get('kids') ? fd.get('kids_title') : null, kids_ingredients: fd.get('kids_ingredients') });
+          kids_title: fd.get('kids') ? fd.get('kids_title') : null, kids_ingredients: fd.get('kids_ingredients'),
+          ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}) });
         t.plan = res.plan; renderTab(false);
         if (moved) toast(`Verschoben auf ${dayLabel(t, toDay)}, ${MEAL_SLOT[toSlot][0]}`, { type: 'ok' });
       },
@@ -1808,7 +1978,7 @@
     const isNew = !a;
     const kind = a?.kind || preset.kind || 'trip';
     const suggest = (k) => {
-      const [, , title, at, dur] = ACT_KIND[k];
+      const [, , title, at, dur] = ACT_KIND[k] || [, , '', '10:00', 60]; // own categories: no suggested name, 1 h at 10:00
       const start = preset.start ?? toMin(at);
       return { title, start_time: toTime(start), end_time: toTime(Math.min(1439, start + dur)) };
     };
@@ -1818,13 +1988,26 @@
     const chosen = crew.filter((p) => a?.people?.includes(p.id)).map((p) => p.id);
     const whoChip = (p) => `<label><input type="checkbox" name="people" value="${p.id}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`;
     const check = (name, label, on = false) => `<label class="check-row"><input type="checkbox" name="${name}" value="1" ${on ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>${label}</span></label>`;
+    const kindOpts = (sel) => `${Object.entries(ACT_KIND).map(([k, [l]]) => `<option value="${k}" ${k === sel ? 'selected' : ''}>${esc(l)}</option>`).join('')}${planKinds().length ? `<optgroup label="Eigene Kategorien">${planKinds().map((c) => `<option value="cat:${c.id}" ${`cat:${c.id}` === sel ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</optgroup>` : ''}<option value="__new__">＋ Eigene Kategorie …</option>`;
     openDialog({
       title: isNew ? 'Neuer Eintrag' : a.title,
       returnTo: isNew ? null : fromGrid ? `[data-tt="act-${a.id}"]` : `[data-act="${a.id}"] [data-action="act-edit"]`,
       submitLabel: isNew ? 'Einplanen' : 'Speichern',
       danger: isNew ? null : { label: 'Löschen' },
       body: `
-        <div class="field"><span class="label">Art</span><div class="chip-radio" role="radiogroup" aria-label="Art">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<label><input type="radio" name="kind" value="${k}" ${k === kind ? 'checked' : ''}><span>${icon(ic)}${l}</span></label>`).join('')}</div></div>
+        <div class="field"><label for="a-kind">Art</label>
+          <div class="kind-row">
+            <span class="kind-row__ic" data-kind-ic>${icon(kindOf(kind).icon)}</span>
+            <select id="a-kind" name="kind">${kindOpts(kind)}</select>
+            <button type="button" class="icon-btn kind-row__del" data-kdel title="Diese Kategorie löschen" aria-label="Diese Kategorie löschen" ${String(kind).startsWith('cat:') ? '' : 'hidden'}>${icon('trash-2', 'icon icon--sm')}</button>
+            <span class="kind-row__confirm" data-kdel-confirm hidden>Löschen? <button type="button" class="link-btn" data-kdel-yes>Ja</button> <button type="button" class="link-btn" data-kdel-no>Nein</button></span>
+          </div>
+          <div class="kind-new" data-kind-new hidden>
+            <input type="text" name="kind_name" maxlength="40" placeholder="Name, z. B. Schwimmen" autocomplete="off">
+            <div class="kind-icons" role="radiogroup" aria-label="Symbol wählen">${KIND_ICONS.map((ic) => `<button type="button" class="kind-icons__b" data-kic="${ic}" aria-pressed="false" title="${ic}">${icon(ic)}</button>`).join('')}</div>
+            <div class="kind-new__act"><button type="button" class="btn btn--sm btn--primary" data-kadd>Hinzufügen</button><button type="button" class="btn btn--sm btn--ghost" data-kcancel>Abbrechen</button></div>
+          </div>
+        </div>
         <div class="field"><label for="a-title">Was?</label><input id="a-title" name="title" type="text" maxlength="150" value="${esc(v.title)}" placeholder="z. B. Strandtag, Friseur, Oma anrufen" autocomplete="off" required></div>
         ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="a-who"><span class="label" id="a-who">Wer ist dabei?</span>
           <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
@@ -1840,27 +2023,75 @@
         ${twins ? `<div style="margin-top:10px">${check('same', `Auch für „${esc(a.title)}“ an ${twins === 1 ? 'dem anderen Tag' : `den ${twins} anderen Tagen`} übernehmen (Art, Name, Teilnehmer, Uhrzeit, Löschen)`)}</div>` : ''}`,
       onOpen: (form) => {
         const el = form.elements;
+        const signal = dialog._scope.signal;
         const markAway = () => $$('[data-who-fam]', form).forEach((box) => {
           const off = !el.every?.checked && !!el.day_no.value && isAway(t, t.families.find((f) => f.id === Number(box.dataset.whoFam)), Number(el.day_no.value));
           box.classList.toggle('is-away', off); $('small span', box).hidden = !off;
         });
         markAway();
+        // --- "Art": preview icon, suggestions, and the "own category" panel ---
+        const panel = $('[data-kind-new]', form), nameIn = () => el.kind_name;
+        let prevKind = kind, iconManual = false;
+        const pickedIcon = () => $('.kind-icons__b[aria-pressed="true"]', form)?.dataset.kic;
+        const setIcon = (ic) => $$('.kind-icons__b', form).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kic === ic)));
+        const syncKind = () => {
+          const k = el.kind.value;
+          $('[data-kind-ic]', form).innerHTML = icon(kindOf(k).icon);
+          $('[data-kdel]', form).hidden = !String(k).startsWith('cat:');
+          $('[data-kdel-confirm]', form).hidden = true;
+        };
+        const applySuggest = (k) => { // suggestions follow the type as long as they were not changed by hand
+          if (!isNew) return;
+          const old = form._suggest || suggest(prevKind), next = form._suggest = suggest(k);
+          if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
+          if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
+        };
+        const openNew = () => { panel.hidden = false; iconManual = false; setIcon(iconForName('')); nameIn().value = ''; nameIn().focus(); $('[data-kdel]', form).hidden = true; };
+        const closeNew = (toKind) => { panel.hidden = true; el.kind.value = toKind; prevKind = toKind; syncKind(); applySuggest(toKind); };
+        form._suggest = null; syncKind();
         form.addEventListener('change', (e) => {
           if (e.target.name === 'day_no' || e.target.name === 'every') markAway();
-          // "Alle" and single people exclude each other; nobody ticked = everyone.
           if (e.target.name === 'people_all' || e.target.name === 'people') {
             const boxes = $$('[name="people"]', form);
             if (e.target.name === 'people_all') boxes.forEach((b) => { b.checked = false; });
             el.people_all.checked = !boxes.some((b) => b.checked);
           }
           if (e.target.name === 'every') el.day_no.disabled = e.target.checked;
-          if (e.target.name !== 'kind' || !isNew) return;
-          // Suggestions follow the type as long as they were not changed by hand.
-          const old = form._suggest || suggest(kind), next = form._suggest = suggest(e.target.value);
-          if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
-          if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
-        }, { signal: dialog._scope.signal });
-        form._suggest = null;
+          if (e.target.name === 'kind') {
+            if (el.kind.value === '__new__') { openNew(); return; }
+            prevKind = el.kind.value; syncKind(); applySuggest(el.kind.value);
+          }
+        }, { signal });
+        form.addEventListener('input', (e) => { if (e.target.name === 'kind_name' && !iconManual) setIcon(iconForName(e.target.value)); }, { signal });
+        form.addEventListener('click', async (e) => {
+          const ib = e.target.closest('.kind-icons__b');
+          if (ib) { iconManual = true; setIcon(ib.dataset.kic); return; }
+          if (e.target.closest('[data-kcancel]')) { closeNew(prevKind); return; }
+          if (e.target.closest('[data-kadd]')) {
+            const name = nameIn().value.trim();
+            if (!name) { nameIn().focus(); return; }
+            const add = e.target.closest('[data-kadd]'); add.disabled = true;
+            try {
+              const res = await api('kind.save', { trip_id: t.id, name, icon: pickedIcon() || iconForName(name) });
+              t.plan = res.plan;
+              el.kind.innerHTML = kindOpts(`cat:${res.kind_id}`);
+              closeNew(`cat:${res.kind_id}`);
+            } catch (err) { fail(err); } finally { add.disabled = false; }
+            return;
+          }
+          if (e.target.closest('[data-kdel]')) { $('[data-kdel-confirm]', form).hidden = false; return; }
+          if (e.target.closest('[data-kdel-no]')) { $('[data-kdel-confirm]', form).hidden = true; return; }
+          if (e.target.closest('[data-kdel-yes]')) {
+            const k = el.kind.value;
+            if (!String(k).startsWith('cat:')) return;
+            try {
+              const res = await api('kind.delete', { id: Number(k.slice(4)) });
+              t.plan = res.plan;
+              el.kind.innerHTML = kindOpts('other');
+              closeNew('other');
+            } catch (err) { fail(err); }
+          }
+        }, { signal });
       },
       onSubmit: async (fd) => {
         if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
@@ -1869,7 +2100,8 @@
         // Every day = every day on which at least one of the chosen people is there.
         const fams = t.families.filter((f) => crew.some((p) => p.family_id === f.id && fd.getAll('people').includes(String(p.id))));
         const days = every ? Array.from({ length: n }, (_, i) => i + 1).filter((k) => !fams.length || fams.some((f) => !isAway(t, f, k))) : [];
-        const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: fd.get('kind'), title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
+        const kindVal = fd.get('kind') === '__new__' ? (a?.kind || 'trip') : fd.get('kind'); // "new category" left open = keep a sensible type
+        const res = await api('activity.save', { ...(isNew ? { trip_id: t.id } : { id: a.id }), kind: kindVal, title: fd.get('title'), day_no: fd.get('day_no'), slot: fd.get('start_time') ? 'day' : a?.slot || 'day', start_time: fd.get('start_time'), end_time: fd.get('end_time'), bad_weather: !!fd.get('bad_weather'), notes: fd.get('notes'), same: !!fd.get('same'),
           ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}),
           ...(every ? { days } : {}) });
         t.plan = res.plan;
@@ -2035,10 +2267,18 @@
     const id = Number(m[1]);
     const tab = m[2] || 'pack';
     if (state.trip?.id === id && state.view === 'trip') {
-      if (state.tab !== tab) { state.tab = tab; closeDrawer(); renderTab(true); }
+      if (state.tab !== tab) {
+        state.tab = tab;
+        state.passOpen = false;
+        closeDrawer();
+        renderPassbar();
+        renderTab(true);
+        window.scrollTo({ top: 0 });
+      }
       return;
     }
     state.tab = tab;
+    state.passOpen = tab === 'pack';
     closeDrawer();
     try {
       const { trip } = await api('trip.get', { id });
@@ -2514,6 +2754,43 @@
 
   // ---------------------------------------------------------------- dialogs
   let dialogSubmit = null;
+  // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
+  // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
+  const CHANGELOG = [
+    { v: '2.0.0', items: [
+      'Sicherheitsprüfung und Fehlerbehebungen',
+      'Urlaubskarte einklappbar, Bereichsname beim Wechsel',
+      'Impressum, Datenschutz und Betreiber-Hinweis',
+      'Hilfeseite mit bebilderter Anleitung',
+      'Dieses Änderungsprotokoll',
+    ] },
+    { v: '1.18.0', items: ['PDF-Viewer; Korrektur beim Ablegen von Dokumenten'] },
+    { v: '1.17.0', items: ['Budget und neue Arten bei Buchungen & Tickets'] },
+    { v: '1.16.0', items: ['Urlaube kopieren und als Vorlage speichern'] },
+    { v: '1.15.0', items: ['Buchungen für alle mitreisenden Familien'] },
+    { v: '1.14.0', items: ['Eigener Reisezeitraum je Familie'] },
+    { v: '1.13.0 – 1.13.1', items: ['Teilnehmer pro Termin, auch aus allen Familien'] },
+    { v: '1.12.0', items: ['Läden und Angebote in der Einkaufsliste'] },
+    { v: '1.11.0', items: ['Zeitplan für Tag und Woche mit Drag & Drop'] },
+    { v: '1.10.0', items: ['Mehrere Dokumente, Drag & Drop, Warengruppen, Kindermenü'] },
+    { v: '1.9.0', items: ['Abschnitte je Familie in gemeinsamen Kategorien'] },
+    { v: '1.8.0', items: ['Gemeinsame Packkategorien und Besorgungsliste'] },
+    { v: '1.7.0', items: ['Gemeinsamer Urlaub mit mehreren Familien'] },
+    { v: '1.6.0 – 1.6.3', items: ['Urlaubstage-Zentrale, Jahreszeit-Vorschläge, Wischen; diverse Handy-Fixes'] },
+    { v: '1.5.0', items: ['Familien mit eigenen Urlaubsverwaltungen'] },
+    { v: '1.4.0', items: ['PIN-Anmeldung, dauerhafte Anmeldung, geschützte Notfallmappe, Looks & Mobilansicht'] },
+    { v: 'Erste Versionen', items: ['Packliste, Tagesplan, Einkauf, Aufgaben, PDF-Export, Anreise und Notfallmappe'] },
+  ];
+
+  function showChangelog() {
+    const body = `<div class="changelog">${CHANGELOG.map((c, i) => `
+      <section class="cl">
+        <h3 class="cl__v">Version ${esc(c.v)}${i === 0 ? '<span class="cl__now">aktuell</span>' : ''}</h3>
+        <ul class="cl__list">${c.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      </section>`).join('')}</div>`;
+    openDialog({ title: 'Was ist neu?', lead: 'Kurzüberblick der Änderungen je Version.', body, submitLabel: '' });
+  }
+
   function openDialog({ title, lead = '', body, submitLabel = 'Speichern', danger = null, extraFoot = '', onSubmit, onOpen, returnTo = null }) {
     dialog._returnTo = returnTo;
     dialogForm.innerHTML = `
@@ -2783,7 +3060,7 @@
       onOpen: bindPeriod,
       onSubmit: async (fd) => {
         const res = await api('share.join', { code, ...withPeriod(fd) });
-        state.trips = res.trips; state.trip = res.trip; state.tab = 'pack';
+        state.trips = res.trips; state.trip = res.trip; state.tab = 'pack'; state.passOpen = true;
         history.pushState(null, '', `#/trip/${res.trip.id}`);
         renderTrip();
         toast(`Ihr seid bei „${res.trip.name}“ dabei`, { type: 'ok' });
@@ -2922,7 +3199,7 @@
         } else {
           const [type, id] = (src?.from || '').split(':');
           const res = await api('trip.create', { ...data, family_ids: fd.getAll('family_ids').map(Number), ...(type ? { [`from_${type}`]: Number(id) } : {}) });
-          state.trips = res.trips; state.trip = res.trip;
+          state.trips = res.trips; state.trip = res.trip; state.tab = 'pack'; state.passOpen = true;
           history.pushState(null, '', `#/trip/${res.trip.id}`);
           renderTrip();
           toast(`„${res.trip.name}“ angelegt`, { type: 'ok' });
@@ -2944,6 +3221,57 @@
         toast('Urlaub gelöscht');
       } catch (err) { fail(err); }
     };
+  }
+
+  // Calendar subscription: a stable, secret .ics URL that Google/Apple poll periodically.
+  async function calendarDialog() {
+    const t = state.trip;
+    let token = t.cal_token;
+    if (!token) {
+      try { const r = await api('cal.link', { trip_id: t.id }); state.trip = t.id === state.trip?.id ? r.trip : state.trip; token = r.trip.cal_token; }
+      catch (err) { return fail(err); }
+    }
+    const urlFor = (tok) => new URL(`cal.php?trip=${t.id}&token=${tok}`, location.href).href;
+    const noDates = !t.start_date;
+    openDialog({
+      title: 'Kalender abonnieren',
+      lead: 'Essen und Unternehmungen aus dem Tagesplan landen in deinem Kalender und aktualisieren sich automatisch.',
+      submitLabel: '',
+      returnTo: '[data-action="cal-sub"]',
+      body: `
+        ${noDates ? `<div class="alert alert--info">${icon('circle-alert')}<p>Trage zuerst Abreise- und Rückreisedatum ein – sonst ist der Kalender leer, weil die Tage kein echtes Datum haben.</p></div>` : ''}
+        <div class="field"><span class="label">Abo-Adresse</span>
+          <div class="cal-url"><input type="text" id="cal-url" readonly value="${esc(urlFor(token))}">
+            <button class="btn btn--sm" type="button" data-cal-copy>${icon('copy', 'icon icon--sm')}<span>Kopieren</span></button></div>
+        </div>
+        <a class="btn btn--primary cal-open" id="cal-open" href="${esc(urlFor(token).replace(/^https?:/, 'webcal:'))}">${icon('external-link', 'icon icon--sm')}<span>Im Kalender öffnen (iPhone/Mac)</span></a>
+        <div class="cal-how">
+          <p><strong>Apple (iPhone, iPad, Mac):</strong> Auf „Im Kalender öffnen“ tippen und „Abonnieren“ bestätigen.</p>
+          <p><strong>Google Kalender:</strong> Am Rechner unter „Weitere Kalender“ → „Per URL“ die Abo-Adresse einfügen.</p>
+        </div>
+        <p class="cal-note">${icon('circle-alert', 'icon icon--xs')}<span>Jeder mit diesem Link kann euren Reiseplan sehen. Bei Bedarf <button class="link-btn" type="button" data-cal-reset>Link zurücksetzen</button> <span class="cal-confirm" hidden>– sicher? Der alte Link wird ungültig. <button class="link-btn" type="button" data-cal-yes>Ja, zurücksetzen</button> · <button class="link-btn" type="button" data-cal-no>Abbrechen</button></span></span></p>`,
+      onOpen: (d) => {
+        const sig = dialog._scope.signal;
+        const input = $('#cal-url', d), open = $('#cal-open', d);
+        $('[data-cal-copy]', d).addEventListener('click', async () => {
+          const btn = $('[data-cal-copy] span', d);
+          try { await navigator.clipboard.writeText(input.value); const o = btn.textContent; btn.textContent = 'Kopiert ✓'; setTimeout(() => { btn.textContent = o; }, 2000); }
+          catch { input.select(); window.prompt('Abo-Adresse zum Kopieren:', input.value); }
+        }, { signal: sig });
+        const confirm = $('.cal-confirm', d);
+        $('[data-cal-reset]', d).addEventListener('click', (e) => { e.target.hidden = true; confirm.hidden = false; }, { signal: sig });
+        $('[data-cal-no]', d).addEventListener('click', () => { confirm.hidden = true; $('[data-cal-reset]', d).hidden = false; }, { signal: sig });
+        $('[data-cal-yes]', d).addEventListener('click', async () => {
+          try {
+            const r = await api('cal.reset', { trip_id: t.id });
+            if (t.id === state.trip?.id) state.trip = r.trip;
+            const nu = urlFor(r.trip.cal_token);
+            input.value = nu; open.href = nu.replace(/^https?:/, 'webcal:');
+            confirm.innerHTML = '– neuer Link aktiv ✓';
+          } catch (err) { dialogError(err.message); }
+        }, { signal: sig });
+      },
+    });
   }
 
   function pdfDialog() {
@@ -3327,9 +3655,9 @@
     docsCache = documents;
     view.innerHTML = `
       <header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
-        <div class="page-head__text"><h1>Notfallmappe</h1><p>Buchungen für alle Mitreisenden, Ausweise und Krankenkasse nur für eure Familie und mit Passwort geschützt.</p></div>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Ausweise, Krankenkasse und Versicherungen – nur für eure Familie und mit Passwort geschützt. Buchungen und Tickets findet ihr beim jeweiligen Urlaub unter „Unterlagen“.</p></div>
       </header>
-      ${docSectionsHtml(documents, null)}`;
+      ${vaultDocsHtml(documents)}`;
   }
 
   const THING_SUGGEST = ['Spielzeug', 'Technik', 'Lebensmittel', 'Kleidung', 'Kulturbeutel', 'Reiseapotheke', 'Dokumente', 'Strand', 'Auto', 'Haushalt'];
@@ -3652,7 +3980,7 @@
     const users = () => d.users.map((u) => `
       <li data-uid="${u.id}">${avatar(u.display_name)}
         <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Betreiber' : ''} · ${esc(u.families || 'keine Familie')}</small></span>
-        <button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>
+        ${u.id !== state.me.id ? `<button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>` : ''}
         ${u.id === state.me.id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-act="u-del" title="Konto löschen" aria-label="Konto ${esc(u.display_name)} löschen">${icon('trash-2')}</button>`}</li>`).join('');
     const invs = () => d.invites.map((i) => `
       <li data-code="${esc(i.code)}"><span class="ic">${icon('ticket')}</span>
@@ -3827,8 +4155,12 @@
       case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
       case 'share': shareDialog(); break;
       case 'share-invite': case 'share-copy': case 'share-inv-del': case 'share-remove': case 'share-leave': shareAction(a, t); break;
+      case 'reload': location.reload(); break;
+      case 'pass-toggle': state.passOpen = !state.passOpen; renderPassbar(); break;
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
+      case 'cal-sub': calendarDialog(); break;
+      case 'go-vault': location.hash = '#/docs'; break;
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
       case 'route-calc': calcRoute(true); break;
@@ -3887,6 +4219,7 @@
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
+      case 'changelog': closeMenu(); showChangelog(); break;
       case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
       case 'meal-edit': mealDialog(t.dataset.slot); break;
       case 'plan-view': state.planView = t.dataset.view; store('pl-plan-view', state.planView); renderTab(false); showPlanDay(); $(`[data-action="plan-view"][data-view="${state.planView}"]`)?.focus({ preventScroll: true }); break;
@@ -4271,7 +4604,7 @@
       }
     } catch (err) {
       view.innerHTML = `<section class="empty"><div class="empty__art">${icon('circle-alert')}</div><h1>Das hat nicht geklappt</h1><p>${esc(err.message)}</p>
-        <div class="empty__actions"><button class="btn btn--primary" type="button" onclick="location.reload()">Erneut versuchen</button></div></section>`;
+        <div class="empty__actions"><button class="btn btn--primary" type="button" data-action="reload">Erneut versuchen</button></div></section>`;
       nav.innerHTML = '';
     }
   })();

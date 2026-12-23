@@ -22,6 +22,9 @@ function http_get_json(string $url): array
             CURLOPT_USERAGENT => $ua,
             CURLOPT_HTTPHEADER => ['Accept: application/json', 'Accept-Language: de'],
             CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_MAXREDIRS => 3,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
+            CURLOPT_REDIR_PROTOCOLS => CURLPROTO_HTTPS,
         ]);
         $body = curl_exec($ch);
         $code = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
