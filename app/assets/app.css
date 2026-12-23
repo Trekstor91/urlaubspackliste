@@ -1738,3 +1738,14 @@ button.scope-btn:hover { color: var(--ink); }
 .tt__ev.is-narrow small { display: none; }
 .crow__text .who-dots { margin-top: 3px; }
 .meal .who-dots { margin-top: 4px; }
+
+/* Termin ziehen: Anfasser an Ober- und Unterkante (nur Unternehmungen mit Uhrzeit) */
+.tt__grip { position: absolute; left: 0; right: 0; height: 9px; cursor: ns-resize; z-index: 2; touch-action: none; }
+.tt__grip--top { top: -2px; }
+.tt__grip--bottom { bottom: -2px; }
+.tt__grip::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 2px; background: var(--k); opacity: 0; transition: opacity 120ms ease; }
+.tt__grip--top::after { top: 2px; }
+.tt__grip--bottom::after { bottom: 2px; }
+.tt__ev:hover .tt__grip::after, .tt__ev.is-resizing .tt__grip::after { opacity: .6; }
+.tt__ev.is-resizing { box-shadow: var(--shadow-md); z-index: 5; cursor: ns-resize; }
+@media (hover: none) { .tt__grip { height: 15px; } .tt__grip::after { opacity: .45; width: 26px; } }

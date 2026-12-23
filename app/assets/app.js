@@ -1423,7 +1423,7 @@
     return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
       ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
       title="${esc([ttRange(it), name, dish, whoNames].filter(Boolean).join(' · '))}" aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, dish, whoNames && `mit ${whoNames}`].filter(Boolean).join(', '))}">
-      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}</button>`;
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}${timed && it.type === 'act' ? '<span class="tt__grip tt__grip--top" data-grip="top" aria-hidden="true"></span><span class="tt__grip tt__grip--bottom" data-grip="bottom" aria-hidden="true"></span>' : ''}</button>`;
   }
   function timetableHtml(t, n, day) {
     const week = planView() === 'week';
@@ -1493,8 +1493,50 @@
 
   /** Mouse: drag right away. Finger: hold briefly, then drag (so the page still scrolls). */
   function bindTimetable() {
-    let d = null, wait = null, saving = false, justDragged = 0;
+    let d = null, wait = null, saving = false, justDragged = 0, rz = null;
     const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
+    // Resize: drag an activity's top or bottom edge to change its start or end time.
+    function beginResize({ el, it, id, edge, y }) {
+      stopWait();
+      el.classList.add('is-resizing'); document.body.classList.add('is-dragging');
+      state.dragging = true;
+      rz = { el, it, id, edge, grid: el.closest('.tt__grid'), col: el.closest('.tt__col'), start: it.start, end: it.start + it.dur, cur: null };
+      resizeMove(y);
+    }
+    function resizeMove(y) {
+      if (!rz) return;
+      const { grid, col, edge } = rz;
+      const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hiCap = Math.min(1439, Number(grid.dataset.hi) * 60);
+      const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
+      const at = Math.max(lo, Math.min(hiCap, Math.round(raw / TT_SNAP) * TT_SNAP));
+      let s = rz.start, en = rz.end;
+      if (edge === 'bottom') en = Math.max(s + TT_SNAP, at);
+      else s = Math.min(en - TT_SNAP, at);
+      rz.cur = { start: s, end: en };
+      rz.el.style.setProperty('--s', (s - lo) / 60);
+      rz.el.style.setProperty('--l', (en - s) / 60);
+      const lbl = $('[data-tt-time]', rz.el);
+      if (lbl) lbl.textContent = `${toTime(s)}–${toTime(en)}`;
+    }
+    async function resizeEnd(commit) {
+      const { it, el, cur } = rz, t = state.trip;
+      document.body.classList.remove('is-dragging'); el.classList.remove('is-resizing');
+      state.dragging = false; justDragged = Date.now();
+      const changed = commit && cur && (cur.start !== it.start || cur.end !== it.start + it.dur);
+      rz = null;
+      if (!changed) { if (state.tab === 'plan') renderTab(false); return; }
+      const prev = { start_time: it.a.start_time, end_time: it.a.end_time };
+      saving = true;
+      try {
+        t.plan = (await api('activity.update', { id: it.a.id, day_no: it.day, start_time: toTime(cur.start), end_time: toTime(cur.end) })).plan;
+        toast(`„${it.title}“: ${toTime(cur.start)}–${toTime(cur.end)} Uhr`, {
+          type: 'ok', ms: 6000, actionLabel: 'Rückgängig',
+          onAction: async () => { try { t.plan = (await api('activity.update', { id: it.a.id, day_no: it.day, start_time: prev.start_time, end_time: prev.end_time })).plan; if (state.trip === t && state.tab === 'plan') renderTab(false); } catch (err) { fail(err); } },
+        });
+      } catch (err) { fail(err); }
+      saving = false;
+      if (state.tab === 'plan') renderTab(false);
+    }
     const startOf = (grid, it, y, col) => {
       const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hi = Math.min(1439, Number(grid.dataset.hi) * 60);
       const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
@@ -1575,14 +1617,17 @@
     }
     view.addEventListener('pointerdown', (e) => {
       const el = e.target.closest('[data-tt]');
-      if (!el || d || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
+      if (!el || d || rz || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
       const it = ttFind(el.dataset.tt);
       if (!it) return;
+      const grip = e.target.closest('[data-grip]');
+      if (grip && it.type === 'act' && it.start !== null) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); beginResize({ el, it, id: e.pointerId, edge: grip.dataset.grip, y: e.clientY }); return; }
       stopWait();
       const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
       if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);
     });
     window.addEventListener('pointermove', (e) => {
+      if (rz && e.pointerId === rz.id) { resizeMove(e.clientY); return; }
       if (wait && e.pointerId === wait.id) {
         const far = Math.hypot(e.clientX - wait.x, e.clientY - wait.y);
         if (wait.mouse && far > 4) begin(wait);
@@ -1592,10 +1637,10 @@
       d.x = e.clientX; d.y = e.clientY;
       place();
     });
-    window.addEventListener('pointerup', (e) => { stopWait(); if (d && e.pointerId === d.id) end(true); });
-    window.addEventListener('pointercancel', (e) => { stopWait(); if (d && e.pointerId === d.id) end(false); });
-    window.addEventListener('keydown', (e) => { if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
-    view.addEventListener('touchmove', (e) => { if (d) e.preventDefault(); }, { passive: false });
+    window.addEventListener('pointerup', (e) => { stopWait(); if (rz && e.pointerId === rz.id) { resizeEnd(true); return; } if (d && e.pointerId === d.id) end(true); });
+    window.addEventListener('pointercancel', (e) => { stopWait(); if (rz && e.pointerId === rz.id) { resizeEnd(false); return; } if (d && e.pointerId === d.id) end(false); });
+    window.addEventListener('keydown', (e) => { if (rz && e.key === 'Escape') { e.stopPropagation(); resizeEnd(false); return; } if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
+    view.addEventListener('touchmove', (e) => { if (d || rz) e.preventDefault(); }, { passive: false });
     view.addEventListener('contextmenu', (e) => { if (d || (wait && !wait.mouse)) e.preventDefault(); });
     // The click that follows a drag must not open the entry.
     view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
@@ -1612,7 +1657,7 @@
       if (!el || !dir || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
       e.preventDefault();
       const it = ttFind(el.dataset.tt);
-      if (!it || saving || d) return;
+      if (!it || saving || d || rz) return;
       const day = it.day + dir[0];
       if (day < 1 || day > planDayCount(state.trip) || (dir[0] && it.type === 'meal' && !it.m)) return;
       const start = !dir[1] ? it.start : it.start === null ? 600 : it.start + dir[1] * TT_SNAP;
