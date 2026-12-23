@@ -365,6 +365,12 @@
       <button class="passbar" type="button" id="passbar" data-action="pass-toggle" data-theme="${esc(t.theme)}" aria-controls="pass"></button>
       <article class="pass" id="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
         <div class="pass__main">
+          <div class="pass__actions">
+            <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
+            <button class="icon-btn" type="button" data-action="cal-sub" aria-label="Tagesplan im Kalender abonnieren" title="Im Kalender abonnieren">${icon('calendar-days')}</button>
+            <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
+            <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
+          </div>
           <div class="pass__top">
             <span class="chip">${icon(THEME_ICON[t.theme] || 'luggage', 'icon icon--xs')}${esc(THEME_NAME[t.theme] || 'Urlaub')}</span>
             <button class="chip chip--btn" type="button" data-action="share">${icon(isShared(t) ? 'users' : 'plus', 'icon icon--xs')}<span>${isShared(t) ? `Mit ${esc(otherFamilies(t))}` : 'Mit anderer Familie reisen'}</span></button>
@@ -381,12 +387,6 @@
           </div>
           <div id="travel">${travelHtml(t)}</div>
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
-          <div class="pass__actions">
-            <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
-            <button class="icon-btn" type="button" data-action="cal-sub" aria-label="Tagesplan im Kalender abonnieren" title="Im Kalender abonnieren">${icon('calendar-days')}</button>
-            <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
-            <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
-          </div>
           <div class="scene" aria-hidden="true">${SCENES[t.theme] || ''}</div>
         </div>
         <div class="pass__stub" id="stub"></div>
@@ -432,13 +432,42 @@
     if (k === 'docs') return (t.documents || []).length || (state.vault.unlocked ? '' : icon('lock', 'icon icon--xs'));
     return '';
   }
+  /** Phones: these areas share one button in the bottom bar and open in a small menu above it. Wide screens show them side by side. */
+  const TAB_GROUPS = [
+    { key: 'packing', label: 'Packen', icon: 'luggage', tabs: ['pack', 'common'] },
+    { key: 'errands', label: 'Erledigen', icon: 'list-todo', tabs: ['shop', 'todo'] },
+  ];
+  let openTabGroup = null;
   function tabsHtml() {
-    return tabsOf(state.trip).map(([k, l, ic]) => {
-      const n = tabCount(k);
-      return `<a class="tab" role="tab" href="${tripHash(k)}" aria-selected="${state.tab === k}" data-tab="${k}">${icon(ic)}${l}${n !== '' ? `<span class="tab__count">${n}</span>` : ''}</a>`;
+    const count = (n) => (n ? `<span class="tab__count">${n}</span>` : '');
+    const link = ([k, l, ic]) => `<a class="tab" role="tab" href="${tripHash(k)}" aria-selected="${state.tab === k}" data-tab="${k}">${icon(ic)}${l}${count(tabCount(k))}</a>`;
+    const tabs = tabsOf(state.trip);
+    return tabs.map((tab) => {
+      const g = TAB_GROUPS.find((x) => x.tabs.includes(tab[0]));
+      const members = g ? tabs.filter(([k]) => g.tabs.includes(k)) : [];
+      if (members.length < 2) return link(tab);
+      if (members[0] !== tab) return ''; // already part of its group
+      const sum = members.reduce((n, [k]) => n + Number(tabCount(k)), 0);
+      return `<div class="tabgrp" role="presentation">
+        <button class="tab tabgrp__btn" type="button" role="tab" data-tab-group="${g.key}" aria-haspopup="true" aria-expanded="${openTabGroup === g.key}" aria-controls="tabgrp-${g.key}" aria-selected="${g.tabs.includes(state.tab)}">${icon(g.icon)}<span class="tabgrp__label">${g.label}${icon('chevron-down', 'icon tabgrp__chev')}</span>${count(sum)}</button>
+        <div class="tabgrp__menu" id="tabgrp-${g.key}" role="presentation">${members.map(link).join('')}</div>
+      </div>`;
     }).join('') + `<span class="tabs__live${live.ok ? '' : ' is-off'}" id="live" title="Änderungen anderer Geräte werden automatisch übernommen"><i></i>${live.ok ? 'Live' : 'Offline'}</span>`;
   }
-  function refreshTabs() { const el = $('#tabs'); if (el) el.innerHTML = tabsHtml(); }
+  function refreshTabs() {
+    const el = $('#tabs'), html = el && tabsHtml();
+    if (!el || el.tabsHtml === html) return; // unchanged: keep focus and an open menu as they are
+    el.innerHTML = el.tabsHtml = html;
+  }
+  function setTabGroup(key) {
+    if (openTabGroup === key) return;
+    openTabGroup = key;
+    const el = $('#tabs');
+    if (!el) return;
+    if (key) el.classList.remove('is-min');
+    $$('[data-tab-group]', el).forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tabGroup === key)));
+    el.tabsHtml = tabsHtml();
+  }
 
   function renderTab(animate = false) {
     const panel = $('#tab-panel');
@@ -2811,6 +2840,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.3.0', items: [
+      'Aufgeräumte Leiste am Handy: „Packen“ (Packliste und Gemeinsam) und „Erledigen“ (Einkaufen und Aufgaben) klappen per Tipp auf',
+      'Die Knöpfe oben in der Urlaubskarte verdecken keinen Text mehr',
+    ] },
     { v: '2.2.0', items: [
       'Gemeinsame Packliste in einem eigenen Bereich „Gemeinsam“',
       'Gemeinsame Einträge „für alle“ sind erst erledigt, wenn jede Familie abgehakt hat',
@@ -4199,7 +4232,11 @@
   function closeSidebar() { appEl.classList.remove('sidebar-open'); $('.scrim').hidden = true; }
 
   // ---------------------------------------------------------------- global events
+  // pointerdown: iOS sends no click for taps on plain text or background
+  document.addEventListener('pointerdown', (e) => { if (openTabGroup && !e.target.closest('.tabgrp')) setTabGroup(null); });
   document.addEventListener('click', async (e) => {
+    const grp = e.target.closest('[data-tab-group]')?.dataset.tabGroup;
+    setTabGroup(grp && grp !== openTabGroup ? grp : null);
     const t = e.target.closest('[data-action], [data-filter]');
     if (openMenuEl && !e.target.closest('.menu') && t !== openMenuEl.trigger) closeMenu();
     if (!t) return;
@@ -4587,6 +4624,7 @@
     if (PdfViewer.isOpen) return;
     if (e.key === 'Escape') {
       if (openMenuEl) { const tr = openMenuEl.trigger; closeMenu(); tr.focus(); return; }
+      if (openTabGroup) { const b = $(`[data-tab-group="${openTabGroup}"]`); setTabGroup(null); b?.focus(); return; }
       if (dialog.open) return;
       if (drawer.classList.contains('is-open')) { closeDrawer(); return; }
       if (appEl.classList.contains('sidebar-open')) closeSidebar();
@@ -4614,7 +4652,7 @@
       requestAnimationFrame(() => {
         const y = window.scrollY, tabs = $('#tabs');
         if (tabs && matchMedia('(max-width: 860px)').matches) {
-          if (y > lastY + 6 && y > 120) tabs.classList.add('is-min');
+          if (y > lastY + 6 && y > 120) { setTabGroup(null); tabs.classList.add('is-min'); }
           else if (y < lastY - 6 || y < 60) tabs.classList.remove('is-min');
         }
         lastY = y; ticking = false;
