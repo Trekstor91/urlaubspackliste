@@ -1264,12 +1264,14 @@ try {
             trip_row($tripId);
             $name = str_in($in, 'name', 40, true, 'Der Name');
             $icon = preg_match('/^[a-z0-9-]{1,40}$/', (string) ($in['icon'] ?? '')) ? $in['icon'] : 'tag';
+            $color = preg_match('/^#[0-9a-f]{6}$/i', (string) ($in['color'] ?? '')) ? strtolower($in['color']) : null;
             if ($id) {
+                if (array_key_exists('color', $in)) q('UPDATE {activity_kinds} SET color = ? WHERE id = ? AND trip_id = ?', [$color, $id, $tripId]);
                 q('UPDATE {activity_kinds} SET name = ?, icon = ? WHERE id = ? AND trip_id = ?', [$name, $icon, $id, $tripId]);
             } else {
                 if ((int) q('SELECT COUNT(*) FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn() >= 40) throw new ApiError('Es sind schon sehr viele eigene Kategorien angelegt.');
                 $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {activity_kinds} WHERE trip_id = ?', [$tripId])->fetchColumn();
-                q('INSERT INTO {activity_kinds} (trip_id, name, icon, sort) VALUES (?,?,?,?)', [$tripId, $name, $icon, $sort]);
+                q('INSERT INTO {activity_kinds} (trip_id, name, icon, color, sort) VALUES (?,?,?,?,?)', [$tripId, $name, $icon, $color, $sort]);
                 $id = (int) db()->lastInsertId();
             }
             out(['plan' => plan_for($tripId), 'kind_id' => $id]);

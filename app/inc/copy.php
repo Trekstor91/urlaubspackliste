@@ -176,7 +176,7 @@ function insert_plan(array $plan, int $to, array $map): void
     // Own entry types ("Art"): copy them and remember old id => new "cat:<id>".
     $kindMap = [];
     foreach ($plan['kinds'] ?? [] as $k) {
-        q('INSERT INTO {activity_kinds} (trip_id, name, icon, sort) VALUES (?,?,?,?)', [$to, $k['name'], $k['icon'], count($kindMap)]);
+        q('INSERT INTO {activity_kinds} (trip_id, name, icon, color, sort) VALUES (?,?,?,?,?)', [$to, $k['name'], $k['icon'], $k['color'] ?? null, count($kindMap)]);
         $kindMap['cat:' . $k['id']] = 'cat:' . (int) db()->lastInsertId();
     }
     foreach ($plan['meals'] as $m) {

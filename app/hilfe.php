@@ -69,19 +69,24 @@ $steps = [
         ],
     ],
     [
-        'img' => 'help/04b-freizeit.png', 'icon' => 'users',
-        'title' => 'Wer hat wann frei?',
-        'lead' => 'In der Tagesansicht zeigt eine Übersicht je Teilnehmer, wann er belegt ist und wo noch Zeit frei bleibt – praktisch, um gemeinsame Lücken zu finden.',
-        'co' => [],
+        'img' => 'help/04b-personen.png', 'icon' => 'users',
+        'title' => 'Nur bestimmte Personen',
+        'lead' => 'In der Tages- und Wochenansicht lässt sich der Plan auf eine oder mehrere Personen eingrenzen.',
+        'co' => [
+            'Schalter an: Es erscheinen nur Einträge, an denen die ausgewählten Personen teilnehmen. Einträge für alle bleiben immer sichtbar.',
+            'Personen antippen – eine oder mehrere. Das Gerät merkt sich die Auswahl für diesen Urlaub.',
+        ],
     ],
     [
         'img' => 'help/04c-eintrag.png', 'icon' => 'tag',
         'title' => 'Eintrag & eigene Arten',
-        'lead' => 'Beim Planen eines Eintrags wählt ihr die Art per Dropdown – oder legt eine eigene Kategorie an.',
+        'lead' => 'Beim Planen eines Eintrags wählt ihr die Art per Dropdown – oder legt eine eigene Kategorie mit Symbol und Farbe an.',
         'co' => [
             'Art des Eintrags im Dropdown wählen.',
             'Eigene Kategorie: einfach einen Namen eingeben.',
             'Die App schlägt ein passendes Symbol vor – oder ihr wählt selbst eines aus.',
+            'Farbe aus der Palette wählen oder eine eigene mischen. Alle Einträge der Kategorie erscheinen im Tagesplan in dieser Farbe.',
+            'Speichern. Später ändern: Kategorie bei „Art“ auswählen und auf den Stift daneben tippen; der Papierkorb löscht sie.',
         ],
     ],
     [
@@ -101,7 +106,7 @@ $steps = [
         'lead' => 'Erledigungen vor der Abreise und der Check vor der Rückreise.',
         'co' => [
             'Bereich Aufgaben. Am Handy unten über „Erledigen“.',
-            'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag.',
+            'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag. Abgehaktes rückt nach oben, offene Aufgaben stehen darunter.',
             'Rückreise-Check – damit im Ferienhaus nichts liegen bleibt.',
         ],
     ],
@@ -148,7 +153,7 @@ $steps = [
     [
         'img' => 'help/12-kalender.png', 'icon' => 'calendar-days',
         'title' => 'Kalender abonnieren',
-        'lead' => 'Über das Kalender-Symbol im Urlaubskopf lässt sich der Tagesplan in Google oder Apple Kalender abonnieren – Essen und Programm erscheinen dort und aktualisieren sich automatisch.',
+        'lead' => 'Über das Kalender-Symbol im Urlaubskopf lässt sich der Tagesplan in Google oder Apple Kalender abonnieren – Essen und Programm erscheinen dort und aktualisieren sich automatisch. Kommt eine Familie später oder fährt sie früher, steht das als ganztägiger Eintrag am Tag ihrer An- oder Abreise.',
         'co' => [
             'Abo-Adresse zum Kopieren – für Google Kalender unter „Weitere Kalender“ → „Per URL“ einfügen.',
             'Auf iPhone, iPad oder Mac direkt öffnen und „Abonnieren“ bestätigen.',

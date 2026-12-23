@@ -7,7 +7,8 @@ require_once __DIR__ . '/inc/calc.php';
  * Read-only calendar subscription for a trip's day plan (iCalendar / .ics).
  * Reached without login: access is granted only by the trip's secret token in the URL
  * (cal.php?trip=<id>&token=<token>), which calendar apps (Google, Apple) poll periodically.
- * Never writes; never exposes anything but the shared day plan of that one trip.
+ * Never writes; never exposes anything but the shared day plan of that one trip and, if several
+ * families travel together, the names of those who arrive later or leave earlier.
  */
 
 $tripId = (int) ($_GET['trip'] ?? 0);
@@ -61,6 +62,23 @@ $lines[] = 'REFRESH-INTERVAL;VALUE=DURATION:PT6H';
 $place = trim((string) ($trip['destination'] ?? ''));
 
 if ($start) {
+    // Families with their own dates: an all-day entry on the day they arrive or leave.
+    foreach (trip_families($tripId) as $f) {
+        foreach ([['own_start', 'arrive', 'kommt heute an'], ['own_end', 'leave', 'fährt heute ab']] as [$field, $key, $text]) {
+            if (!$f[$field]) continue;
+            $d = new DateTimeImmutable($f[$field]);
+            $lines[] = 'BEGIN:VEVENT';
+            $add('UID', 'family-' . $key . '-' . $tripId . '-' . $f['id'] . '@' . $host);
+            $add('DTSTAMP', $stamp);
+            $lines[] = 'DTSTART;VALUE=DATE:' . $d->format('Ymd');
+            $lines[] = 'DTEND;VALUE=DATE:' . $d->modify('+1 day')->format('Ymd');
+            $add('SUMMARY', $esc($f['name'] . ' ' . $text));
+            $add('DESCRIPTION', $esc($key === 'arrive' ? 'Kommt später als der gemeinsame Reisebeginn.' : 'Fährt früher als die gemeinsame Rückreise.'));
+            if ($place !== '') $add('LOCATION', $esc($place));
+            $lines[] = 'TRANSP:TRANSPARENT';
+            $lines[] = 'END:VEVENT';
+        }
+    }
     foreach (q('SELECT * FROM {meals} WHERE trip_id = ? AND day_no >= 1 ORDER BY day_no, id', [$tripId])->fetchAll() as $m) {
         $dayNo = (int) $m['day_no'];
         if ($days && $dayNo > $days) continue;
