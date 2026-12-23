@@ -384,6 +384,7 @@ function plan_for(int $tripId): array
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
             'kids_title' => $r['kids_title'], 'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'], 'time' => hm($r['meal_time']),
+            'duration' => $r['duration'] !== null ? (int) $r['duration'] : null,
             'people' => $mealPeople[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
@@ -1050,8 +1051,14 @@ try {
             $day = day_in($in, false);
             $slot = in_array($in['slot'] ?? '', MEAL_SLOTS, true) ? $in['slot'] : throw new ApiError('Unbekannte Mahlzeit.');
             $time = time_in($in, 'time');
+            $hasDur = array_key_exists('duration', $in);
+            $dur = $hasDur && $in['duration'] !== null ? max(15, min(600, (int) $in['duration'])) : null; // own meal length, 15 min … 10 h; null = back to default
             if ($time !== null) {
-                q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time)', [$tripId, $day, $slot, $time]);
+                if ($hasDur) {
+                    q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, duration) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time), duration = VALUES(duration)', [$tripId, $day, $slot, $time, $dur]);
+                } else {
+                    q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE meal_time = VALUES(meal_time)', [$tripId, $day, $slot, $time]);
+                }
             } else {
                 q('UPDATE {meals} SET meal_time = NULL WHERE trip_id = ? AND day_no = ? AND slot = ?', [$tripId, $day, $slot]);
                 q("DELETE FROM {meals} WHERE trip_id = ? AND day_no = ? AND slot = ? AND title = '' AND kids_title IS NULL AND COALESCE(notes, '') = '' AND eat_out = 0

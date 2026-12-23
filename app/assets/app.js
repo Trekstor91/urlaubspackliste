@@ -1401,7 +1401,7 @@
     const meals = Object.entries(MEAL_PLAN).map(([slot, [label, at, dur]]) => {
       const m = p.meals.find((x) => x.day_no === day && x.slot === slot);
       if (!m && !hints) return null;
-      return { key: `meal-${day}-${slot}`, type: 'meal', day, slot, m, label, title: m?.title || (m?.eat_out ? 'Auswärts essen' : ''), icon: MEAL_SLOT[slot][1], start: toMin(m?.time || at), dur, fixed: !!m?.time };
+      return { key: `meal-${day}-${slot}`, type: 'meal', day, slot, m, label, title: m?.title || (m?.eat_out ? 'Auswärts essen' : ''), icon: MEAL_SLOT[slot][1], start: toMin(m?.time || at), dur: m?.duration ?? dur, fixed: !!m?.time };
     }).filter(Boolean);
     const acts = p.activities.filter((a) => a.day_no === day).map((a) => {
       const start = a.start_time ? toMin(a.start_time) : null;
@@ -1442,7 +1442,7 @@
     return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
       ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
       title="${esc([ttRange(it), name, dish, whoNames].filter(Boolean).join(' · '))}" aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, dish, whoNames && `mit ${whoNames}`].filter(Boolean).join(', '))}">
-      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}${timed && it.type === 'act' ? '<span class="tt__grip tt__grip--top" data-grip="top" aria-hidden="true"></span><span class="tt__grip tt__grip--bottom" data-grip="bottom" aria-hidden="true"></span>' : ''}</button>`;
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}${timed && (it.type === 'act' || it.m) ? '<span class="tt__grip tt__grip--top" data-ttgrip="top" aria-hidden="true"></span><span class="tt__grip tt__grip--bottom" data-ttgrip="bottom" aria-hidden="true"></span>' : ''}</button>`;
   }
   function timetableHtml(t, n, day) {
     const week = planView() === 'week';
@@ -1585,13 +1585,19 @@
       const changed = commit && cur && (cur.start !== it.start || cur.end !== it.start + it.dur);
       rz = null;
       if (!changed) { if (state.tab === 'plan') renderTab(false); return; }
-      const prev = { start_time: it.a.start_time, end_time: it.a.end_time };
+      const isAct = it.type === 'act', name = isAct ? it.title : it.label;
+      // Meals keep a start time and an own length; activities keep start and end.
+      const save = (v) => isAct
+        ? api('activity.update', { id: it.a.id, day_no: it.day, start_time: v.start, end_time: v.end })
+        : api('meal.time', { trip_id: t.id, day_no: it.day, slot: it.slot, time: v.start, duration: v.dur });
+      const prev = isAct ? { start: it.a.start_time, end: it.a.end_time } : { start: it.m?.time ?? null, dur: it.m?.duration ?? null };
+      const next = isAct ? { start: toTime(cur.start), end: toTime(cur.end) } : { start: toTime(cur.start), dur: cur.end - cur.start };
       saving = true;
       try {
-        t.plan = (await api('activity.update', { id: it.a.id, day_no: it.day, start_time: toTime(cur.start), end_time: toTime(cur.end) })).plan;
-        toast(`„${it.title}“: ${toTime(cur.start)}–${toTime(cur.end)} Uhr`, {
+        t.plan = (await save(next)).plan;
+        toast(`„${name}“: ${toTime(cur.start)}–${toTime(cur.end)} Uhr`, {
           type: 'ok', ms: 6000, actionLabel: 'Rückgängig',
-          onAction: async () => { try { t.plan = (await api('activity.update', { id: it.a.id, day_no: it.day, start_time: prev.start_time, end_time: prev.end_time })).plan; if (state.trip === t && state.tab === 'plan') renderTab(false); } catch (err) { fail(err); } },
+          onAction: async () => { try { t.plan = (await save(prev)).plan; if (state.trip === t && state.tab === 'plan') renderTab(false); } catch (err) { fail(err); } },
         });
       } catch (err) { fail(err); }
       saving = false;
@@ -1680,8 +1686,8 @@
       if (!el || d || rz || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
       const it = ttFind(el.dataset.tt);
       if (!it) return;
-      const grip = e.target.closest('[data-grip]');
-      if (grip && it.type === 'act' && it.start !== null) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); beginResize({ el, it, id: e.pointerId, edge: grip.dataset.grip, y: e.clientY }); return; }
+      const grip = e.target.closest('[data-ttgrip]');
+      if (grip && (it.type === 'act' || it.m) && it.start !== null) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); beginResize({ el, it, id: e.pointerId, edge: grip.dataset.ttgrip, y: e.clientY }); return; }
       stopWait();
       const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
       if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);

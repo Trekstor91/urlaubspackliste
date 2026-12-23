@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 24;
+const SCHEMA_VERSION = 25;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -453,6 +453,10 @@ function migrations(string $prefix): array
                 INDEX (trip_id),
                 CONSTRAINT {$p('fk_ak_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        25 => [
+            // Own length of a meal in the schedule (minutes); NULL = the slot's suggested default.
+            "ALTER TABLE {$p('meals')} ADD COLUMN duration SMALLINT UNSIGNED NULL DEFAULT NULL AFTER meal_time",
         ],
     ];
 }

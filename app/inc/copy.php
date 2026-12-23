@@ -43,7 +43,7 @@ function plan_snapshot(int $tripId): array
     return [
         'stores' => array_column(stores_for($tripId), 'name'),
         'shop' => $shop(null),
-        'meals' => array_map(fn($m) => array_intersect_key($m, array_flip(['day_no', 'slot', 'meal_time', 'title', 'kids_title', 'notes', 'eat_out']))
+        'meals' => array_map(fn($m) => array_intersect_key($m, array_flip(['day_no', 'slot', 'meal_time', 'duration', 'title', 'kids_title', 'notes', 'eat_out']))
             + ['shop' => $shop((int) $m['id']), 'people' => array_map(fn($p) => ['id' => $p, 'family' => $familyOf[$p] ?? null], $mealPeople[(int) $m['id']] ?? [])],
             q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, id', [$tripId])->fetchAll()),
         'activities' => array_map(fn($a) => array_intersect_key($a, array_flip(['day_no', 'slot', 'kind', 'start_time', 'end_time', 'title', 'notes', 'bad_weather', 'sort']))
@@ -181,8 +181,8 @@ function insert_plan(array $plan, int $to, array $map): void
     }
     foreach ($plan['meals'] as $m) {
         if ($days && $m['day_no'] > $days) continue; // the new trip is shorter
-        q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?)',
-            [$to, $m['day_no'], $m['slot'], $m['meal_time'], $m['title'], $m['kids_title'], $m['notes'], $m['eat_out']]);
+        q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, duration, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?,?)',
+            [$to, $m['day_no'], $m['slot'], $m['meal_time'], $m['duration'] ?? null, $m['title'], $m['kids_title'], $m['notes'], $m['eat_out']]);
         $mealId = (int) db()->lastInsertId();
         $shop($m['shop'], $mealId);
         $mpeople = array_map(fn($p) => $p['id'] > 0 ? $map[$p['id']] ?? 0 : $p['id'], $m['people'] ?? []);
