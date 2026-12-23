@@ -16,7 +16,7 @@
 
   const state = {
     me: null, trips: [], trip: null, themes: [], icons: [],
-    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, docOpen: [], view: null, routeLoading: null, tab: 'pack', weather: null, weatherFor: null, weatherLoading: null,
+    filter: 'all', search: '', itemId: null, loading: false, docKinds: {}, docOpen: [], view: null, routeLoading: null, tab: 'pack', passOpen: true, weather: null, weatherFor: null, weatherLoading: null,
     vault: { set: false, unlocked: false, until: null, locked_for: 0 },
   };
 
@@ -349,7 +349,8 @@
     const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset;
 
     view.innerHTML = `
-      <article class="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
+      <button class="passbar" type="button" id="passbar" data-action="pass-toggle" data-theme="${esc(t.theme)}" aria-controls="pass"></button>
+      <article class="pass" id="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
         <div class="pass__main">
           <div class="pass__top">
             <span class="chip">${icon(THEME_ICON[t.theme] || 'luggage', 'icon icon--xs')}${esc(THEME_NAME[t.theme] || 'Urlaub')}</span>
@@ -378,11 +379,28 @@
       </article>
 
       <nav class="tabs" role="tablist" aria-label="Bereiche" id="tabs">${tabsHtml()}</nav>
-      <div id="tab-panel" class="tab-panel" role="tabpanel"></div>`;
+      <h2 class="area-head" id="area-head"></h2>
+      <div id="tab-panel" class="tab-panel" role="tabpanel" aria-labelledby="area-head"></div>`;
     renderStub(false);
     renderTab(animate);
     renderNav();
     if (focused) $(`[data-add-cat="${focused.addCat}"][data-add-fam="${focused.addFam}"] input`)?.focus();
+  }
+
+  /** Trip card: open when a trip is opened, a one-line summary inside the areas. */
+  function renderPassbar() {
+    const bar = $('#passbar'), t = state.trip;
+    if (!bar || !t) return;
+    const open = state.passOpen, cd = countdown(fam(t)), pct = `${tripStats(t).pct} % gepackt`;
+    $('#pass').hidden = !open;
+    bar.classList.toggle('is-open', open);
+    bar.setAttribute('aria-expanded', String(open));
+    bar.innerHTML = (open
+      ? '<span class="passbar__text"><small>Urlaubsübersicht einklappen</small></span>'
+      : `<span class="passbar__icon">${icon(THEME_ICON[t.theme] || 'luggage')}</span>
+        <span class="passbar__text"><strong class="passbar__wide">${esc(t.name)}</strong><strong class="passbar__slim num">${cd ? `${esc(cd.text)} · ` : ''}${pct}</strong>
+          <small class="num">${esc(dateRange(fam(t)))}<span class="passbar__wide"> · ${pct}</span></small></span>
+        ${cd ? `<span class="chip passbar__wide ${cd.tone ? 'chip--' + cd.tone : ''}">${esc(cd.text)}</span>` : ''}`) + icon('chevron-down', 'icon icon--sm passbar__chev');
   }
 
   const TABS = [
@@ -409,6 +427,8 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
+    const [, label, ic] = TABS.find(([k]) => k === state.tab);
+    $('#area-head').innerHTML = `${icon(ic)}${label}`;
     if (state.tab === 'plan') {
       const at = ['.daystrip', '.tt__scroll'].map((q) => $(q, panel)?.scrollLeft);
       panel.innerHTML = scopeHtml(true, 'Den Tagesplan mit Essen und allen Terminen macht ihr mit allen Familien zusammen.') + planHtml();
@@ -475,6 +495,7 @@
   function renderStub(celebrateIfDone) {
     const stub = $('#stub');
     if (!stub || !state.trip) return;
+    renderPassbar();
     const st = tripStats(state.trip);
     const done = st.total > 0 && st.packed === st.total;
     const prevDone = stub.dataset.done === '1';
@@ -2035,10 +2056,18 @@
     const id = Number(m[1]);
     const tab = m[2] || 'pack';
     if (state.trip?.id === id && state.view === 'trip') {
-      if (state.tab !== tab) { state.tab = tab; closeDrawer(); renderTab(true); }
+      if (state.tab !== tab) {
+        state.tab = tab;
+        state.passOpen = false;
+        closeDrawer();
+        renderPassbar();
+        renderTab(true);
+        window.scrollTo({ top: 0 });
+      }
       return;
     }
     state.tab = tab;
+    state.passOpen = tab === 'pack';
     closeDrawer();
     try {
       const { trip } = await api('trip.get', { id });
@@ -2783,7 +2812,7 @@
       onOpen: bindPeriod,
       onSubmit: async (fd) => {
         const res = await api('share.join', { code, ...withPeriod(fd) });
-        state.trips = res.trips; state.trip = res.trip; state.tab = 'pack';
+        state.trips = res.trips; state.trip = res.trip; state.tab = 'pack'; state.passOpen = true;
         history.pushState(null, '', `#/trip/${res.trip.id}`);
         renderTrip();
         toast(`Ihr seid bei „${res.trip.name}“ dabei`, { type: 'ok' });
@@ -2922,7 +2951,7 @@
         } else {
           const [type, id] = (src?.from || '').split(':');
           const res = await api('trip.create', { ...data, family_ids: fd.getAll('family_ids').map(Number), ...(type ? { [`from_${type}`]: Number(id) } : {}) });
-          state.trips = res.trips; state.trip = res.trip;
+          state.trips = res.trips; state.trip = res.trip; state.tab = 'pack'; state.passOpen = true;
           history.pushState(null, '', `#/trip/${res.trip.id}`);
           renderTrip();
           toast(`„${res.trip.name}“ angelegt`, { type: 'ok' });
@@ -3827,6 +3856,7 @@
       case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
       case 'share': shareDialog(); break;
       case 'share-invite': case 'share-copy': case 'share-inv-del': case 'share-remove': case 'share-leave': shareAction(a, t); break;
+      case 'pass-toggle': state.passOpen = !state.passOpen; renderPassbar(); break;
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
       case 'days': changeDays(Number(t.dataset.delta)); break;

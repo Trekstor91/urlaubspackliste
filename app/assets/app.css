@@ -1660,3 +1660,29 @@ button.scope-btn:hover { color: var(--ink); }
   .pdfv__zoom { min-height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) { .pdfv__spin { animation-duration: 3s; } }
+
+/* Trip card collapsed to a summary line, plus the title of the open area */
+.pass[hidden] { display: none; }
+.passbar {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 8px 16px 8px 10px; text-align: left; color: var(--ink); cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm);
+  background: linear-gradient(100deg, var(--surface) 35%, color-mix(in oklch, var(--t2) 28%, var(--surface)));
+}
+.passbar:hover { border-color: var(--line-strong); }
+.passbar__icon { flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: color-mix(in oklch, var(--t1) 22%, var(--surface)); }
+.passbar__text { flex: 1; min-width: 0; display: grid; }
+.passbar__text strong, .passbar__text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.passbar__text strong { font: 680 16px var(--font-display); }
+.passbar__text small { font-size: 13px; color: var(--ink-2); }
+.passbar .chip { flex: none; }
+.passbar__chev { flex: none; color: var(--ink-3); transition: rotate 200ms var(--ease-out); }
+.passbar.is-open { min-height: 44px; margin-bottom: 8px; padding: 6px 16px; background: var(--surface); }
+.passbar.is-open .passbar__chev { rotate: 180deg; }
+.area-head { display: flex; align-items: center; gap: 12px; margin: 26px 0 14px; font-size: 30px; font-weight: 760; letter-spacing: -0.025em; }
+.area-head .icon { width: 28px; height: 28px; color: var(--accent); }
+/* Phones: the bar at the top already shows the name of the trip */
+.passbar__slim { display: none; }
+@media (max-width: 860px) { .passbar .passbar__wide { display: none; } .passbar .passbar__slim { display: block; } }
+@media (max-width: 860px) { .area-head { margin: 20px 0 10px; font-size: 27px; } }
+@media (prefers-reduced-motion: reduce) { .passbar__chev { transition: none; } }
+@media print { .passbar { display: none; } }
