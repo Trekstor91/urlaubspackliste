@@ -2840,6 +2840,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.3.0', items: [
+      'Aufgeräumte Leiste am Handy: „Packen“ (Packliste und Gemeinsam) und „Erledigen“ (Einkaufen und Aufgaben) klappen per Tipp auf',
+      'Die Knöpfe oben in der Urlaubskarte verdecken keinen Text mehr',
+    ] },
     { v: '2.2.0', items: [
       'Gemeinsame Packliste in einem eigenen Bereich „Gemeinsam“',
       'Gemeinsame Einträge „für alle“ sind erst erledigt, wenn jede Familie abgehakt hat',
