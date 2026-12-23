@@ -2868,6 +2868,12 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.4.0', items: [
+      'Abgehakte Aufgaben rücken nach oben, die offenen stehen gesammelt darunter',
+      'Tagesplan: Der Schalter „Nur bestimmte Personen“ zeigt nur Einträge, an denen die Auswahl teilnimmt. Er ersetzt die Übersicht „Wer hat wann frei?“',
+      'Eigene Kategorien im Tagesplan lassen sich bearbeiten und haben eine Farbe – aus der Palette oder selbst gemischt',
+      'Kalender-Abo: zeigt, welche Familie später kommt oder früher fährt',
+    ] },
     { v: '2.3.0', items: [
       'Aufgeräumte Leiste am Handy: „Packen“ (Packliste und Gemeinsam) und „Erledigen“ (Einkaufen und Aufgaben) klappen per Tipp auf',
       'Die Knöpfe oben in der Urlaubskarte verdecken keinen Text mehr',
