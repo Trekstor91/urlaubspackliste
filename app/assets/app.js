@@ -3316,7 +3316,7 @@
     const noDates = !t.start_date;
     openDialog({
       title: 'Kalender abonnieren',
-      lead: 'Essen und Unternehmungen aus dem Tagesplan landen in deinem Kalender und aktualisieren sich automatisch.',
+      lead: `Essen und Unternehmungen aus dem Tagesplan landen in deinem Kalender und aktualisieren sich automatisch.${isShared(t) ? ' Kommt eine Familie später oder fährt sie früher, steht das am jeweiligen Tag.' : ''}`,
       submitLabel: '',
       returnTo: '[data-action="cal-sub"]',
       body: `
@@ -3330,7 +3330,7 @@
           <p><strong>Apple (iPhone, iPad, Mac):</strong> Auf „Im Kalender öffnen“ tippen und „Abonnieren“ bestätigen.</p>
           <p><strong>Google Kalender:</strong> Am Rechner unter „Weitere Kalender“ → „Per URL“ die Abo-Adresse einfügen.</p>
         </div>
-        <p class="cal-note">${icon('circle-alert', 'icon icon--xs')}<span>Jeder mit diesem Link kann euren Reiseplan sehen. Bei Bedarf <button class="link-btn" type="button" data-cal-reset>Link zurücksetzen</button> <span class="cal-confirm" hidden>– sicher? Der alte Link wird ungültig. <button class="link-btn" type="button" data-cal-yes>Ja, zurücksetzen</button> · <button class="link-btn" type="button" data-cal-no>Abbrechen</button></span></span></p>`,
+        <p class="cal-note">${icon('circle-alert', 'icon icon--xs')}<span>Jeder mit diesem Link kann euren Reiseplan sehen${isShared(t) ? ', auch welche Familie wann an- oder abreist' : ''}. Bei Bedarf <button class="link-btn" type="button" data-cal-reset>Link zurücksetzen</button> <span class="cal-confirm" hidden>– sicher? Der alte Link wird ungültig. <button class="link-btn" type="button" data-cal-yes>Ja, zurücksetzen</button> · <button class="link-btn" type="button" data-cal-no>Abbrechen</button></span></span></p>`,
       onOpen: (d) => {
         const sig = dialog._scope.signal;
         const input = $('#cal-url', d), open = $('#cal-open', d);

@@ -151,7 +151,7 @@ $steps = [
     [
         'img' => 'help/12-kalender.png', 'icon' => 'calendar-days',
         'title' => 'Kalender abonnieren',
-        'lead' => 'Über das Kalender-Symbol im Urlaubskopf lässt sich der Tagesplan in Google oder Apple Kalender abonnieren – Essen und Programm erscheinen dort und aktualisieren sich automatisch.',
+        'lead' => 'Über das Kalender-Symbol im Urlaubskopf lässt sich der Tagesplan in Google oder Apple Kalender abonnieren – Essen und Programm erscheinen dort und aktualisieren sich automatisch. Kommt eine Familie später oder fährt sie früher, steht das als ganztägiger Eintrag am Tag ihrer An- oder Abreise.',
         'co' => [
             'Abo-Adresse zum Kopieren – für Google Kalender unter „Weitere Kalender“ → „Per URL“ einfügen.',
             'Auf iPhone, iPad oder Mac direkt öffnen und „Abonnieren“ bestätigen.',
