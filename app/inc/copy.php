@@ -37,12 +37,14 @@ function plan_snapshot(int $tripId): array
 {
     $familyOf = array_column(trip_people($tripId), 'family_id', 'id');
     $people = activity_people($tripId);
+    $mealPeople = meal_people($tripId);
     $shop = fn(?int $mealId) => array_map(fn($s) => ['text' => $s['text'], 'kids' => (int) $s['kids'], 'dept' => $s['dept'], 'store' => $s['store'], 'sort' => (int) $s['sort']],
         q('SELECT s.*, st.name AS store FROM {local_shop} s LEFT JOIN {stores} st ON st.id = s.store_id WHERE s.trip_id = ? AND s.meal_id <=> ? ORDER BY s.sort, s.id', [$tripId, $mealId])->fetchAll());
     return [
         'stores' => array_column(stores_for($tripId), 'name'),
         'shop' => $shop(null),
-        'meals' => array_map(fn($m) => array_intersect_key($m, array_flip(['day_no', 'slot', 'meal_time', 'title', 'kids_title', 'notes', 'eat_out'])) + ['shop' => $shop((int) $m['id'])],
+        'meals' => array_map(fn($m) => array_intersect_key($m, array_flip(['day_no', 'slot', 'meal_time', 'title', 'kids_title', 'notes', 'eat_out']))
+            + ['shop' => $shop((int) $m['id']), 'people' => array_map(fn($p) => ['id' => $p, 'family' => $familyOf[$p] ?? null], $mealPeople[(int) $m['id']] ?? [])],
             q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, id', [$tripId])->fetchAll()),
         'activities' => array_map(fn($a) => array_intersect_key($a, array_flip(['day_no', 'slot', 'kind', 'start_time', 'end_time', 'title', 'notes', 'bad_weather', 'sort']))
             + ['people' => array_map(fn($p) => ['id' => $p, 'family' => $familyOf[$p] ?? null], $people[(int) $a['id']] ?? [])],
@@ -91,6 +93,13 @@ function limit_snapshot(array $snap, int $fid, array $others, bool $withPlan): a
             if ($a['people'] || !$had) $acts[] = $a;
         }
         $snap['plan']['activities'] = $acts;
+        $meals = [];
+        foreach ($snap['plan']['meals'] as $m) {
+            $had = count($m['people']);
+            $m['people'] = array_values(array_filter($m['people'], fn($p) => in_array($p['family'], $in, true)));
+            if ($m['people'] || !$had) $meals[] = $m;
+        }
+        $snap['plan']['meals'] = $meals;
     }
     return $snap;
 }
@@ -162,13 +171,16 @@ function insert_plan(array $plan, int $to, array $map): void
         }
     };
     $shop($plan['shop'], null);
+    $known = array_column(trip_people($to), 'id');
     foreach ($plan['meals'] as $m) {
         if ($days && $m['day_no'] > $days) continue; // the new trip is shorter
         q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?)',
             [$to, $m['day_no'], $m['slot'], $m['meal_time'], $m['title'], $m['kids_title'], $m['notes'], $m['eat_out']]);
-        $shop($m['shop'], (int) db()->lastInsertId());
+        $mealId = (int) db()->lastInsertId();
+        $shop($m['shop'], $mealId);
+        $mpeople = array_map(fn($p) => $p['id'] > 0 ? $map[$p['id']] ?? 0 : $p['id'], $m['people'] ?? []);
+        set_meal_people($mealId, array_values(array_unique(array_intersect($mpeople, $known))));
     }
-    $known = array_column(trip_people($to), 'id');
     $kept = array_fill_keys(array_column(array_filter($plan['activities'], fn($a) => !$days || $a['day_no'] <= $days), 'title'), true);
     foreach ($plan['activities'] as $a) {
         if ($days && $a['day_no'] > $days) {

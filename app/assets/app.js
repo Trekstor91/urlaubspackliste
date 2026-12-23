@@ -1301,6 +1301,8 @@
   };
   /** Names of those taking part in an entry, '' = everyone. */
   const actWho = (a) => (a.people?.length ? people().filter((p) => a.people.includes(p.id)).map((p) => p.name).join(', ') : '');
+  // Participants as round icons (no subset = everyone, nothing shown). Used consistently in lists and the time grid.
+  const whoDots = (ids) => { const c = ids?.length ? people().filter((p) => ids.includes(p.id)) : []; return c.length ? `<span class="who-dots" title="${esc(c.map((p) => p.name).join(', '))}">${c.map((p) => avatar(p.name, 'avatar--xs')).join('')}</span>` : ''; };
   const kidsLabel = (m) => `Kinder: ${m.kids_title || 'eigenes Menü'}`;
   const ACT_SLOT = { day: ['Ganztags', 'calendar'], ...MEAL_SLOT };
   const isoD = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -1351,7 +1353,7 @@
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
       <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
         ${when ? `<span class="time-chip">${icon('clock', 'icon icon--xs')}${esc(when)}</span>` : ''}
-        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong><small>${[actWho(a), a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean).map(esc).join(' · ')}</small></button>
+        <strong>${a.kind !== 'trip' && !idea ? icon(kindIcon(a), 'icon icon--sm crow__kind') : ''}${esc(a.title)}</strong>${whoDots(a.people)}${(() => { const s = [a.bad_weather ? 'auch bei Regen' : '', a.notes || ''].filter(Boolean); return s.length ? `<small>${s.map(esc).join(' · ')}</small>` : ''; })()}</button>
       ${idea && n ? `<span class="crow__side"><select class="mini-select" data-change="act-day" aria-label="${esc(a.title)} einem Tag zuweisen"><option value="">Tag wählen …</option>${Array.from({ length: n }, (_, i) => `<option value="${i + 1}">${esc(dayLabel(t, i + 1))}</option>`).join('')}</select></span>` : ''}
     </li>`;
   }
@@ -1409,16 +1411,19 @@
   function ttEvent(it, lo) {
     const kind = it.type === 'meal' ? 'meal' : it.a.kind;
     const name = it.type === 'meal' ? it.label : it.title;
-    const sub = it.type === 'meal' ? it.title : actWho(it.a);
+    const dish = it.type === 'meal' ? it.title : ''; // meals: the dish name under the slot name
+    // Participants as round icons under the name – the same for meals and activities. No subset = everyone (nothing shown).
+    const partIds = it.type === 'meal' ? (it.m?.people || []) : (it.a.people || []);
+    const crew = partIds.length ? people().filter((p) => partIds.includes(p.id)) : [];
+    const whoAv = crew.map((p) => avatar(p.name, 'avatar--xs')).join('');
+    const whoNames = crew.map((p) => p.name).join(', ');
     const timed = it.start !== null;
     const len = Math.max(30, it.dur);
-    // Side by side in the week there is no room for names and time: initials instead, the grid shows the time.
     const narrow = timed && it.cols > 1 && planView() === 'week';
-    const who = narrow && it.type === 'act' && sub ? people().filter((p) => it.a.people.includes(p.id)).map((p) => avatar(p.name, 'avatar--xs')).join('') : '';
     return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
       ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
-      ${narrow ? `title="${esc([ttRange(it), name, sub].filter(Boolean).join(' · '))}"` : ''} aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, sub].filter(Boolean).join(', '))}">
-      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}${who}</span><strong>${escBreak(name)}</strong>${sub && !who ? `<small>${escBreak(sub)}</small>` : ''}</button>`;
+      title="${esc([ttRange(it), name, dish, whoNames].filter(Boolean).join(' · '))}" aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, dish, whoNames && `mit ${whoNames}`].filter(Boolean).join(', '))}">
+      <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}</button>`;
   }
   function timetableHtml(t, n, day) {
     const week = planView() === 'week';
@@ -1675,6 +1680,7 @@
               <strong>${m ? escBreak(m.title || (m.eat_out ? 'Auswärts essen' : 'Gericht noch offen')) : 'Noch nichts geplant'}</strong>
               ${m && m.kids_title != null ? `<span class="meal__kids">${icon('baby', 'icon icon--xs')}<span>${escBreak(kidsLabel(m))}</span></span>` : ''}
               <small>${m ? [m.eat_out ? 'auswärts' : '', ing.length ? `${ing.length} Zutat${ing.length === 1 ? '' : 'en'}${ing.every((s) => s.bought) ? ' · alles gekauft' : ''}` : ''].filter(Boolean).join(' · ') : '+ Gericht eintragen'}</small>
+              ${m ? whoDots(m.people) : ''}
             </button>`;
           }).join('')}</div>
           ${meals.length ? '<p class="field__hint" style="margin-top:6px">Verschieben: Gericht antippen und Tag oder Mahlzeit ändern.<span class="mouse-only"> Mit der Maus geht es auch per Ziehen, auf ein anderes Feld oder oben auf einen Tag.</span></p>' : ''}
@@ -1767,6 +1773,9 @@
     const m = plan().meals.find((x) => x.day_no === day && x.slot === slot);
     const ingText = (kids) => (m ? plan().shop.filter((s) => s.meal_id === m.id && s.kids === kids).map((s) => s.text).join('\n') : '');
     const kids = m?.kids_title != null;
+    const crew = people(t);
+    const chosen = crew.filter((p) => m?.people?.includes(p.id)).map((p) => p.id);
+    const whoChip = (p) => `<label><input type="checkbox" name="people" value="${p.id}" ${chosen.includes(p.id) ? 'checked' : ''}><span>${esc(p.name)}</span></label>`;
     openDialog({
       title: `${MEAL_SLOT[slot][0]} · ${dayLabel(t, day, true)}`,
       returnTo: fromGrid ? `[data-tt="meal-${day}-${slot}"]` : `[data-action="meal-edit"][data-slot="${slot}"]`,
@@ -1784,6 +1793,9 @@
           <div class="field"><label for="m-time">Uhrzeit</label><input id="m-time" name="time" type="time" value="${esc(m?.time || (m ? '' : MEAL_PLAN[slot][1]))}"></div>
         </div>
         <label class="check-row"><input type="checkbox" name="eat_out" value="1" ${m?.eat_out ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span><span>Auswärts essen (Restaurant, Imbiss, Café)</span></label>
+        ${crew.length > 1 ? `<div class="field" role="group" aria-labelledby="m-who" style="margin-top:14px"><span class="label" id="m-who">Wer isst mit?</span>
+          <div class="chip-radio"><label><input type="checkbox" name="people_all" value="1" ${chosen.length ? '' : 'checked'}><span>${icon('users')}Alle</span></label>${isShared(t) ? '' : crew.map(whoChip).join('')}</div>
+          ${isShared(t) ? t.families.map((f) => { const own = crew.filter((p) => p.family_id === f.id); return own.length ? `<div class="who-fam" data-who-fam="${f.id}"><small>${esc(f.name)}</small><div class="chip-radio">${own.map(whoChip).join('')}</div></div>` : ''; }).join('') : ''}</div>` : ''}
         <div class="field" style="margin-top:14px"><label for="m-ing">Zutaten – eine pro Zeile</label><textarea id="m-ing" name="ingredients" rows="5" placeholder="500 g Spaghetti&#10;Tomatensoße&#10;Parmesan">${esc(ingText(false))}</textarea></div>
         <div class="field"><label class="switch"><input type="checkbox" name="kids" value="1" ${kids ? 'checked' : ''}><i></i>Separates Kindermenü</label></div>
         <div data-kids ${kids ? '' : 'hidden'}>
@@ -1796,6 +1808,12 @@
           if (e.target.name === 'kids') {
             $('[data-kids]', form).hidden = !e.target.checked;
             if (e.target.checked) $('#m-kids', form).focus();
+          }
+          // "Alle" and single people exclude each other; nobody ticked = everyone.
+          if (e.target.name === 'people_all' || e.target.name === 'people') {
+            const boxes = $$('[name="people"]', form);
+            if (e.target.name === 'people_all') boxes.forEach((b) => { b.checked = false; });
+            form.elements.people_all.checked = !boxes.some((b) => b.checked);
           }
           if (e.target.name !== 'day_no' && e.target.name !== 'slot') return;
           const fd = new FormData(form), toDay = Number(fd.get('day_no')), toSlot = fd.get('slot');
@@ -1813,7 +1831,8 @@
         const moved = m && (toDay !== day || toSlot !== slot);
         if (moved) t.plan = (await api('meal.move', { id: m.id, day_no: toDay, slot: toSlot })).plan;
         const res = await api('meal.save', { trip_id: t.id, day_no: toDay, slot: toSlot, time: fd.get('time'), title: fd.get('title'), notes: fd.get('notes'), eat_out: !!fd.get('eat_out'), ingredients: fd.get('ingredients'),
-          kids_title: fd.get('kids') ? fd.get('kids_title') : null, kids_ingredients: fd.get('kids_ingredients') });
+          kids_title: fd.get('kids') ? fd.get('kids_title') : null, kids_ingredients: fd.get('kids_ingredients'),
+          ...(crew.length > 1 ? { people: fd.getAll('people').map(Number) } : {}) });
         t.plan = res.plan; renderTab(false);
         if (moved) toast(`Verschoben auf ${dayLabel(t, toDay)}, ${MEAL_SLOT[toSlot][0]}`, { type: 'ok' });
       },

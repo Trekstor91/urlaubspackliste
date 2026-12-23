@@ -278,3 +278,27 @@ function set_activity_people(int $activityId, array $people): void
         else q('INSERT INTO {activity_users} (activity_id, user_id) VALUES (?,?)', [$activityId, -$p]);
     }
 }
+
+/** meal id => sorted ids (see trip_people) of those taking part. Meals without an entry are for everyone. */
+function meal_people(int $tripId): array
+{
+    $known = array_flip(array_column(trip_people($tripId, $listOf), 'id'));
+    $by = [];
+    foreach (q('SELECT mp.meal_id, mp.category_id AS pid FROM {meal_persons} mp JOIN {meals} m ON m.id = mp.meal_id WHERE m.trip_id = ?
+                UNION ALL SELECT mu.meal_id, -CAST(mu.user_id AS SIGNED) FROM {meal_users} mu JOIN {meals} m ON m.id = mu.meal_id WHERE m.trip_id = ?', [$tripId, $tripId])->fetchAll() as $r) {
+        $p = (int) $r['pid'];
+        if ($p < 0) $p = $listOf[-$p] ?? $p; // got a packing list in the meantime
+        if (isset($known[$p])) $by[(int) $r['meal_id']][$p] = $p;
+    }
+    return array_map(function ($ids) { sort($ids); return $ids; }, $by);
+}
+
+function set_meal_people(int $mealId, array $people): void
+{
+    q('DELETE FROM {meal_persons} WHERE meal_id = ?', [$mealId]);
+    q('DELETE FROM {meal_users} WHERE meal_id = ?', [$mealId]);
+    foreach ($people as $p) {
+        if ($p > 0) q('INSERT INTO {meal_persons} (meal_id, category_id) VALUES (?,?)', [$mealId, $p]);
+        else q('INSERT INTO {meal_users} (meal_id, user_id) VALUES (?,?)', [$mealId, -$p]);
+    }
+}

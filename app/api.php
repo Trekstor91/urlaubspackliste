@@ -379,10 +379,12 @@ function ingredient_lines(mixed $text): array
 function plan_for(int $tripId): array
 {
     $people = activity_people($tripId);
+    $mealPeople = meal_people($tripId);
     return [
         'meals' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'day_no' => (int) $r['day_no'], 'slot' => $r['slot'], 'title' => $r['title'],
             'kids_title' => $r['kids_title'], 'notes' => $r['notes'], 'eat_out' => (bool) $r['eat_out'], 'time' => hm($r['meal_time']),
+            'people' => $mealPeople[(int) $r['id']] ?? [],
         ], q('SELECT * FROM {meals} WHERE trip_id = ? ORDER BY day_no, FIELD(slot, \'morning\', \'noon\', \'afternoon\', \'evening\')', [$tripId])->fetchAll()),
         'shop' => array_map(fn($r) => [
             'id' => (int) $r['id'], 'meal_id' => $r['meal_id'] !== null ? (int) $r['meal_id'] : null, 'kids' => (bool) $r['kids'], 'text' => $r['text'], 'bought' => (bool) $r['bought'],
@@ -1001,6 +1003,8 @@ try {
                 q('INSERT INTO {meals} (trip_id, day_no, slot, meal_time, title, kids_title, notes, eat_out) VALUES (?,?,?,?,?,?,?,?)', [$tripId, $day, $slot, $mealTime, $title, $kids, $notes, $eatOut]);
                 $mealId = (int) db()->lastInsertId();
             }
+            // Participants (categories/users of kind person); no entry = everyone. Not sent (old page) = keep.
+            if (array_key_exists('people', $in)) set_meal_people($mealId, people_in($in, $tripId));
             // Sync ingredients into the shopping list; keep "bought" for lines that stay.
             $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {local_shop} WHERE trip_id = ?', [$tripId])->fetchColumn();
             foreach ($lists as $forKids => $lines) {

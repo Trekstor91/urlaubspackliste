@@ -1731,3 +1731,10 @@ button.scope-btn:hover { color: var(--ink); }
 .cl__list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
 .cl__list li { color: var(--ink-2); font-size: 14px; line-height: 1.4; }
 .cl .cl__v { color: var(--ink); }
+
+/* Teilnehmer als runde Icons – einheitlich im Zeitplan und in Listen */
+.tt__who, .who-dots { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 3px; }
+.tt__free > .tt__ev .tt__who, .tt__ev.is-short .tt__who { margin-top: 0; margin-left: auto; flex-wrap: nowrap; }
+.tt__ev.is-narrow small { display: none; }
+.crow__text .who-dots { margin-top: 3px; }
+.meal .who-dots { margin-top: 4px; }

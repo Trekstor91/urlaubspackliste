@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 22;
+const SCHEMA_VERSION = 23;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -422,6 +422,25 @@ function migrations(string $prefix): array
         // Documents can have a link, e.g. to the guest portal, with or without a file.
         22 => [
             "ALTER TABLE {$p('documents')} ADD COLUMN url VARCHAR(500) NULL AFTER notes",
+        ],
+        // Who takes part in a meal (like activity_persons/_users); no rows = everyone.
+        23 => [
+            "CREATE TABLE IF NOT EXISTS {$p('meal_persons')} (
+                meal_id INT UNSIGNED NOT NULL,
+                category_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (meal_id, category_id),
+                INDEX (category_id),
+                CONSTRAINT {$p('fk_mp_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_mp_category')} FOREIGN KEY (category_id) REFERENCES {$p('categories')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "CREATE TABLE IF NOT EXISTS {$p('meal_users')} (
+                meal_id INT UNSIGNED NOT NULL,
+                user_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (meal_id, user_id),
+                INDEX (user_id),
+                CONSTRAINT {$p('fk_mu_meal')} FOREIGN KEY (meal_id) REFERENCES {$p('meals')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_mu_user')} FOREIGN KEY (user_id) REFERENCES {$p('users')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];
 }
