@@ -49,12 +49,28 @@ $steps = [
     [
         'img' => 'help/04-tagesplan.png', 'icon' => 'calendar-days',
         'title' => 'Tagesplan',
-        'lead' => 'Plant Essen und Programm pro Tag – wahlweise als Tag oder ganze Woche.',
+        'lead' => 'Plant Essen und Programm pro Tag – als Tag oder ganze Woche. Teilnehmer erscheinen überall als runde Icons.',
         'co' => [
             'Bereich Tagesplan.',
-            'Tag auswählen.',
-            'Zwischen Tag- und Wochenansicht wechseln.',
-            'Essensplan und Programm – Uhrzeit ist optional, Verschieben per Antippen oder Ziehen.',
+            'Tag auswählen – die Punkte zeigen, wo schon etwas geplant ist.',
+            'Zwischen Tag- und Wochenansicht wechseln. Termine lassen sich ziehen (verschieben) und an den Rändern länger oder kürzer ziehen.',
+            'Essen und Programm: auch zum Essen lassen sich Teilnehmer markieren (Standard: alle), Zutaten landen automatisch auf der Einkaufsliste.',
+        ],
+    ],
+    [
+        'img' => 'help/04b-freizeit.png', 'icon' => 'users',
+        'title' => 'Wer hat wann frei?',
+        'lead' => 'In der Tagesansicht zeigt eine Übersicht je Teilnehmer, wann er belegt ist und wo noch Zeit frei bleibt – praktisch, um gemeinsame Lücken zu finden.',
+        'co' => [],
+    ],
+    [
+        'img' => 'help/04c-eintrag.png', 'icon' => 'tag',
+        'title' => 'Eintrag & eigene Arten',
+        'lead' => 'Beim Planen eines Eintrags wählt ihr die Art per Dropdown – oder legt eine eigene Kategorie an.',
+        'co' => [
+            'Art des Eintrags im Dropdown wählen.',
+            'Eigene Kategorie: einfach einen Namen eingeben.',
+            'Die App schlägt ein passendes Symbol vor – oder ihr wählt selbst eines aus.',
         ],
     ],
     [
@@ -160,11 +176,13 @@ page_head('Hilfe & Anleitung', 'page-help');
       <figure class="help__shot">
         <img src="<?= e(asset($s['img'])) ?>" alt="Screenshot: <?= e($s['title']) ?>" loading="lazy" decoding="async">
       </figure>
+      <?php if ($s['co']): ?>
       <ol class="help__legend">
         <?php foreach ($s['co'] as $n => $c): ?>
           <li><span class="help__badge"><?= $n + 1 ?></span><span><?= e($c) ?></span></li>
         <?php endforeach; ?>
       </ol>
+      <?php endif; ?>
     </section>
   <?php endforeach; ?>
 
