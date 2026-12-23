@@ -371,6 +371,7 @@
           ${t.notes ? `<p class="pass__notes">${esc(t.notes)}</p>` : ''}
           <div class="pass__actions">
             <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
+            <button class="icon-btn" type="button" data-action="cal-sub" aria-label="Tagesplan im Kalender abonnieren" title="Im Kalender abonnieren">${icon('calendar-days')}</button>
             <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
             <button class="icon-btn" type="button" data-action="trip-edit" aria-label="Urlaub bearbeiten" title="Urlaub bearbeiten">${icon('pencil')}</button>
           </div>
@@ -3206,6 +3207,57 @@
     };
   }
 
+  // Calendar subscription: a stable, secret .ics URL that Google/Apple poll periodically.
+  async function calendarDialog() {
+    const t = state.trip;
+    let token = t.cal_token;
+    if (!token) {
+      try { const r = await api('cal.link', { trip_id: t.id }); state.trip = t.id === state.trip?.id ? r.trip : state.trip; token = r.trip.cal_token; }
+      catch (err) { return fail(err); }
+    }
+    const urlFor = (tok) => new URL(`cal.php?trip=${t.id}&token=${tok}`, location.href).href;
+    const noDates = !t.start_date;
+    openDialog({
+      title: 'Kalender abonnieren',
+      lead: 'Essen und Unternehmungen aus dem Tagesplan landen in deinem Kalender und aktualisieren sich automatisch.',
+      submitLabel: '',
+      returnTo: '[data-action="cal-sub"]',
+      body: `
+        ${noDates ? `<div class="alert alert--info">${icon('circle-alert')}<p>Trage zuerst Abreise- und Rückreisedatum ein – sonst ist der Kalender leer, weil die Tage kein echtes Datum haben.</p></div>` : ''}
+        <div class="field"><span class="label">Abo-Adresse</span>
+          <div class="cal-url"><input type="text" id="cal-url" readonly value="${esc(urlFor(token))}">
+            <button class="btn btn--sm" type="button" data-cal-copy>${icon('copy', 'icon icon--sm')}<span>Kopieren</span></button></div>
+        </div>
+        <a class="btn btn--primary cal-open" id="cal-open" href="${esc(urlFor(token).replace(/^https?:/, 'webcal:'))}">${icon('external-link', 'icon icon--sm')}<span>Im Kalender öffnen (iPhone/Mac)</span></a>
+        <div class="cal-how">
+          <p><strong>Apple (iPhone, iPad, Mac):</strong> Auf „Im Kalender öffnen“ tippen und „Abonnieren“ bestätigen.</p>
+          <p><strong>Google Kalender:</strong> Am Rechner unter „Weitere Kalender“ → „Per URL“ die Abo-Adresse einfügen.</p>
+        </div>
+        <p class="cal-note">${icon('circle-alert', 'icon icon--xs')}<span>Jeder mit diesem Link kann euren Reiseplan sehen. Bei Bedarf <button class="link-btn" type="button" data-cal-reset>Link zurücksetzen</button> <span class="cal-confirm" hidden>– sicher? Der alte Link wird ungültig. <button class="link-btn" type="button" data-cal-yes>Ja, zurücksetzen</button> · <button class="link-btn" type="button" data-cal-no>Abbrechen</button></span></span></p>`,
+      onOpen: (d) => {
+        const sig = dialog._scope.signal;
+        const input = $('#cal-url', d), open = $('#cal-open', d);
+        $('[data-cal-copy]', d).addEventListener('click', async () => {
+          const btn = $('[data-cal-copy] span', d);
+          try { await navigator.clipboard.writeText(input.value); const o = btn.textContent; btn.textContent = 'Kopiert ✓'; setTimeout(() => { btn.textContent = o; }, 2000); }
+          catch { input.select(); window.prompt('Abo-Adresse zum Kopieren:', input.value); }
+        }, { signal: sig });
+        const confirm = $('.cal-confirm', d);
+        $('[data-cal-reset]', d).addEventListener('click', (e) => { e.target.hidden = true; confirm.hidden = false; }, { signal: sig });
+        $('[data-cal-no]', d).addEventListener('click', () => { confirm.hidden = true; $('[data-cal-reset]', d).hidden = false; }, { signal: sig });
+        $('[data-cal-yes]', d).addEventListener('click', async () => {
+          try {
+            const r = await api('cal.reset', { trip_id: t.id });
+            if (t.id === state.trip?.id) state.trip = r.trip;
+            const nu = urlFor(r.trip.cal_token);
+            input.value = nu; open.href = nu.replace(/^https?:/, 'webcal:');
+            confirm.innerHTML = '– neuer Link aktiv ✓';
+          } catch (err) { dialogError(err.message); }
+        }, { signal: sig });
+      },
+    });
+  }
+
   function pdfDialog() {
     const t = state.trip;
     openDialog({
@@ -4091,6 +4143,7 @@
       case 'pass-toggle': state.passOpen = !state.passOpen; renderPassbar(); break;
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
+      case 'cal-sub': calendarDialog(); break;
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
       case 'route-calc': calcRoute(true); break;

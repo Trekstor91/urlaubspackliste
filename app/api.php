@@ -271,7 +271,7 @@ function trip_row(int $id): array
     }
     [$t['own_start'], $t['own_end']] = own_dates($t);
     $t = array_intersect_key($t, array_flip(['id', 'organizer', 'own_start', 'own_end', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
-        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error']));
+        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error', 'cal_token']));
     $t['id'] = (int) $t['id'];
     $t['persons_closed'] = (bool) $t['persons_closed'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
@@ -1279,6 +1279,22 @@ try {
             q("UPDATE {activities} SET kind = 'other' WHERE trip_id = ? AND kind = ?", [$tripId, 'cat:' . $id]);
             q('DELETE FROM {activity_kinds} WHERE id = ?', [$id]);
             out(['plan' => plan_for($tripId)]);
+        }
+
+        // Read-only calendar subscription (.ics): creates the secret token on first use.
+        case 'cal.link': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            $tok = q('SELECT cal_token FROM {trips} WHERE id = ?', [$id])->fetchColumn();
+            if (!$tok) q('UPDATE {trips} SET cal_token = ? WHERE id = ?', [bin2hex(random_bytes(16)), $id]);
+            out(['trip' => trip_full($id)]);
+        }
+
+        case 'cal.reset': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            q('UPDATE {trips} SET cal_token = ? WHERE id = ?', [bin2hex(random_bytes(16)), $id]);
+            out(['trip' => trip_full($id)]);
         }
 
         case 'trip.reset': {

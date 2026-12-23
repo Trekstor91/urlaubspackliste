@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 25;
+const SCHEMA_VERSION = 26;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -457,6 +457,10 @@ function migrations(string $prefix): array
         25 => [
             // Own length of a meal in the schedule (minutes); NULL = the slot's suggested default.
             "ALTER TABLE {$p('meals')} ADD COLUMN duration SMALLINT UNSIGNED NULL DEFAULT NULL AFTER meal_time",
+        ],
+        26 => [
+            // Secret token for the read-only calendar subscription feed (cal.php); NULL = no link created yet.
+            "ALTER TABLE {$p('trips')} ADD COLUMN cal_token CHAR(32) NULL DEFAULT NULL",
         ],
     ];
 }
