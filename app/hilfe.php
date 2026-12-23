@@ -80,11 +80,13 @@ $steps = [
     [
         'img' => 'help/04c-eintrag.png', 'icon' => 'tag',
         'title' => 'Eintrag & eigene Arten',
-        'lead' => 'Beim Planen eines Eintrags wählt ihr die Art per Dropdown – oder legt eine eigene Kategorie an.',
+        'lead' => 'Beim Planen eines Eintrags wählt ihr die Art per Dropdown – oder legt eine eigene Kategorie mit Symbol und Farbe an.',
         'co' => [
             'Art des Eintrags im Dropdown wählen.',
             'Eigene Kategorie: einfach einen Namen eingeben.',
             'Die App schlägt ein passendes Symbol vor – oder ihr wählt selbst eines aus.',
+            'Farbe aus der Palette wählen oder eine eigene mischen. Alle Einträge der Kategorie erscheinen im Tagesplan in dieser Farbe.',
+            'Speichern. Später ändern: Kategorie bei „Art“ auswählen und auf den Stift daneben tippen; der Papierkorb löscht sie.',
         ],
     ],
     [

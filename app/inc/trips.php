@@ -352,11 +352,11 @@ function set_meal_people(int $mealId, array $people): void
     }
 }
 
-/** Own entry types ("Art") of a trip for the day plan, as [{id, name, icon}]. */
+/** Own entry types ("Art") of a trip for the day plan, as [{id, name, icon, color}]. */
 function trip_kinds(int $tripId): array
 {
-    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'icon' => $r['icon']],
-        q('SELECT id, name, icon FROM {activity_kinds} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll());
+    return array_map(fn($r) => ['id' => (int) $r['id'], 'name' => $r['name'], 'icon' => $r['icon'], 'color' => $r['color']],
+        q('SELECT id, name, icon, color FROM {activity_kinds} WHERE trip_id = ? ORDER BY sort, id', [$tripId])->fetchAll());
 }
 
 /** Valid "kind" strings for an activity of a trip: the built-in keys plus "cat:<id>" of its own categories. */

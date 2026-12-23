@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 27;
+const SCHEMA_VERSION = 28;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -479,6 +479,10 @@ function migrations(string $prefix): array
                 SELECT i.id, tf.family_id FROM {$p('items')} i JOIN {$p('categories')} c ON c.id = i.category_id
                 JOIN (SELECT trip_id, family_id FROM {$p('trip_families')} UNION SELECT id, family_id FROM {$p('trips')} WHERE family_id IS NOT NULL) tf ON tf.trip_id = c.trip_id
                 WHERE i.packed = 1 AND c.shared = 1 AND (c.by_family = 0 OR i.family_id IS NULL)",
+        ],
+        28 => [
+            // Colour of an own entry type ("#rrggbb"); NULL = neutral like the built-in "Eigener Eintrag".
+            "ALTER TABLE {$p('activity_kinds')} ADD COLUMN color CHAR(7) NULL DEFAULT NULL AFTER icon",
         ],
     ];
 }

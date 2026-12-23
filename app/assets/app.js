@@ -994,7 +994,7 @@
         const m = meals.find((x) => x.slot === slot);
         return m ? `<li title="${esc(lbl)}">${icon(ic, 'icon icon--xs')}<span>${esc(m.title || (m.eat_out ? 'Auswärts essen' : lbl))}${m.kids_title != null ? ` · ${esc(kidsLabel(m))}` : ''}</span></li>` : '';
       }).join('');
-      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}${actWho(a) ? ` · ${esc(actWho(a))}` : ''}</span></li>`).join('')
+      const actLines = acts.slice(0, 3).map((a) => `<li class="${a.done ? 'is-done' : ''}" style="${kindCss(a.kind)}">${a.start_time ? `<b class="num">${esc(a.start_time)}</b>` : icon(kindIcon(a), 'icon icon--xs')}<span>${esc(a.title)}${actWho(a) ? ` · ${esc(actWho(a))}` : ''}</span></li>`).join('')
         + (acts.length > 3 ? `<li class="dcard__more">+ ${acts.length - 3} weitere</li>` : '');
       const rainNote = rainy(wd) && !acts.some((a) => a.bad_weather) ? `<span class="dcard__hint">${icon('cloud-rain', 'icon icon--xs')}Regen – Schlechtwetter-Idee?</span>` : '';
       return `<button type="button" class="dcard${isToday ? ' is-today' : ''}${past ? ' is-past' : ''}${away ? ' is-away' : ''}" data-action="plan-open" data-day="${k}" aria-label="${esc(dayLabel(t, k, true))} im Tagesplan öffnen">
@@ -1448,7 +1448,7 @@
     const t = state.trip;
     const n = planDayCount(t);
     const when = idea ? '' : actTime(a);
-    return `<li class="crow crow--act${a.done ? ' is-done' : ''}" data-act="${a.id}">
+    return `<li class="crow crow--act${a.done ? ' is-done' : ''}" data-act="${a.id}" style="${kindCss(a.kind)}">
       ${idea ? `<span class="crow__ic">${icon(a.bad_weather ? 'cloud-rain' : 'lightbulb')}</span>`
         : `<button class="pack" type="button" role="checkbox" aria-checked="${a.done}" aria-label="${esc(a.title)} erledigt" data-action="act-toggle"><span class="pack__box">${checkSvg}</span></button>`}
       <button class="crow__text crow__tap" type="button" data-action="act-edit" aria-label="${esc(a.title)} bearbeiten">
@@ -1473,10 +1473,17 @@
   // Own entry types ("Art") live in the plan; built-ins in ACT_KIND. "cat:<id>" points to an own one.
   const planKinds = () => plan()?.kinds || [];
   const kindOf = (k) => {
-    if (String(k).startsWith('cat:')) { const c = planKinds().find((x) => `cat:${x.id}` === k); return c ? { label: c.name, icon: c.icon } : { label: 'Eigener Eintrag', icon: 'tag' }; }
+    if (String(k).startsWith('cat:')) { const c = planKinds().find((x) => `cat:${x.id}` === k); return c ? { label: c.name, icon: c.icon, color: c.color } : { label: 'Eigener Eintrag', icon: 'tag' }; }
     const b = ACT_KIND[k]; return b ? { label: b[0], icon: b[1] } : { label: 'Eigener Eintrag', icon: 'tag' };
   };
   const kindIcon = (a) => (String(a.kind).startsWith('cat:') ? kindOf(a.kind).icon : ACT_KIND[a.kind]?.[1]) || 'compass';
+  /** CSS for the colour of an own category; slightly mixed with the text colour, so light and dark tones stay legible. */
+  const kindCss = (k) => { const c = kindOf(k).color; return c ? `--k:color-mix(in oklab, ${c} 85%, var(--ink))` : ''; };
+  // Palette for own categories: per tone light, strong, dark.
+  const KIND_COLORS = { Rot: ['#fca5a5', '#ef4444', '#b91c1c'], Orange: ['#fdba74', '#f97316', '#c2410c'], Gelb: ['#fde047', '#eab308', '#a16207'], Grün: ['#86efac', '#22c55e', '#15803d'], Türkis: ['#5eead4', '#14b8a6', '#0f766e'],
+    Blau: ['#93c5fd', '#3b82f6', '#1d4ed8'], Violett: ['#c4b5fd', '#8b5cf6', '#6d28d9'], Pink: ['#f9a8d4', '#ec4899', '#be185d'], Braun: ['#d6b896', '#a47148', '#6f4518'], Grau: ['#cbd5e1', '#64748b', '#334155'] };
+  const colorPalette = [0, 1, 2].flatMap((i) => Object.entries(KIND_COLORS).map(([n, c]) => [c[i], `${n}${[' hell', '', ' dunkel'][i]}`]));
+  const freeColor = () => { const used = planKinds().map((c) => c.color), mid = Object.values(KIND_COLORS).map((c) => c[1]); return mid.find((c) => !used.includes(c)) || mid[planKinds().length % mid.length]; };
   // Icons offered for an own category, and a keyword guess from its name.
   const KIND_ICONS = ['palmtree', 'waves', 'mountain-snow', 'tent', 'route', 'car', 'plane', 'camera', 'utensils', 'coffee', 'shopping-bag', 'map-pin', 'gamepad-2', 'bed', 'sun', 'umbrella', 'dog', 'apple', 'leaf', 'book-open', 'bath', 'sparkles', 'pill', 'baby', 'ticket', 'heart', 'star', 'compass', 'tag'];
   const KIND_ICON_HINTS = [
@@ -1568,7 +1575,7 @@
     const len = Math.max(30, it.dur);
     const narrow = timed && it.cols > 1 && planView() === 'week';
     return `<button type="button" class="tt__ev${it.type === 'meal' && !it.m ? ' is-hint' : ''}${it.a?.done ? ' is-done' : ''}${timed && len < 45 ? ' is-short' : ''}${narrow ? ' is-narrow' : ''}" data-kind="${kind}" data-tt="${it.key}" data-action="tt-open"
-      ${timed ? `style="--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}"` : ''}
+      style="${kindCss(kind)}${timed ? `;--s:${(it.start - lo * 60) / 60};--l:${len / 60};--c:${it.col};--cs:${it.cols}` : ''}"
       title="${esc([ttRange(it), name, dish, whoNames].filter(Boolean).join(' · '))}" aria-label="${esc([timed ? `${ttRange(it)} Uhr${it.fixed ? '' : ' (Vorschlag)'}` : 'Ohne Uhrzeit', name, dish, whoNames && `mit ${whoNames}`].filter(Boolean).join(', '))}">
       <span class="tt__t">${icon(it.icon, 'icon icon--xs')}${timed ? `<span data-tt-time>${ttRange(it)}</span>` : ''}</span><strong>${escBreak(name)}</strong>${dish ? `<small>${escBreak(dish)}</small>` : ''}${whoAv ? `<span class="tt__who">${whoAv}</span>` : ''}${timed && (it.type === 'act' || it.m) ? '<span class="tt__grip tt__grip--top" data-ttgrip="top" aria-hidden="true"></span><span class="tt__grip tt__grip--bottom" data-ttgrip="bottom" aria-hidden="true"></span>' : ''}</button>`;
   }
@@ -2070,12 +2077,17 @@
           <div class="kind-row">
             <span class="kind-row__ic" data-kind-ic>${icon(kindOf(kind).icon)}</span>
             <select id="a-kind" name="kind">${kindOpts(kind)}</select>
+            <button type="button" class="icon-btn" data-kedit title="Diese Kategorie bearbeiten" aria-label="Diese Kategorie bearbeiten" hidden>${icon('pencil', 'icon icon--sm')}</button>
             <button type="button" class="icon-btn kind-row__del" data-kdel title="Diese Kategorie löschen" aria-label="Diese Kategorie löschen" ${String(kind).startsWith('cat:') ? '' : 'hidden'}>${icon('trash-2', 'icon icon--sm')}</button>
             <span class="kind-row__confirm" data-kdel-confirm hidden>Löschen? <button type="button" class="link-btn" data-kdel-yes>Ja</button> <button type="button" class="link-btn" data-kdel-no>Nein</button></span>
           </div>
           <div class="kind-new" data-kind-new hidden>
-            <input type="text" name="kind_name" maxlength="40" placeholder="Name, z. B. Schwimmen" autocomplete="off">
+            <input type="text" name="kind_name" maxlength="40" placeholder="Name, z. B. Schwimmen" aria-label="Name der Kategorie" autocomplete="off">
+            <span class="label">Symbol</span>
             <div class="kind-icons" role="radiogroup" aria-label="Symbol wählen">${KIND_ICONS.map((ic) => `<button type="button" class="kind-icons__b" data-kic="${ic}" aria-pressed="false" title="${ic}">${icon(ic)}</button>`).join('')}</div>
+            <span class="label">Farbe</span>
+            <div class="kind-colors" role="group" aria-label="Farbe wählen">${colorPalette.map(([c, n]) => `<button type="button" class="kind-colors__b" data-kcol="${c}" style="--c:${c}" aria-pressed="false" aria-label="${n}" title="${n}"></button>`).join('')}</div>
+            <label class="kind-colors__own"><input type="color" name="kind_color" value="#3b82f6"><span>Eigene Farbe mischen</span></label>
             <div class="kind-new__act"><button type="button" class="btn btn--sm btn--primary" data-kadd>Hinzufügen</button><button type="button" class="btn btn--sm btn--ghost" data-kcancel>Abbrechen</button></div>
           </div>
         </div>
@@ -2102,13 +2114,14 @@
         markAway();
         // --- "Art": preview icon, suggestions, and the "own category" panel ---
         const panel = $('[data-kind-new]', form), nameIn = () => el.kind_name;
-        let prevKind = kind, iconManual = false;
+        let prevKind = kind, iconManual = false, editId = null, color = null;
         const pickedIcon = () => $('.kind-icons__b[aria-pressed="true"]', form)?.dataset.kic;
         const setIcon = (ic) => $$('.kind-icons__b', form).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kic === ic)));
         const syncKind = () => {
           const k = el.kind.value;
           $('[data-kind-ic]', form).innerHTML = icon(kindOf(k).icon);
-          $('[data-kdel]', form).hidden = !String(k).startsWith('cat:');
+          $('[data-kind-ic]', form).style.cssText = kindCss(k);
+          $('[data-kdel]', form).hidden = $('[data-kedit]', form).hidden = !String(k).startsWith('cat:');
           $('[data-kdel-confirm]', form).hidden = true;
         };
         const applySuggest = (k) => { // suggestions follow the type as long as they were not changed by hand
@@ -2117,8 +2130,30 @@
           if (el.title.value === old.title || !el.title.value.trim()) el.title.value = next.title;
           if (el.start_time.value === old.start_time && el.end_time.value === old.end_time) { el.start_time.value = next.start_time; el.end_time.value = next.end_time; }
         };
-        const openNew = () => { panel.hidden = false; iconManual = false; setIcon(iconForName('')); nameIn().value = ''; nameIn().focus(); $('[data-kdel]', form).hidden = true; };
-        const closeNew = (toKind) => { panel.hidden = true; el.kind.value = toKind; prevKind = toKind; syncKind(); applySuggest(toKind); };
+        const setColor = (c) => {
+          color = c;
+          $$('.kind-colors__b', form).forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.kcol === c)));
+          if (c) el.kind_color.value = c;
+          $('.kind-colors__own', form).classList.toggle('is-on', !!c && !colorPalette.some(([x]) => x === c));
+          panel.style.cssText = c ? `--k:color-mix(in oklab, ${c} 85%, var(--ink))` : '';
+        };
+        const openPanel = (c = null) => { // c = own category to edit, null = new one
+          panel.hidden = false; editId = c?.id ?? null; iconManual = !!c;
+          setIcon(c?.icon || iconForName('')); setColor(c ? c.color : freeColor());
+          nameIn().value = c?.name || ''; nameIn().focus();
+          $('[data-kadd]', form).textContent = c ? 'Kategorie speichern' : 'Hinzufügen';
+          $('[data-kdel]', form).hidden = $('[data-kedit]', form).hidden = $('[data-kdel-confirm]', form).hidden = true;
+        };
+        /** Saves the open panel and selects the category. */
+        const saveKind = form._saveKind = async () => {
+          const name = nameIn().value.trim();
+          const res = await api('kind.save', { ...(editId ? { id: editId } : { trip_id: t.id }), name, icon: pickedIcon() || iconForName(name), color });
+          t.plan = res.plan;
+          el.kind.innerHTML = kindOpts(`cat:${res.kind_id}`);
+          closeNew(`cat:${res.kind_id}`);
+          renderTab(false); // entries of this category in the plan behind the dialog
+        };
+        const closeNew = (toKind) => { panel.hidden = true; editId = null; el.kind.value = toKind; prevKind = toKind; syncKind(); applySuggest(toKind); };
         form._suggest = null; syncKind();
         form.addEventListener('change', (e) => {
           if (e.target.name === 'day_no' || e.target.name === 'every') markAway();
@@ -2129,25 +2164,23 @@
           }
           if (e.target.name === 'every') el.day_no.disabled = e.target.checked;
           if (e.target.name === 'kind') {
-            if (el.kind.value === '__new__') { openNew(); return; }
+            if (el.kind.value === '__new__') { openPanel(); return; }
+            if (!panel.hidden) { panel.hidden = true; editId = null; }
             prevKind = el.kind.value; syncKind(); applySuggest(el.kind.value);
           }
         }, { signal });
-        form.addEventListener('input', (e) => { if (e.target.name === 'kind_name' && !iconManual) setIcon(iconForName(e.target.value)); }, { signal });
+        form.addEventListener('input', (e) => { if (e.target.name === 'kind_name' && !iconManual) setIcon(iconForName(e.target.value)); if (e.target.name === 'kind_color') setColor(e.target.value); }, { signal });
         form.addEventListener('click', async (e) => {
           const ib = e.target.closest('.kind-icons__b');
           if (ib) { iconManual = true; setIcon(ib.dataset.kic); return; }
+          const cb = e.target.closest('.kind-colors__b');
+          if (cb) { setColor(cb.dataset.kcol); return; }
+          if (e.target.closest('[data-kedit]')) { const c = planKinds().find((x) => `cat:${x.id}` === el.kind.value); if (c) openPanel(c); return; }
           if (e.target.closest('[data-kcancel]')) { closeNew(prevKind); return; }
           if (e.target.closest('[data-kadd]')) {
-            const name = nameIn().value.trim();
-            if (!name) { nameIn().focus(); return; }
+            if (!nameIn().value.trim()) { nameIn().focus(); return; }
             const add = e.target.closest('[data-kadd]'); add.disabled = true;
-            try {
-              const res = await api('kind.save', { trip_id: t.id, name, icon: pickedIcon() || iconForName(name) });
-              t.plan = res.plan;
-              el.kind.innerHTML = kindOpts(`cat:${res.kind_id}`);
-              closeNew(`cat:${res.kind_id}`);
-            } catch (err) { fail(err); } finally { add.disabled = false; }
+            try { await saveKind(); } catch (err) { fail(err); } finally { add.disabled = false; }
             return;
           }
           if (e.target.closest('[data-kdel]')) { $('[data-kdel-confirm]', form).hidden = false; return; }
@@ -2160,6 +2193,7 @@
               t.plan = res.plan;
               el.kind.innerHTML = kindOpts('other');
               closeNew('other');
+              renderTab(false);
             } catch (err) { fail(err); }
           }
         }, { signal });
@@ -2167,6 +2201,11 @@
       onSubmit: async (fd) => {
         if (fd.get('end_time') && !fd.get('start_time')) throw new Error('Bitte zuerst eine Startzeit angeben.');
         if (fd.get('end_time') && fd.get('end_time') <= fd.get('start_time')) throw new Error('Das Ende liegt vor dem Beginn.');
+        // Category panel still open: save it along, so nothing typed there gets lost.
+        if (!$('[data-kind-new]', dialogForm).hidden && String(fd.get('kind_name') || '').trim()) {
+          await dialogForm._saveKind();
+          fd.set('kind', dialogForm.elements.kind.value);
+        }
         const every = !!fd.get('every');
         // Every day = every day on which at least one of the chosen people is there.
         const fams = t.families.filter((f) => crew.some((p) => p.family_id === f.id && fd.getAll('people').includes(String(p.id))));
