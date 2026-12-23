@@ -1272,7 +1272,8 @@
     return td.own ? `<button class="scope-btn${td.shared ? ' is-common' : ''}" type="button" data-action="todo-scope" title="Antippen zum Umstellen">${label}</button>` : `<span class="scope-btn is-common">${label}</span>`;
   }
   function todoListHtml(phase) {
-    const list = (state.trip.todos || []).filter((x) => x.phase === phase);
+    // Done first, so the open ones stay together at the bottom; each part keeps the order from the server.
+    const list = (state.trip.todos || []).filter((x) => x.phase === phase).sort((a, b) => b.done - a.done);
     const done = list.filter((x) => x.done).length;
     const isBefore = phase === 'before';
     return `<section class="panel">
@@ -1494,6 +1495,34 @@
   const planView = () => state.planView || (state.planView = stored('pl-plan-view', matchMedia('(max-width: 860px)').matches ? 'day' : 'week'));
   const mealHints = () => (state.mealHints ??= stored('pl-meal-hints', '1') !== '0');
 
+  // "Nur bestimmte Personen": who the plan is narrowed to, remembered per trip on this device.
+  const planWho = (t = state.trip) => {
+    if (state.planWhoFor !== t.id) {
+      let v; try { v = JSON.parse(stored(`pl-plan-who-${t.id}`, 'null')); } catch { v = null; }
+      state.planWho = { on: !!v?.on, ids: Array.isArray(v?.ids) ? v.ids : null }; state.planWhoFor = t.id;
+    }
+    return state.planWho;
+  };
+  function setPlanWho(v) {
+    const t = state.trip;
+    state.planWho = { ...planWho(t), ...v }; state.planWhoFor = t.id;
+    store(`pl-plan-who-${t.id}`, JSON.stringify(state.planWho));
+  }
+  /** Does at least one selected person take part? No participants on the entry = everyone does. */
+  function planShows(x) {
+    const w = planWho();
+    const ids = w.on ? people().filter((p) => w.ids?.includes(p.id)).map((p) => p.id) : [];
+    return !ids.length || !x.people?.length || x.people.some((id) => ids.includes(id));
+  }
+  function planWhoHtml() {
+    const crew = people(), w = planWho();
+    if (crew.length < 2) return '';
+    const none = !crew.some((p) => w.ids?.includes(p.id));
+    return `<div class="tt__people"><label class="switch"><input type="checkbox" data-change="plan-who-on" ${w.on ? 'checked' : ''}><i></i>Nur bestimmte Personen</label>
+      ${w.on ? `<div class="chip-radio" role="group" aria-label="Einträge zeigen von">${crew.map((p) => `<label><input type="checkbox" data-change="plan-who" value="${p.id}" ${w.ids?.includes(p.id) ? 'checked' : ''}><span>${avatar(p.name, 'avatar--xs')}${esc(p.name)}</span></label>`).join('')}</div>
+      <p class="field__hint">${none ? 'Wähle eine oder mehrere Personen – bis dahin siehst du alles.' : 'Du siehst nur Einträge, an denen die Auswahl teilnimmt. Einträge für alle gehören dazu.'}</p>` : ''}</div>`;
+  }
+
   /** Everything on the schedule of a day. Meals without a clock time (or not planned yet) stand at their suggested time. */
   function ttItems(day, hints = mealHints()) {
     const p = plan();
@@ -1548,7 +1577,7 @@
     const first = week ? Math.floor((day - 1) / 7) * 7 + 1 : day;
     const last = week ? Math.min(n, first + 6) : day;
     const days = Array.from({ length: last - first + 1 }, (_, i) => first + i);
-    const items = new Map(days.map((k) => [k, ttItems(k)]));
+    const items = new Map(days.map((k) => [k, ttItems(k).filter((x) => planShows(x.a || x.m || {}))]));
     const timed = [...items.values()].flat().filter((x) => x.start !== null);
     const lo = Math.min(6, ...timed.map((x) => Math.floor(x.start / 60)));
     const hi = Math.min(24, Math.max(23, ...timed.map((x) => Math.ceil((x.start + Math.max(30, x.dur)) / 60))));
@@ -1569,6 +1598,7 @@
         ${w ? `<span class="dayhead__w" title="${esc(WMO(w.code)[1])}">${icon(WMO(w.code)[0])}${Math.round(w.tmax)}° / ${Math.round(w.tmin)}°${w.rain_prob != null ? ` · ${w.rain_prob} % Regen` : ''}</span>` : ''}
         <div class="seg" role="group" aria-label="Ansicht">${[['day', 'Tag'], ['week', 'Woche']].map(([k, l]) => `<button type="button" data-action="plan-view" data-view="${k}" aria-pressed="${planView() === k}">${l}</button>`).join('')}</div>
       </div>
+      ${planWhoHtml()}
       ${!week && awayNames(t, day) ? `<p class="tt__awayline">${icon('house', 'icon icon--sm')}An diesem Tag nicht da: ${esc(awayNames(t, day))}</p>` : ''}
       <div class="tt__add" role="group" aria-label="Eintrag einplanen">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<button type="button" class="tt__chip" data-kind="${k}" data-action="act-new">${icon(ic, 'icon icon--sm')}${l}</button>`).join('')}</div>
       <div class="tt__scroll"><div class="tt__grid${week ? ' is-week' : ''}" style="--n:${days.length};--hours:${hi - lo}" data-lo="${lo}" data-hi="${hi}">
@@ -1580,47 +1610,6 @@
       <div class="tt__foot"><p class="field__hint"><span class="mouse-only">Einträge mit der Maus auf eine andere Uhrzeit${week ? ' oder einen anderen Tag' : ''} ziehen, freie Stelle anklicken für einen neuen Eintrag.</span><span class="touch-only">Eintrag kurz gedrückt halten, dann ziehen. Freie Stelle antippen für einen neuen Eintrag.</span></p>
         <label class="switch"><input type="checkbox" data-change="meal-hints" ${mealHints() ? 'checked' : ''}><i></i>Essensvorschläge</label></div>
     </section>`;
-  }
-
-  /** Merge of a person's occupied intervals and the free gaps between them, per day. */
-  function personFree(day) {
-    const t = state.trip, crew = people(t);
-    const items = ttItems(day, false).filter((x) => x.start !== null);
-    if (!crew.length || !items.length) return null;
-    const lo = Math.min(6, ...items.map((x) => Math.floor(x.start / 60)));
-    const hi = Math.min(24, Math.max(23, ...items.map((x) => Math.ceil((x.start + Math.max(30, x.dur)) / 60))));
-    const L = lo * 60, H = hi * 60;
-    const rows = crew.map((person) => {
-      const mine = items.filter((it) => { const ids = it.type === 'meal' ? (it.m?.people || []) : it.a.people; return !ids.length || ids.includes(person.id); })
-        .map((it) => [Math.max(L, it.start), Math.min(H, it.start + Math.max(30, it.dur))]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
-      const busy = [];
-      for (const [s, e] of mine) { const last = busy[busy.length - 1]; if (last && s <= last[1]) last[1] = Math.max(last[1], e); else busy.push([s, e]); }
-      const gaps = []; let c = L;
-      for (const [s, e] of busy) { if (s > c) gaps.push([c, s]); c = Math.max(c, e); }
-      if (c < H) gaps.push([c, H]);
-      return { person, busy, gaps: gaps.filter(([s, e]) => e - s >= 30) };
-    });
-    return { rows, L, H };
-  }
-  function freePanelHtml(t, day) {
-    const f = personFree(day);
-    if (!f) return '';
-    const { rows, L, H } = f, span = H - L, pct = (m) => ((m - L) / span) * 100;
-    const gapChip = ([s, e]) => s <= L ? `bis ${toTime(e)}` : e >= H ? `ab ${toTime(s)}` : `${toTime(s)}–${toTime(e)}`;
-    const ticks = Array.from({ length: Math.floor(H / 60) - Math.ceil(L / 60) + 1 }, (_, i) => Math.ceil(L / 60) + i);
-    return `<details class="panel freep" open>
-      <summary class="freep__sum">${icon('users')}<strong>Wer hat wann frei?</strong><small>${esc(dayLabel(t, day, true))}</small></summary>
-      <p class="panel__lead">Belegt ist, wer bei einem Ereignis dabei ist (Essen ohne Auswahl zählt für alle). Die hellen Abschnitte sind freie Zeit.</p>
-      <div class="freep__grid">
-        <div class="freep__axisrow"><span class="freep__who"></span><div class="freep__axis" aria-hidden="true">${ticks.map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join('')}</div></div>
-        ${rows.map(({ person, busy, gaps }) => `<div class="freep__row">
-          <span class="freep__who">${avatar(person.name, 'avatar--sm')}<span>${esc(person.name)}</span></span>
-          <span class="freep__bar" role="img" aria-label="${esc(person.name)}: ${busy.length ? `belegt ${busy.map(([s, e]) => `${toTime(s)}–${toTime(e)}`).join(', ')}` : 'ganzer Tag frei'}">
-            ${busy.map(([s, e]) => `<span class="freep__busy" style="left:${pct(s)}%;width:${Math.max(1.2, pct(e) - pct(s))}%" title="belegt ${toTime(s)}–${toTime(e)}"></span>`).join('')}</span>
-          <small class="freep__gaps">${gaps.length ? gaps.map((g) => `<span>${gapChip(g)}</span>`).join('') : (busy.length ? '<em>durchgeplant</em>' : '<em>ganzer Tag frei</em>')}</small>
-        </div>`).join('')}
-      </div>
-    </details>`;
   }
 
   /** New day and/or start (minutes, null = without time) for an entry; offers undo. */
@@ -1861,13 +1850,13 @@
     }
     const day = currentPlanDay(t);
     const meals = p.meals.filter((m) => m.day_no === day);
-    const acts = p.activities.filter((a) => a.day_no === day);
+    const acts = p.activities.filter((a) => a.day_no === day && planShows(a));
     const w = dayWeather(t, day);
     const rainIdeas = rainy(w) ? ideas.filter((a) => a.bad_weather) : [];
     const shopByMeal = (id) => p.shop.filter((s) => s.meal_id === id);
     const strip = Array.from({ length: n }, (_, i) => {
       const k = i + 1;
-      const mc = p.meals.filter((m) => m.day_no === k).length, ac = p.activities.filter((a) => a.day_no === k).length;
+      const mc = p.meals.filter((m) => m.day_no === k && planShows(m)).length, ac = p.activities.filter((a) => a.day_no === k && planShows(a)).length;
       const d = dayDate(t, k);
       return `<button type="button" class="dchip" role="tab" aria-selected="${k === day}" data-action="plan-day" data-day="${k}">
         <small>${d ? esc(wdFmt.format(d)) : 'Tag'}</small><strong>${d ? d.getDate() : k}</strong>
@@ -1884,6 +1873,7 @@
           <h4 class="plan__h" style="margin-top:0">${icon('utensils')}Essen</h4>
           <div class="meals">${Object.entries(MEAL_SLOT).map(([k, [lbl, ic]]) => {
             const m = meals.find((x) => x.slot === k);
+            if (m && !planShows(m)) return ''; // taken, but not by the selected people
             const ing = m ? shopByMeal(m.id) : [];
             return `<button type="button" class="meal${m ? ' has-meal' : ''}" data-action="meal-edit" data-slot="${k}"${m ? ` draggable="true" data-meal="${m.id}"` : ''}>
               <span class="meal__slot">${icon(ic)}${lbl}${m?.time ? ` <b class="meal__time">${esc(m.time)} Uhr</b>` : ''}</span>
@@ -1905,8 +1895,7 @@
           <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf einen Eintrag tippen.</p>
         </section>
         ${ideasPanel}</div>
-      </div>
-      ${freePanelHtml(t, day)}`}`;
+      </div>`}`;
     /* Überblick aller Tage am Ende des Tagesplans, bis auf Weiteres abgeschaltet (zum Einschalten wieder ans Template anhängen):
       <section class="panel overview">
         <h3>${icon('calendar-days')}Überblick</h3>
@@ -4605,6 +4594,21 @@
       t.persons_closed = closed; renderTab(false);
       try { await api('trip.persons_closed', { id: t.id, closed }); }
       catch (err) { t.persons_closed = !closed; renderTab(false); fail(err); }
+      return;
+    }
+    if (e.target.dataset.change === 'plan-who-on') {
+      const on = e.target.checked, crew = people(), first = (s) => s.trim().toLowerCase().split(/\s+/)[0];
+      // First time: start with the person who is logged in, if they are travelling along under that name.
+      const ids = planWho().ids ?? [crew.find((p) => p.id === -state.me.id) || crew.find((p) => p.family_id === state.family.id && first(p.name) === first(state.me.display_name))].filter(Boolean).map((p) => p.id);
+      setPlanWho({ on, ids }); renderTab(false);
+      $('[data-change="plan-who-on"]')?.focus({ preventScroll: true });
+      return;
+    }
+    if (e.target.dataset.change === 'plan-who') {
+      const id = Number(e.target.value);
+      setPlanWho({ ids: people().map((p) => p.id).filter((x) => (x === id ? e.target.checked : planWho().ids?.includes(x))) });
+      renderTab(false);
+      $(`[data-change="plan-who"][value="${id}"]`)?.focus({ preventScroll: true });
       return;
     }
     if (e.target.dataset.change === 'meal-hints') { state.mealHints = e.target.checked; store('pl-meal-hints', state.mealHints ? '1' : '0'); renderTab(false); return; }

@@ -69,10 +69,13 @@ $steps = [
         ],
     ],
     [
-        'img' => 'help/04b-freizeit.png', 'icon' => 'users',
-        'title' => 'Wer hat wann frei?',
-        'lead' => 'In der Tagesansicht zeigt eine Übersicht je Teilnehmer, wann er belegt ist und wo noch Zeit frei bleibt – praktisch, um gemeinsame Lücken zu finden.',
-        'co' => [],
+        'img' => 'help/04b-personen.png', 'icon' => 'users',
+        'title' => 'Nur bestimmte Personen',
+        'lead' => 'In der Tages- und Wochenansicht lässt sich der Plan auf eine oder mehrere Personen eingrenzen.',
+        'co' => [
+            'Schalter an: Es erscheinen nur Einträge, an denen die ausgewählten Personen teilnehmen. Einträge für alle bleiben immer sichtbar.',
+            'Personen antippen – eine oder mehrere. Das Gerät merkt sich die Auswahl für diesen Urlaub.',
+        ],
     ],
     [
         'img' => 'help/04c-eintrag.png', 'icon' => 'tag',
@@ -101,7 +104,7 @@ $steps = [
         'lead' => 'Erledigungen vor der Abreise und der Check vor der Rückreise.',
         'co' => [
             'Bereich Aufgaben. Am Handy unten über „Erledigen“.',
-            'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag.',
+            'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag. Abgehaktes rückt nach oben, offene Aufgaben stehen darunter.',
             'Rückreise-Check – damit im Ferienhaus nichts liegen bleibt.',
         ],
     ],

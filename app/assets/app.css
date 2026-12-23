@@ -1569,6 +1569,10 @@ button.scope-btn:hover { color: var(--ink); }
 .tt__nav small { font-size: 11.5px; font-weight: 650; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
 .tt__nav h3 { font-size: 20px; }
 .tt__nav .icon-btn:disabled { opacity: .3; pointer-events: none; }
+.tt__people { display: grid; justify-items: start; gap: 8px; margin-top: 12px; }
+.tt__people .switch { font-size: 13px; }
+.tt__people .field__hint { margin: 0; }
+.tt__people .chip-radio .avatar { display: grid; gap: 0; width: 18px; height: 18px; padding: 0; border: 0; font-size: 8.5px; font-weight: 700; color: oklch(0.3 0.09 var(--h)); }
 .tt__add { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0; }
 .tt__chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0 12px; border-radius: 99px; border: 1px solid color-mix(in oklab, var(--k) 45%, var(--line)); background: color-mix(in oklab, var(--k) 9%, var(--surface)); font-size: 13px; font-weight: 600; }
 .tt__chip:hover { background: color-mix(in oklab, var(--k) 18%, var(--surface)); }
@@ -1803,26 +1807,6 @@ button.scope-btn:hover { color: var(--ink); }
 .tt__ev:hover .tt__grip::after, .tt__ev.is-resizing .tt__grip::after { opacity: .6; }
 .tt__ev.is-resizing { box-shadow: var(--shadow-md); z-index: 5; cursor: ns-resize; }
 @media (hover: none) { .tt__grip { height: 15px; } .tt__grip::after { opacity: .45; width: 26px; } }
-
-/* "Wer hat wann frei?" – freie Zeiten pro Teilnehmer (Tagesansicht) */
-.freep { margin-top: 16px; }
-.freep__sum { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 15px; font-weight: 600; list-style: none; }
-.freep__sum::-webkit-details-marker { display: none; }
-.freep__sum .icon { color: var(--accent); }
-.freep__sum small { margin-left: auto; color: var(--ink-2); font-weight: 500; }
-.freep .panel__lead { margin: 8px 0 12px; }
-.freep__grid { display: grid; gap: 8px; }
-.freep__axisrow, .freep__row { display: grid; grid-template-columns: 124px 1fr; grid-template-rows: auto auto; column-gap: 12px; row-gap: 3px; align-items: center; }
-.freep__axis { grid-column: 2; position: relative; height: 15px; }
-.freep__axis span { position: absolute; transform: translateX(-50%); font-size: 10.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.freep__who { grid-column: 1; grid-row: 1 / span 2; display: flex; align-items: center; gap: 7px; min-width: 0; font-size: 13.5px; font-weight: 560; }
-.freep__who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.freep__bar { grid-column: 2; grid-row: 1; position: relative; height: 24px; border-radius: 7px; background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border: 1px solid color-mix(in oklab, var(--accent) 28%, var(--surface)); overflow: hidden; }
-.freep__busy { position: absolute; top: 0; bottom: 0; background: color-mix(in oklab, var(--ink) 34%, var(--surface)); box-shadow: inset -1px 0 0 var(--surface), inset 1px 0 0 var(--surface); }
-.freep__gaps { grid-column: 2; grid-row: 2; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.freep__gaps span { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--accent-ink, var(--accent)); background: color-mix(in oklab, var(--accent) 14%, var(--surface)); border-radius: 999px; padding: 1px 8px; }
-.freep__gaps em { font-size: 11.5px; color: var(--ink-2); font-style: normal; }
-@media (max-width: 560px) { .freep__axisrow, .freep__row { grid-template-columns: 84px 1fr; column-gap: 8px; } .freep__who { font-size: 12.5px; } }
 
 /* Eintragsart: Dropdown mit Vorschau-Icon, Löschen und Panel für eigene Kategorien */
 .kind-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
