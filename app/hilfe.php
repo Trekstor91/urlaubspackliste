@@ -1,0 +1,177 @@
+<?php
+declare(strict_types=1);
+require __DIR__ . '/inc/bootstrap.php';
+require __DIR__ . '/inc/layout.php';
+
+$me = require_login();
+
+/*
+ * Hilfe-/Erklärungsseite: wenig Text, viele beschriftete Screenshots.
+ * WICHTIG: Bei neuen oder geänderten Funktionen diese Seite mitpflegen und
+ * – wenn sich die Oberfläche ändert – die Screenshots unter assets/help/ neu erzeugen.
+ * Die Zahlen in "co" (Callouts) entsprechen den orangen Markierungen im jeweiligen Bild.
+ */
+$steps = [
+    [
+        'img' => 'help/01-uebersicht.png', 'icon' => 'compass',
+        'title' => 'Überblick',
+        'lead' => 'Links wählst du Familie und Urlaub, in der Mitte steht die Urlaubskarte, darunter die Bereiche.',
+        'co' => [
+            'Familie wechseln – oben steht die aktuelle Familie.',
+            'Neuen Urlaub anlegen.',
+            'Deine Urlaube und die Notfallmappe.',
+            'Eckdaten: Abreise, Rückreise, Tage vor Ort, Mitreisende.',
+            'Die Bereiche – hier läuft die ganze Planung.',
+            'Impressum, Datenschutz und Betreiber.',
+        ],
+    ],
+    [
+        'img' => 'help/02-packliste.png', 'icon' => 'luggage',
+        'title' => 'Packliste',
+        'lead' => 'Jede Person bekommt ihre eigene Liste, dazu gibt es gemeinsame Sachen.',
+        'co' => [
+            'Zeigt, in welchem Bereich du gerade bist.',
+            'Eine Spalte pro Mitreisendem (plus „für alle“).',
+            'Neuen Eintrag unten eintippen.',
+            'Häkchen setzen = eingepackt.',
+            'Kategorie-Menü (•••): umbenennen, als Vorlage speichern, löschen.',
+        ],
+    ],
+    [
+        'img' => 'help/03-eintrag.png', 'icon' => 'list-checks',
+        'title' => 'Eintrag im Detail',
+        'lead' => 'Tippe einen Eintrag an, um mehr einzustellen.',
+        'co' => [
+            'Detail-Ansicht des Eintrags; schließt rechts über das X.',
+            'Titel, Menge, „pro Tag“ rechnen, „+1 zur Sicherheit“, Unterpunkte zum Abhaken und eine Notiz.',
+        ],
+    ],
+    [
+        'img' => 'help/04-tagesplan.png', 'icon' => 'calendar-days',
+        'title' => 'Tagesplan',
+        'lead' => 'Plant Essen und Programm pro Tag – wahlweise als Tag oder ganze Woche.',
+        'co' => [
+            'Bereich Tagesplan.',
+            'Tag auswählen.',
+            'Zwischen Tag- und Wochenansicht wechseln.',
+            'Essensplan und Programm – Uhrzeit ist optional, Verschieben per Antippen oder Ziehen.',
+        ],
+    ],
+    [
+        'img' => 'help/05-einkaufen.png', 'icon' => 'shopping-cart',
+        'title' => 'Einkaufen',
+        'lead' => 'Zwei Listen: was vorher besorgt werden muss und was es vor Ort gibt.',
+        'co' => [
+            'Bereich Einkaufen.',
+            'Vor der Reise besorgen – abhaken = gekauft.',
+            'Am Urlaubsort – entsteht u. a. aus dem Essensplan, sortierbar nach Tag, Warengruppe oder Laden.',
+            'Läden für beide Listen, inkl. Angebote mit Preis.',
+        ],
+    ],
+    [
+        'img' => 'help/06-aufgaben.png', 'icon' => 'list-todo',
+        'title' => 'Aufgaben',
+        'lead' => 'Erledigungen vor der Abreise und der Check vor der Rückreise.',
+        'co' => [
+            'Bereich Aufgaben.',
+            'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag.',
+            'Rückreise-Check – damit im Ferienhaus nichts liegen bleibt.',
+        ],
+    ],
+    [
+        'img' => 'help/07-budget.png', 'icon' => 'wallet',
+        'title' => 'Budget',
+        'lead' => 'Alle Ausgaben auf einen Blick – geteilt, sobald eine zweite Familie mitfährt.',
+        'co' => [
+            'Bereich Budget.',
+            'Modus: Kosten teilen oder gemeinsame Haushaltskasse.',
+            'Übersicht der ausgegebenen Summe.',
+            'Ausgaben eintragen – mit Datum und Person.',
+        ],
+    ],
+    [
+        'img' => 'help/08-unterlagen.png', 'icon' => 'folder-lock',
+        'title' => 'Unterlagen & Notfallmappe',
+        'lead' => 'Buchungen für alle, sensible Dokumente geschützt per Passwort.',
+        'co' => [
+            'Bereich Unterlagen.',
+            'Buchungen & Tickets – ohne Passwort, für alle mitreisenden Familien.',
+            'Dokument öffnen/ablegen oder nur als Link speichern.',
+            'Ausweise & Krankenkasse – nur eure Familie, zusätzlich mit eigenem Passwort.',
+        ],
+    ],
+    [
+        'img' => 'help/09-anreise.png', 'icon' => 'car-front',
+        'title' => 'Anreise',
+        'lead' => 'Aus Start- und Unterkunftsadresse berechnet die App Fahrzeit und Ankunft.',
+        'co' => [
+            'Fahrzeit, Entfernung, Abfahrt/Ankunft und Abgleich mit dem Check-in.',
+            'Urlaub als PDF exportieren, kopieren oder bearbeiten.',
+        ],
+    ],
+    [
+        'img' => 'help/10-neuer-urlaub.png', 'icon' => 'plus',
+        'title' => 'Neuen Urlaub anlegen',
+        'lead' => 'Name und Zeitraum reichen – alles andere geht auch später.',
+        'co' => [
+            'Name des Urlaubs.',
+            'Reiseziel.',
+            'Reisedaten (Abreise und Rückreise).',
+            'Art des Urlaubs – bestimmt das Aussehen der Karte.',
+            'Mit „Urlaub anlegen“ speichern.',
+        ],
+    ],
+    [
+        'img' => 'help/11-mobil.png', 'icon' => 'laptop',
+        'title' => 'Am Handy',
+        'lead' => 'Alles dabei – als App zum Installieren, mit Bereichen unten zum Wischen.',
+        'co' => [
+            'Oben: Menü und aktueller Urlaub.',
+            'Unten: die Bereiche zum Wechseln.',
+            'Urlaubskarte ein- und ausklappen.',
+        ],
+    ],
+];
+
+page_head('Hilfe & Anleitung', 'page-help');
+?>
+<main class="help">
+  <header class="help__top">
+    <a class="help__back" href="index.php"><?= icon('chevron-left', 'icon icon--sm') ?><span>Zur App</span></a>
+    <h1><?= icon('book-open') ?>So funktioniert die Packliste</h1>
+    <p class="help__sub">Kurz erklärt – klick dich durch die Bereiche. Die orangen Zahlen im Bild gehören zu den Punkten darunter.</p>
+  </header>
+
+  <nav class="help__toc" aria-label="Inhalt">
+    <?php foreach ($steps as $i => $s): ?>
+      <a href="#h<?= $i + 1 ?>"><span class="help__toc-n"><?= $i + 1 ?></span><?= e($s['title']) ?></a>
+    <?php endforeach; ?>
+  </nav>
+
+  <?php foreach ($steps as $i => $s): ?>
+    <section class="help__card" id="h<?= $i + 1 ?>">
+      <div class="help__head">
+        <span class="help__ico"><?= icon($s['icon']) ?></span>
+        <div>
+          <h2><?= e($s['title']) ?></h2>
+          <p class="help__lead"><?= e($s['lead']) ?></p>
+        </div>
+      </div>
+      <figure class="help__shot">
+        <img src="<?= e(asset($s['img'])) ?>" alt="Screenshot: <?= e($s['title']) ?>" loading="lazy" decoding="async">
+      </figure>
+      <ol class="help__legend">
+        <?php foreach ($s['co'] as $n => $c): ?>
+          <li><span class="help__badge"><?= $n + 1 ?></span><span><?= e($c) ?></span></li>
+        <?php endforeach; ?>
+      </ol>
+    </section>
+  <?php endforeach; ?>
+
+  <footer class="help__foot">
+    <a class="help__back" href="index.php"><?= icon('chevron-left', 'icon icon--sm') ?><span>Zur App</span></a>
+    <p class="help__ver">Stand: Version <?= e(APP_VERSION) ?></p>
+    <?= legal_foot() ?>
+  </footer>
+</main>
+<?php page_foot(); ?>

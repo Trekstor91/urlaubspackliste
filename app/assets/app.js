@@ -310,6 +310,7 @@
         <p>Lege einen Urlaub an, füge alle Mitreisenden hinzu und sammle alles, was mit muss – von Medikamenten bis zum Sandspielzeug.</p>
         <div class="empty__actions">
           <button class="btn btn--accent btn--lg" type="button" data-action="trip-new">${icon('plus')}<span>Ersten Urlaub anlegen</span></button>
+          <a class="btn btn--ghost btn--lg" href="hilfe.php">${icon('book-open')}<span>So funktioniert's</span></a>
         </div>
       </section>`;
     renderNav();

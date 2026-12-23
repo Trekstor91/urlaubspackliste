@@ -300,9 +300,9 @@ input, textarea { caret-color: var(--accent); }
   animation: pop-in 180ms var(--ease-out);
 }
 #user-menu { bottom: calc(100% - 4px); left: 0; right: 0; }
-.menu button { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 10px; border: 0; background: transparent; border-radius: 9px; font-size: 14px; text-align: left; color: var(--ink); }
-.menu button .icon { color: var(--ink-3); width: 18px; height: 18px; }
-.menu button:hover, .menu button:focus-visible { background: var(--bg-sunk); outline: none; }
+.menu button, .menu a { display: flex; width: 100%; align-items: center; gap: 10px; padding: 9px 10px; border: 0; background: transparent; text-decoration: none; color: inherit; border-radius: 9px; font-size: 14px; text-align: left; color: var(--ink); }
+.menu button .icon, .menu a .icon { color: var(--ink-3); width: 18px; height: 18px; }
+.menu button:hover, .menu button:focus-visible, .menu a:hover, .menu a:focus-visible { background: var(--bg-sunk); outline: none; }
 .menu button.is-danger { color: var(--danger); }
 .menu button.is-danger .icon { color: currentColor; }
 .menu hr { border: 0; border-top: 1px solid var(--line); margin: 6px 4px; }
@@ -1695,3 +1695,30 @@ button.scope-btn:hover { color: var(--ink); }
 .auth .legal { margin-top: 28px; font-size: 12.5px; }
 .sidebar__foot .legal { padding: 6px 10px 0; }
 @media print { .legal { display: none; } }
+
+/* ===== Hilfe-/Erklärungsseite (hilfe.php) ===== */
+.help { max-width: 860px; margin: 0 auto; padding: 24px 18px 72px; }
+.help__top { padding: 8px 0 4px; }
+.help__back { display: inline-flex; align-items: center; gap: 4px; color: var(--ink-2); font-weight: 600; font-size: 14px; text-decoration: none; }
+.help__back:hover { color: var(--ink); }
+.help__top h1 { display: flex; align-items: center; gap: 12px; margin: 14px 0 6px; font-size: clamp(26px, 5vw, 36px); }
+.help__top h1 .icon { width: 30px; height: 30px; color: var(--accent); flex: none; }
+.help__sub { color: var(--ink-2); max-width: 54ch; margin: 0 0 8px; }
+.help__toc { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 18px 0 8px; }
+.help__toc a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font-size: 14.5px; font-weight: 600; text-decoration: none; }
+.help__toc a:hover { border-color: var(--accent); }
+.help__toc-n { display: inline-flex; width: 20px; height: 20px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 12px; font-weight: 800; align-items: center; justify-content: center; }
+.help__card { margin-top: 30px; padding: 20px; border: 1px solid var(--line); border-radius: 20px; background: var(--card); scroll-margin-top: 16px; }
+.help__head { display: flex; gap: 14px; align-items: flex-start; }
+.help__ico { flex: none; width: 46px; height: 46px; border-radius: 13px; background: var(--bg-2, rgba(0,0,0,.04)); display: flex; align-items: center; justify-content: center; }
+.help__ico .icon { width: 24px; height: 24px; color: var(--accent); }
+.help__head h2 { margin: 2px 0 2px; font-size: 21px; }
+.help__lead { margin: 0; color: var(--ink-2); }
+.help__shot { margin: 16px 0 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; background: var(--bg); }
+.help__shot img { display: block; width: 100%; height: auto; }
+.help__legend { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 10px; }
+.help__legend li { display: flex; gap: 10px; align-items: flex-start; color: var(--ink); font-size: 15px; line-height: 1.45; }
+.help__badge { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-size: 13px; font-weight: 800; display: flex; align-items: center; justify-content: center; margin-top: 1px; }
+.help__foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.help__ver { margin: 0; font-size: 12.5px; color: var(--ink-3); }
+@media (min-width: 620px) { .help__legend { grid-template-columns: 1fr 1fr; } .help__toc { grid-template-columns: 1fr 1fr; } }

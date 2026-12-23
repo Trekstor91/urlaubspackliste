@@ -49,6 +49,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 - **Live-Abgleich**: Änderungen von anderen Geräten erscheinen nach wenigen Sekunden automatisch.
 - **Handy & Desktop**: auf dem Handy im **Liquid-Glass-Stil** (schwebende Glas-Leisten oben und unten, die untere Reiterleiste verkleinert sich beim Scrollen, Glas-Sheets; bei „Transparenz reduzieren“ bzw. „Kontrast erhöhen“ automatisch deckend), große Touch-Flächen, Notch/Home-Indikator berücksichtigt; auf großen Bildschirmen breiteres Raster.
 - **Als App auf den Homescreen** (iPhone: Safari → Teilen → „Zum Home-Bildschirm“; Android: „App installieren“): eigenes App-Logo, Vollbild ohne Browserleiste, Offline-Hinweis. Auf den iPhone-**Sperrbildschirm** lassen sich Web-Apps nicht legen – das erlaubt iOS nur App-Store-Apps.
+- **Hilfe & Anleitung** (`hilfe.php`): bebilderte Erklärungsseite mit beschrifteten Screenshots, erreichbar über das Konto-Menü und den leeren Startbildschirm.
 - **Impressum & Datenschutz** sind im Fuß der Anmeldeseiten und in der Seitenleiste verlinkt (extern auf brand-itc.de), mit Hinweis auf den Betreiber (Brand IT-Consulting · Julian Brand).
 - Hell/Dunkel automatisch nach System-Einstellung.
 - **Setup beim ersten Aufruf** (Datenbank + erstes Konto). Das erste Konto ist **Betreiber** der App und Admin der ersten Familie.
