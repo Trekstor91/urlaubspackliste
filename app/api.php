@@ -243,7 +243,7 @@ function trips_list(): array
                       COALESCE(n.total, 0) AS total, COALESCE(n.packed, 0) AS packed
                FROM {trips} t
                LEFT JOIN {trip_families} tf ON tf.trip_id = t.id AND tf.family_id = ?
-               LEFT JOIN (SELECT c.trip_id, COUNT(*) AS total, SUM(i.packed) AS packed
+               LEFT JOIN (SELECT c.trip_id, COUNT(*) AS total, SUM(' . packed_sql($f) . ') AS packed
                           FROM {categories} c JOIN {items} i ON i.category_id = c.id
                           WHERE (c.family_id = ? OR c.shared = 1) AND ' . own_section_sql($f) . ' GROUP BY c.trip_id) n ON n.trip_id = t.id
                WHERE t.family_id = ? OR tf.family_id IS NOT NULL
@@ -283,7 +283,8 @@ function trip_row(int $id): array
     return $t;
 }
 
-function item_shape(array $i, array $details = []): array
+/** $i needs the column for_all (FOR_ALL_SQL); $checks = families that have ticked it, only used for entries for everyone. */
+function item_shape(array $i, array $details = [], array $checks = []): array
 {
     return [
         'id' => (int) $i['id'],
@@ -294,7 +295,8 @@ function item_shape(array $i, array $details = []): array
         'per_day' => (bool) ($i['per_day'] ?? false),
         'extra' => (int) ($i['extra'] ?? 0),
         'notes' => $i['notes'],
-        'packed' => (bool) $i['packed'],
+        'packed' => $i['for_all'] ? in_array(fid(), $checks, true) : (bool) $i['packed'],
+        'packed_by' => $i['for_all'] ? $checks : null, // null: one tick is enough
         'to_buy' => (bool) ($i['to_buy'] ?? false),
         'forgotten' => (bool) ($i['forgotten'] ?? false),
         'details' => $details,
@@ -330,16 +332,17 @@ function trip_full(int $id): array
 {
     $trip = trip_row($id);
     $cats = q('SELECT * FROM {categories} WHERE trip_id = ? AND (family_id = ? OR shared = 1) ORDER BY sort, id', [$id, fid()])->fetchAll();
-    $items = q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$id, fid()])->fetchAll();
+    $items = q('SELECT i.*, ' . FOR_ALL_SQL . ' AS for_all FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$id, fid()])->fetchAll();
     $details = q('SELECT d.* FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id
                   WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY d.sort, d.id', [$id, fid()])->fetchAll();
     $byItem = [];
     foreach ($details as $d) {
         $byItem[(int) $d['item_id']][] = detail_shape($d);
     }
+    $checks = trip_checks($id);
     $byCat = [];
     foreach ($items as $i) {
-        $byCat[(int) $i['category_id']][] = item_shape($i, $byItem[(int) $i['id']] ?? []);
+        $byCat[(int) $i['category_id']][] = item_shape($i, $byItem[(int) $i['id']] ?? [], $checks[(int) $i['id']] ?? []);
     }
     $trip['categories'] = array_map(function ($c) use ($byCat) {
         $s = category_shape($c);
@@ -487,18 +490,19 @@ function trip_fingerprint(int $id): string
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), docs_for_trip($f, $id), budget_for($id, $f)]));
+    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), trip_checks($id), docs_for_trip($f, $id), budget_for($id, $f)]));
 }
 
 function item_full(int $id): array
 {
     item_trip($id);
-    $i = q('SELECT * FROM {items} WHERE id = ?', [$id])->fetch();
+    $i = q('SELECT i.*, ' . FOR_ALL_SQL . ' AS for_all FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE i.id = ?', [$id])->fetch();
     if (!$i) {
         throw new ApiError('Diesen Eintrag gibt es nicht (mehr).', 404);
     }
     $details = array_map('detail_shape', q('SELECT * FROM {item_details} WHERE item_id = ? ORDER BY sort, id', [$id])->fetchAll());
-    return item_shape($i, $details);
+    $checks = array_map('intval', array_column(q('SELECT family_id FROM {item_checks} WHERE item_id = ? ORDER BY family_id', [$id])->fetchAll(), 'family_id'));
+    return item_shape($i, $details, $checks);
 }
 
 function next_sort(string $table, string $col, int $parent): int
@@ -1300,7 +1304,8 @@ try {
         case 'trip.reset': {
             $id = id_in($in);
             trip_row($id);
-            q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.packed = 0 WHERE c.trip_id = ? AND c.family_id = ? AND c.shared = 0', [$id, fid()]);
+            q('DELETE k FROM {item_checks} k JOIN {items} i ON i.id = k.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND c.family_id = ? AND c.shared = 0', [$id, fid()]);
+            sync_packed($id);
             q('UPDATE {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id SET d.done = 0 WHERE c.trip_id = ? AND c.family_id = ? AND c.shared = 0', [$id, fid()]);
             out(['trip' => trip_full($id), 'trips' => trips_list()]);
         }
@@ -1328,7 +1333,10 @@ try {
             if (array_key_exists('by_family', $in)) q('UPDATE {categories} SET by_family = ? WHERE id = ?', [empty($in['by_family']) ? 0 : 1, $id]);
             $c = q('SELECT * FROM {categories} WHERE id = ?', [$id])->fetch();
             if (!$c) throw new ApiError('Diese Kategorie gibt es nicht (mehr).', 404);
-            out(['category' => category_shape($c)]);
+            sync_packed($tripId);
+            // With "shared" or the sections, the ticks an entry needs change, too.
+            $items = array_map(fn($r) => item_full((int) $r['id']), q('SELECT id FROM {items} WHERE category_id = ? ORDER BY sort, id', [$id])->fetchAll());
+            out(['category' => ['items' => $items] + category_shape($c)]);
         }
 
         case 'category.delete':
@@ -1355,7 +1363,10 @@ try {
             $row = ['category_id' => $catId, 'family_id' => item_section($in, $catId), 'name' => $name, 'quantity' => $qty, 'per_day' => $perDay,
                 'to_buy' => !empty($in['to_buy']) ? 1 : 0, 'sort' => next_sort('items', 'category_id', $catId)] + purchase_in($in, $tripId);
             q('INSERT INTO {items} (' . implode(', ', array_keys($row)) . ') VALUES (?' . str_repeat(',?', count($row) - 1) . ')', array_values($row));
-            out(['item' => item_full((int) db()->lastInsertId()), 'stores' => stores_for($tripId)]);
+            $id = (int) db()->lastInsertId();
+            // Undoing a deletion brings back the ticks of all families.
+            foreach (array_intersect(array_map('intval', (array) ($in['packed_by'] ?? [])), array_column(trip_families($tripId), 'id')) as $f) check_item($id, $f, true);
+            out(['item' => item_full($id), 'stores' => stores_for($tripId)]);
         }
 
         case 'item.update': {
@@ -1379,7 +1390,6 @@ try {
                     q('DELETE FROM {forgot_memory} WHERE times <= 0 AND family_id = ?', [fid()]);
                 }
             }
-            if (array_key_exists('packed', $in)) { $fields[] = 'packed=?'; $params[] = !empty($in['packed']) ? 1 : 0; }
             if (array_key_exists('category_id', $in)) {
                 $newCat = id_in($in, 'category_id');
                 if (cat_trip($newCat) !== cat_trip($cur['category_id'])) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
@@ -1393,7 +1403,9 @@ try {
             if ($fields) {
                 $params[] = $id;
                 q('UPDATE {items} SET ' . implode(',', $fields) . ' WHERE id=?', $params);
+                sync_packed($tripId);
             }
+            if (array_key_exists('packed', $in)) check_item($id, fid(), !empty($in['packed']));
             out(['item' => item_full($id), 'stores' => stores_for($tripId)]);
         }
 
@@ -1404,6 +1416,7 @@ try {
             if (item_trip($id) !== cat_trip($catId)) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
             db()->beginTransaction();
             q('UPDATE {items} SET category_id = ?, family_id = ? WHERE id = ?', [$catId, item_section($in, $catId), $id]);
+            sync_packed(cat_trip($catId));
             $have = array_map('intval', array_column(q('SELECT id FROM {items} WHERE category_id = ? ORDER BY sort, id', [$catId])->fetchAll(), 'id'));
             $order = array_values(array_intersect(array_unique(array_map('intval', (array) ($in['ids'] ?? []))), $have));
             // Entries added by someone else in the meantime stay, at the end.

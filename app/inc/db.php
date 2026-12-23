@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 26;
+const SCHEMA_VERSION = 27;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -461,6 +461,24 @@ function migrations(string $prefix): array
         26 => [
             // Secret token for the read-only calendar subscription feed (cal.php); NULL = no link created yet.
             "ALTER TABLE {$p('trips')} ADD COLUMN cal_token CHAR(32) NULL DEFAULT NULL",
+        ],
+        27 => [
+            // Which families have ticked off an entry (see "Ticks" in inc/trips.php). Entries packed so far stay done for everyone.
+            "CREATE TABLE IF NOT EXISTS {$p('item_checks')} (
+                item_id INT UNSIGNED NOT NULL,
+                family_id INT UNSIGNED NOT NULL,
+                PRIMARY KEY (item_id, family_id),
+                INDEX (family_id),
+                CONSTRAINT {$p('fk_ic_item')} FOREIGN KEY (item_id) REFERENCES {$p('items')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_ic_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+            "INSERT IGNORE INTO {$p('item_checks')} (item_id, family_id)
+                SELECT i.id, IF(c.shared = 1 AND c.by_family = 1 AND i.family_id IS NOT NULL, i.family_id, c.family_id)
+                FROM {$p('items')} i JOIN {$p('categories')} c ON c.id = i.category_id WHERE i.packed = 1 AND c.family_id IS NOT NULL",
+            "INSERT IGNORE INTO {$p('item_checks')} (item_id, family_id)
+                SELECT i.id, tf.family_id FROM {$p('items')} i JOIN {$p('categories')} c ON c.id = i.category_id
+                JOIN (SELECT trip_id, family_id FROM {$p('trip_families')} UNION SELECT id, family_id FROM {$p('trips')} WHERE family_id IS NOT NULL) tf ON tf.trip_id = c.trip_id
+                WHERE i.packed = 1 AND c.shared = 1 AND (c.by_family = 0 OR i.family_id IS NULL)",
         ],
     ];
 }

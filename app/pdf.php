@@ -33,7 +33,12 @@ $cats = q("SELECT * FROM {categories} WHERE trip_id = ? AND (family_id = ? OR sh
 foreach ($cats as &$c) if ($c['shared']) $c['name'] .= ' (gemeinsam)';
 unset($c);
 $itemsByCat = [];
-foreach (q('SELECT i.* FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
+// packed = ticked by this family; done = nothing left to do, for entries for everyone only once all families have ticked them
+$checks = trip_checks($tripId);
+$famIds = array_column(trip_families($tripId), 'id');
+foreach (q('SELECT i.*, ' . FOR_ALL_SQL . ' AS for_all, ' . packed_sql($fid) . ' AS packed FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = ? AND (c.family_id = ? OR c.shared = 1) ORDER BY i.sort, i.id', [$tripId, $fid])->fetchAll() as $i) {
+    $i['ticks'] = count(array_intersect($famIds, $checks[(int) $i['id']] ?? []));
+    $i['done'] = $i['for_all'] ? $i['ticks'] === count($famIds) : (bool) $i['packed'];
     $itemsByCat[(int) $i['category_id']][] = $i;
 }
 // Common categories with a section per family: everyone's things first, then the own family, then the others.
@@ -291,9 +296,9 @@ $purchaseLine = function (array $r, bool $withStore = true) use (&$y, $pdf, $ens
 foreach ($cats as $c) {
     $items = $itemsByCat[(int) $c['id']] ?? [];
     if ($shopping) $items = array_values(array_filter($items, fn($i) => (int) $i['to_buy'] === 1 && ($i['mine'] ?? true)));
-    elseif ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['packed']));
+    elseif ($onlyOpen) $items = array_values(array_filter($items, fn($i) => !$i['done']));
     if (!$items && ($onlyOpen || $shopping)) continue;
-    $cp = count(array_filter($itemsByCat[(int) $c['id']] ?? [], fn($i) => $i['packed']));
+    $cp = count(array_filter($itemsByCat[(int) $c['id']] ?? [], fn($i) => $i['done']));
     $ct = count($itemsByCat[(int) $c['id']] ?? []);
 
     $ensure(9 + $lineH);
@@ -341,7 +346,7 @@ foreach ($cats as $c) {
         $ensure(count($nameLines) * $lineH);
         $x = $colX();
         $pdf->checkbox($x, $y + 1, 3.4, (bool) $i['packed'], $c1);
-        $pdf->SetTextColor(...($i['packed'] ? [140, 140, 140] : [25, 35, 45]));
+        $pdf->SetTextColor(...($i['done'] ? [140, 140, 140] : [25, 35, 45]));
         foreach ($nameLines as $n => $ln) {
             $pdf->SetXY($x + 6, $y);
             $pdf->Cell($colW - 6 - $qtyW, $lineH, $ln);
@@ -350,12 +355,14 @@ foreach ($cats as $c) {
                 $pdf->SetTextColor(...$c1);
                 $pdf->Cell($qtyW, $lineH, $qtyText, 0, 0, 'R');
                 $pdf->SetFont('Helvetica', '', 10);
-                $pdf->SetTextColor(...($i['packed'] ? [140, 140, 140] : [25, 35, 45]));
+                $pdf->SetTextColor(...($i['done'] ? [140, 140, 140] : [25, 35, 45]));
             }
             $y += $lineH;
         }
-        if (!empty($i['per_day']) || (int) $i['extra'] > 0) {
+        $showTicks = !$shopping && $i['for_all'] && count($famIds) > 1;
+        if (!empty($i['per_day']) || (int) $i['extra'] > 0 || $showTicks) {
             $hint = [];
+            if ($showTicks) $hint[] = $i['ticks'] . ' von ' . count($famIds) . ' Familien abgehakt';
             if (!empty($i['per_day'])) $hint[] = (trim((string) $i['quantity']) ?: '1') . ' pro Tag' . ($days ? " × $days Tage" : '');
             if ((int) $i['extra'] > 0) $hint[] = '+' . (int) $i['extra'] . ' zur Sicherheit';
             $pdf->SetFont('Helvetica', '', 7.5);

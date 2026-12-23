@@ -122,6 +122,48 @@ function own_section_sql(int $fid): string
     return "(c.shared = 0 OR c.by_family = 0 OR i.family_id IS NULL OR i.family_id = $fid)";
 }
 
+/*
+ * Ticks: {item_checks} holds the families that have packed an entry. An entry for everyone (common category, not in a
+ * family's section) is done once every family of the trip has ticked it. Any other entry belongs to one family – its
+ * section or the owner of the category –, whose tick is mirrored in items.packed.
+ */
+const FOR_ALL_SQL = '(c.shared = 1 AND (c.by_family = 0 OR i.family_id IS NULL))';
+const ITEM_HOLDER_SQL = 'IF(c.shared = 1 AND c.by_family = 1 AND i.family_id IS NOT NULL, i.family_id, c.family_id)';
+
+/** SQL expression (0/1): this family is done with item i of category c. */
+function packed_sql(int $fid): string
+{
+    return 'IF(' . FOR_ALL_SQL . ", EXISTS (SELECT 1 FROM {item_checks} k WHERE k.item_id = i.id AND k.family_id = $fid), i.packed)";
+}
+
+/** Families that have ticked the entries for everyone in a trip: [item id => [family ids]]. */
+function trip_checks(int $tripId): array
+{
+    $by = [];
+    foreach (q('SELECT k.item_id, k.family_id FROM {item_checks} k JOIN {items} i ON i.id = k.item_id JOIN {categories} c ON c.id = i.category_id
+                WHERE c.trip_id = ? AND ' . FOR_ALL_SQL . ' ORDER BY k.item_id, k.family_id', [$tripId])->fetchAll() as $r) {
+        $by[(int) $r['item_id']][] = (int) $r['family_id'];
+    }
+    return $by;
+}
+
+/** Ticks an entry (or removes the tick): for the given family if it is for everyone, otherwise for the family it belongs to. */
+function check_item(int $itemId, int $fid, bool $on): void
+{
+    $i = q('SELECT c.trip_id, ' . FOR_ALL_SQL . ' AS for_all, ' . ITEM_HOLDER_SQL . ' AS holder FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE i.id = ?', [$itemId])->fetch();
+    $who = $i['for_all'] ? $fid : (int) $i['holder'];
+    q($on ? 'INSERT IGNORE INTO {item_checks} (item_id, family_id) VALUES (?,?)' : 'DELETE FROM {item_checks} WHERE item_id = ? AND family_id = ?', [$itemId, $who]);
+    sync_packed((int) $i['trip_id']);
+}
+
+/** Brings items.packed in line with the ticks – also after entries have changed hands (moved, shared, family left). */
+function sync_packed(int $tripId): void
+{
+    q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id
+       SET i.packed = EXISTS (SELECT 1 FROM {item_checks} k WHERE k.item_id = i.id AND k.family_id = ' . ITEM_HOLDER_SQL . ')
+       WHERE c.trip_id = ?', [$tripId]);
+}
+
 /** A leaving family takes its sections of common categories along into trip $to, or they are deleted ($to = null). */
 function take_sections(int $tripId, int $fid, ?int $to): void
 {
@@ -138,13 +180,19 @@ function take_sections(int $tripId, int $fid, ?int $to): void
     q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.family_id = NULL WHERE c.trip_id = ? AND i.family_id = ?', [$tripId, $fid]);
 }
 
-/** With only one family left nothing is common any more (nor suddenly visible to a family joining later). */
+/**
+ * After a family has left: its ticks go, and with only one family left nothing is common any more
+ * (nor suddenly visible to a family joining later).
+ */
 function unmark_common_if_alone(int $tripId): void
 {
     if (!q('SELECT 1 FROM {trip_families} WHERE trip_id = ? LIMIT 1', [$tripId])->fetchColumn()) {
         q('UPDATE {categories} SET shared = 0, by_family = 0 WHERE trip_id = ?', [$tripId]);
         q('UPDATE {todos} SET shared = 0 WHERE trip_id = ?', [$tripId]);
     }
+    q('DELETE k FROM {item_checks} k JOIN {items} i ON i.id = k.item_id JOIN {categories} c ON c.id = i.category_id JOIN {trips} t ON t.id = c.trip_id
+       WHERE t.id = ? AND k.family_id <> t.family_id AND NOT EXISTS (SELECT 1 FROM {trip_families} tf WHERE tf.trip_id = t.id AND tf.family_id = k.family_id)', [$tripId]);
+    sync_packed($tripId);
 }
 
 /** Entries that moved into trip $to with a leaving family keep their store: it is copied to that trip. */
@@ -180,6 +228,7 @@ function detach_family_trip(int $tripId, int $fid): int
     }
     q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.family_id = NULL WHERE c.trip_id = ?', [$new]);
     take_stores($new);
+    sync_packed($new);
     q('DELETE FROM {trip_families} WHERE trip_id = ? AND family_id = ?', [$tripId, $fid]);
     unmark_common_if_alone($tripId);
     return $new;

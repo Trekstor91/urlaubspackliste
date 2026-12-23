@@ -28,13 +28,24 @@ $steps = [
     [
         'img' => 'help/02-packliste.png', 'icon' => 'luggage',
         'title' => 'Packliste',
-        'lead' => 'Jede Person bekommt ihre eigene Liste, dazu gibt es gemeinsame Sachen.',
+        'lead' => 'Jede Person bekommt ihre eigene Liste, dazu gibt es Sachen für alle. Listen lassen sich zuklappen, damit du weniger scrollen musst.',
         'co' => [
             'Zeigt, in welchem Bereich du gerade bist.',
-            'Eine Spalte pro Mitreisendem (plus „für alle“).',
+            'Liste auf- oder zuklappen: auf den Kopf tippen. Das Gerät merkt sich, was zu ist; bei der Suche sind alle Listen offen.',
             'Neuen Eintrag unten eintippen.',
             'Häkchen setzen = eingepackt.',
             'Kategorie-Menü (•••): umbenennen, als Vorlage speichern, löschen.',
+        ],
+    ],
+    [
+        'img' => 'help/02b-gemeinsam.png', 'icon' => 'users',
+        'title' => 'Gemeinsam packen',
+        'lead' => 'Fahren mehrere Familien mit, gibt es einen eigenen Bereich für alles, was alle betrifft.',
+        'co' => [
+            'Bereich „Gemeinsam“ – erscheint, sobald eine zweite Familie dabei ist.',
+            'So viele Familien haben schon abgehakt. Erledigt ist ein Eintrag erst, wenn jede Familie ihr Häkchen gesetzt hat.',
+            'Von allen abgehakt: Der Eintrag ist durchgestrichen und zählt als gepackt.',
+            'Abschnitte je Familie: Hier genügt ein Häkchen.',
         ],
     ],
     [
