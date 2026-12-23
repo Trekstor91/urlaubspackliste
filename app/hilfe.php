@@ -42,7 +42,7 @@ $steps = [
         'title' => 'Gemeinsam packen',
         'lead' => 'Fahren mehrere Familien mit, gibt es einen eigenen Bereich für alles, was alle betrifft.',
         'co' => [
-            'Bereich „Gemeinsam“ – erscheint, sobald eine zweite Familie dabei ist.',
+            'Bereich „Gemeinsam“ – erscheint, sobald eine zweite Familie dabei ist. Am Handy unten über „Packen“.',
             'So viele Familien haben schon abgehakt. Erledigt ist ein Eintrag erst, wenn jede Familie ihr Häkchen gesetzt hat.',
             'Von allen abgehakt: Der Eintrag ist durchgestrichen und zählt als gepackt.',
             'Abschnitte je Familie: Hier genügt ein Häkchen.',
@@ -89,7 +89,7 @@ $steps = [
         'title' => 'Einkaufen',
         'lead' => 'Zwei Listen: was vorher besorgt werden muss und was es vor Ort gibt.',
         'co' => [
-            'Bereich Einkaufen.',
+            'Bereich Einkaufen. Am Handy unten über „Erledigen“.',
             'Vor der Reise besorgen – abhaken = gekauft.',
             'Am Urlaubsort – entsteht u. a. aus dem Essensplan, sortierbar nach Tag, Warengruppe oder Laden.',
             'Läden für beide Listen, inkl. Angebote mit Preis.',
@@ -100,7 +100,7 @@ $steps = [
         'title' => 'Aufgaben',
         'lead' => 'Erledigungen vor der Abreise und der Check vor der Rückreise.',
         'co' => [
-            'Bereich Aufgaben.',
+            'Bereich Aufgaben. Am Handy unten über „Erledigen“.',
             'Vor der Abreise – mit Fälligkeit relativ zum Abreisetag.',
             'Rückreise-Check – damit im Ferienhaus nichts liegen bleibt.',
         ],
@@ -170,11 +170,13 @@ $steps = [
     [
         'img' => 'help/11-mobil.png', 'icon' => 'laptop',
         'title' => 'Am Handy',
-        'lead' => 'Alles dabei – als App zum Installieren, mit Bereichen unten zum Wischen.',
+        'lead' => 'Alles dabei – als App zum Installieren, mit den Bereichen unten in der Leiste.',
         'co' => [
             'Oben: Menü und aktueller Urlaub.',
             'Unten: die Bereiche zum Wechseln.',
             'Urlaubskarte ein- und ausklappen.',
+            'Bereiche mit kleinem Pfeil klappen auf: „Packen“ enthält Packliste und Gemeinsam (bei mehreren Familien), „Erledigen“ enthält Einkaufen und Aufgaben.',
+            'PDF, Kalender, Kopieren und Bearbeiten.',
         ],
     ],
 ];
