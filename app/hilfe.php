@@ -106,14 +106,23 @@ $steps = [
         ],
     ],
     [
-        'img' => 'help/08-unterlagen.png', 'icon' => 'folder-lock',
-        'title' => 'Unterlagen & Notfallmappe',
-        'lead' => 'Buchungen für alle, sensible Dokumente geschützt per Passwort.',
+        'img' => 'help/08-unterlagen.png', 'icon' => 'ticket',
+        'title' => 'Unterlagen',
+        'lead' => 'Beim jeweiligen Urlaub: Buchungen und Tickets – ohne Passwort, für alle mitreisenden Familien.',
         'co' => [
-            'Bereich Unterlagen.',
-            'Buchungen & Tickets – ohne Passwort, für alle mitreisenden Familien.',
-            'Dokument öffnen/ablegen oder nur als Link speichern.',
-            'Ausweise & Krankenkasse – nur eure Familie, zusätzlich mit eigenem Passwort.',
+            'Buchungen & Tickets der Reise – antippen, ablegen oder nur als Link speichern.',
+            'Dokument öffnen oder bearbeiten.',
+            'Ausweise, Krankenkasse & Versicherungen liegen geschützt in der Notfallmappe (ein Klick führt direkt dorthin).',
+        ],
+    ],
+    [
+        'img' => 'help/08b-notfallmappe.png', 'icon' => 'folder-lock',
+        'title' => 'Notfallmappe',
+        'lead' => 'Über die Seitenleiste erreichbar: sensible Dokumente, nur für eure Familie und zusätzlich mit eigenem Passwort geschützt.',
+        'co' => [
+            'Geschützte Unterlagen – erst nach Eingabe des Passworts sichtbar; danach 15 Minuten offen.',
+            '„Immer dabei“ – Pässe, Ausweise und Karten, die für jede Reise gelten.',
+            'Pro Urlaub gruppiert – geschützte Dokumente, die nur zu einer bestimmten Reise gehören.',
         ],
     ],
     [

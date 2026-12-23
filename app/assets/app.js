@@ -440,7 +440,7 @@
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
     else if (state.tab === 'todo') panel.innerHTML = todoHtml();
     else if (state.tab === 'budget') panel.innerHTML = budgetHtml();
-    else if (state.tab === 'docs') panel.innerHTML = docSectionsHtml(t.documents || [], t);
+    else if (state.tab === 'docs') panel.innerHTML = tripDocsHtml(t);
     else {
       panel.innerHTML = packHtml(animate);
       applyFilter();
@@ -683,15 +683,31 @@
   const isOpenDoc = (d) => state.docOpen.includes(d.kind);
   /** Marks a link to a document's file so that PDFs open in the viewer. */
   const pdfAttrs = (d) => (d.mime === 'application/pdf' ? ` data-pdf="${esc(d.title)}"${isOpenDoc(d) ? '' : ' data-pdf-locked'}` : '');
-  /** Bookings and tickets (no password, for all families of the trip) and below them the protected documents of the own family. */
-  function docSectionsHtml(docs, trip) {
-    const open = docs.filter(isOpenDoc), safe = docs.filter((d) => !isOpenDoc(d));
-    const add = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
+  const docAddBtn = (kind, ic, text, hint) => `<button class="doc doc--new" type="button" data-action="doc-new" data-kind="${kind}">${icon(ic)}<span>${text}</span><small>${hint}</small></button>`;
+  /** Trip "Unterlagen" tab: only the open bookings and tickets, shared with all families of the trip. Protected papers live in the emergency folder. */
+  function tripDocsHtml(trip) {
+    const open = (trip.documents || []).filter(isOpenDoc);
     return `
       <div class="section-head"><h2>Buchungen & Tickets</h2><span>${icon('users', 'icon icon--xs')} ohne Passwort, für alle mitreisenden Familien</span></div>
-      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${add('booking', 'upload', 'Buchung, Ticket & Co. ablegen', 'Auch Gästekarten, E-Mails und Infos – antippen oder Dateien hierher ziehen')}${add('portal', 'external-link', 'Link zum Gästeportal', 'Nur die Adresse, ohne Dokument')}</div>
-      <div class="section-head"><h2>Ausweise & Krankenkasse</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>
-      ${!state.vault.unlocked ? vaultHtml() : `<div class="docs">${safe.map((d) => docHtml(d, trip)).join('')}${add('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein')}</div>`}`;
+      <div class="docs">${open.map((d) => docHtml(d, trip)).join('')}${docAddBtn('booking', 'upload', 'Buchung, Ticket & Co. ablegen', 'Auch Gästekarten, E-Mails und Infos – antippen oder Dateien hierher ziehen')}${docAddBtn('portal', 'external-link', 'Link zum Gästeportal', 'Nur die Adresse, ohne Dokument')}</div>
+      <p class="docs__hint">${icon('folder-lock', 'icon icon--xs')}<span>Ausweise, Krankenkasse & Versicherungen liegen geschützt in der <button class="link-btn" type="button" data-action="go-vault">Notfallmappe</button>.</span></p>`;
+  }
+  /** Emergency folder: only the password-protected papers, grouped by trip – plus "Immer dabei" for the ones without a trip. */
+  function vaultDocsHtml(docs) {
+    const head = `<div class="section-head"><h2>Geschützte Unterlagen</h2><span>${icon('lock', 'icon icon--xs')} nur eure Familie, mit Passwort${state.vault.unlocked ? ` · ${vaultBadge()}` : ''}</span></div>`;
+    if (!state.vault.unlocked) return head + vaultHtml();
+    const addId = docAddBtn('id', 'id-card', 'Ausweis oder Karte ablegen', 'Pass, Krankenkasse, Versicherung, Führerschein');
+    const byTrip = new Map();
+    for (const d of docs.filter((d) => !isOpenDoc(d))) { const k = d.trip_id || 0; if (!byTrip.has(k)) byTrip.set(k, []); byTrip.get(k).push(d); }
+    const tripKeys = [...byTrip.keys()].filter((k) => k !== 0).sort((a, b) => {
+      const ia = state.trips.findIndex((t) => t.id === a), ib = state.trips.findIndex((t) => t.id === b);
+      return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+    });
+    const group = (label, ic, arr, trip, extra = '') => `<h3 class="docs__group">${icon(ic, 'icon icon--sm')}${esc(label)}</h3>
+        <div class="docs">${arr.map((d) => docHtml(d, trip)).join('')}${extra}</div>`;
+    let out = group('Immer dabei', 'folder-lock', byTrip.get(0) || [], null, addId);
+    for (const k of tripKeys) { const trip = state.trips.find((t) => t.id === k); out += group(trip?.name || 'Reise', 'calendar-days', byTrip.get(k), trip || null); }
+    return head + out;
   }
   const urlHost = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return 'Link'; } };
   function docHtml(d, trip) {
@@ -3639,9 +3655,9 @@
     docsCache = documents;
     view.innerHTML = `
       <header class="page-head"><span class="page-head__icon">${icon('folder-lock')}</span>
-        <div class="page-head__text"><h1>Notfallmappe</h1><p>Buchungen für alle Mitreisenden, Ausweise und Krankenkasse nur für eure Familie und mit Passwort geschützt.</p></div>
+        <div class="page-head__text"><h1>Notfallmappe</h1><p>Ausweise, Krankenkasse und Versicherungen – nur für eure Familie und mit Passwort geschützt. Buchungen und Tickets findet ihr beim jeweiligen Urlaub unter „Unterlagen“.</p></div>
       </header>
-      ${docSectionsHtml(documents, null)}`;
+      ${vaultDocsHtml(documents)}`;
   }
 
   const THING_SUGGEST = ['Spielzeug', 'Technik', 'Lebensmittel', 'Kleidung', 'Kulturbeutel', 'Reiseapotheke', 'Dokumente', 'Strand', 'Auto', 'Haushalt'];
@@ -4144,6 +4160,7 @@
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
       case 'cal-sub': calendarDialog(); break;
+      case 'go-vault': location.hash = '#/docs'; break;
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
       case 'route-calc': calcRoute(true); break;
