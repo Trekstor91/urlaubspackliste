@@ -29,6 +29,9 @@ function out(array $data, int $status = 200): never
 
 function str_in(array $in, string $key, int $max, bool $required = false, string $label = 'Feld'): ?string
 {
+    if (isset($in[$key]) && !is_scalar($in[$key])) {
+        throw new ApiError($label . ' ist ungültig.');
+    }
     $v = isset($in[$key]) ? trim((string) $in[$key]) : '';
     if ($v === '') {
         if ($required) {
@@ -577,7 +580,7 @@ try {
         throw new ApiError('Ungültige Anfrage.');
     }
     $action = (string) ($in['action'] ?? '');
-    if (!str_starts_with($action, 'vault.') && !in_array($action, ['family.switch', 'family.redeem', 'family.leave', 'family.delete'], true)) {
+    if (!str_starts_with($action, 'vault.') && !in_array($action, ['family.switch', 'family.redeem', 'family.leave', 'family.delete', 'me.pin'], true)) {
         session_write_close(); // only these actions write to the session
     }
 
@@ -1385,14 +1388,10 @@ try {
         }
 
         case 'me.pin': {
-            $row = q('SELECT pin_hash FROM {users} WHERE id = ?', [$me['id']])->fetch();
-            if (!$row['pin_hash'] || !password_verify((string) ($in['current'] ?? ''), $row['pin_hash'])) {
-                throw new ApiError('Die aktuelle PIN stimmt nicht.');
-            }
-            $new = (string) ($in['new'] ?? '');
+            $new = str_in($in, 'new', 6, true, 'Die neue PIN');
             if ($p = pin_problem($new)) throw new ApiError($p);
-            q('UPDATE {users} SET pin_hash = ? WHERE id = ?', [password_hash($new, PASSWORD_DEFAULT), $me['id']]);
-            remember_revoke_others((int) $me['id']);
+            if ($err = confirm_pin((int) $me['id'], (string) str_in($in, 'current', 60, false, 'Die aktuelle PIN'))) throw new ApiError($err);
+            set_pin((int) $me['id'], $new, true);
             out(['ok' => true]);
         }
 
@@ -1522,9 +1521,9 @@ try {
                 }
                 if (array_key_exists('display_name', $in)) q('UPDATE {users} SET display_name = ? WHERE id = ?', [str_in($in, 'display_name', 100, true, 'Der Anzeigename'), $uid]);
                 if (!empty($in['pin'])) {
+                    if ($uid === (int) $me['id']) throw new ApiError('Deine eigene PIN änderst du unter „PIN ändern“ – dafür brauchst du die aktuelle PIN.', 403);
                     if ($p = pin_problem((string) $in['pin'])) throw new ApiError($p);
-                    q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash((string) $in['pin'], PASSWORD_DEFAULT), $uid]);
-                    if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+                    set_pin($uid, (string) $in['pin'], false);
                 }
             }
             out(['ok' => true]);
@@ -1535,6 +1534,7 @@ try {
             $uid = id_in($in, 'user_id');
             if ($uid === (int) $me['id']) throw new ApiError('Um selbst auszutreten, nutze „Familie verlassen“.');
             q('DELETE FROM {family_members} WHERE family_id = ? AND user_id = ?', [fid(), $uid]);
+            q('DELETE FROM {invites} WHERE family_id = ?', [fid()]); // the removed person may still know a code
             // An account that now belongs to no family and is not the operator is removed completely.
             if (!q('SELECT 1 FROM {family_members} WHERE user_id = ?', [$uid])->fetchColumn()) {
                 q('DELETE FROM {users} WHERE id = ? AND is_admin = 0', [$uid]);
@@ -1596,10 +1596,10 @@ try {
         case 'admin.user_pin': {
             require_operator($me);
             $uid = id_in($in);
+            if ($uid === (int) $me['id']) throw new ApiError('Deine eigene PIN änderst du unter „PIN ändern“ – dafür brauchst du die aktuelle PIN.', 403);
             $pin = (string) ($in['pin'] ?? '');
             if ($p = pin_problem($pin)) throw new ApiError($p);
-            q('UPDATE {users} SET pin_hash = ?, login_fails = 0, locked_until = NULL WHERE id = ?', [password_hash($pin, PASSWORD_DEFAULT), $uid]);
-            if ($uid !== (int) $me['id']) q('DELETE FROM {auth_tokens} WHERE user_id = ?', [$uid]);
+            set_pin($uid, $pin, false);
             out(['ok' => true]);
         }
 

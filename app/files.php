@@ -132,8 +132,8 @@ try {
     if ($existing) {
         q('UPDATE {documents} SET trip_id=?, kind=?, title=?, person=?, valid_until=?, notes=?, url=? WHERE id=?', [$tripId, $kind, $title, $person, $valid, $notes, $url, $id]);
         if ($newFile || $removeFile) {
-            delete_doc_file($existing['stored_name']);
             q('UPDATE {documents} SET file_name=?, stored_name=?, mime=?, size=? WHERE id=?', [$newFile['name'] ?? null, $newFile['stored'] ?? null, $newFile['mime'] ?? null, $newFile['size'] ?? null, $id]);
+            delete_doc_file($existing['stored_name']); // only once the new state is stored
         }
     } else {
         q('INSERT INTO {documents} (family_id, trip_id, kind, title, person, valid_until, notes, url, file_name, stored_name, mime, size, uploaded_by) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', [
@@ -141,9 +141,13 @@ try {
         ]);
         $id = (int) db()->lastInsertId();
     }
+    $newFile = null; // belongs to the document from here on
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode(['document' => doc_shape(q('SELECT * FROM {documents} WHERE id = ?', [$id])->fetch())], JSON_UNESCAPED_UNICODE);
 } catch (Throwable $e) {
     error_log('[packliste] ' . $e);
+    if (!empty($newFile)) {
+        delete_doc_file($newFile['stored']); // not referenced by any document
+    }
     fail_json(($e instanceof RuntimeException && !$e instanceof PDOException) ? $e->getMessage() : 'Da ist etwas schiefgelaufen. Bitte erneut versuchen.', 500);
 }

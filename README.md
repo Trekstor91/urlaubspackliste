@@ -69,6 +69,7 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   - Eine Familie, die die App noch nicht nutzt, braucht zuerst einen Einladungscode vom Betreiber für ihr Familienkonto.
 - **Anmeldung mit 6-stelliger PIN** statt Passwort. Nach 5 Fehlversuchen wird das Konto 5 Minuten gesperrt, nach 10 eine Stunde, ab 15 einen Tag (der Admin kann per neuer PIN entsperren). Bestehende Konten melden sich einmalig mit dem alten Passwort an („Mit bisherigem Passwort anmelden“) und legen dann ihre PIN fest.
 - **Angemeldet bleiben**: auf Wunsch ein Jahr lang per Cookie (nur ein Hash des Tokens liegt in der Datenbank; Abmelden löscht ihn, PIN-Änderung meldet andere Geräte ab).
+- **Sicherheit**: Nach einer PIN-Änderung sind alle anderen Geräte sofort abgemeldet; die eigene PIN lässt sich nur mit der aktuellen PIN ändern (Fehlversuche zählen wie beim Anmelden). Ein neues Passwort der Notfallmappe schließt sie auf allen anderen Geräten. Wird ein Mitglied aus der Familie entfernt, verfallen deren offene Einladungscodes. Eine Content-Security-Policy lässt nur Skripte der App selbst zu.
 
 ## Voraussetzungen (Webspace)
 

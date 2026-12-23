@@ -3,6 +3,10 @@ declare(strict_types=1);
 
 function page_head(string $title, string $bodyClass = ''): void
 {
+    // Scripts only from this app: even if a text were not escaped somewhere, it could not run code.
+    // blob:/wasm: PDF viewer; inline styles are used for progress bars and colours.
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; "
+        . "connect-src 'self' blob:; worker-src 'self' blob:; frame-src blob:; object-src 'self' blob:; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
     ?><!DOCTYPE html>
 <html lang="de">
 <head>

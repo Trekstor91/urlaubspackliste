@@ -3681,7 +3681,7 @@
     const users = () => d.users.map((u) => `
       <li data-uid="${u.id}">${avatar(u.display_name)}
         <span class="meta"><strong>${esc(u.display_name)}</strong><small>@${esc(u.username)}${u.is_admin ? ' · Betreiber' : ''} · ${esc(u.families || 'keine Familie')}</small></span>
-        <button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>
+        ${u.id !== state.me.id ? `<button class="icon-btn" type="button" data-act="u-pin" title="PIN neu setzen" aria-label="PIN für ${esc(u.display_name)} neu setzen">${icon('key-round')}</button>` : ''}
         ${u.id === state.me.id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-act="u-del" title="Konto löschen" aria-label="Konto ${esc(u.display_name)} löschen">${icon('trash-2')}</button>`}</li>`).join('');
     const invs = () => d.invites.map((i) => `
       <li data-code="${esc(i.code)}"><span class="ic">${icon('ticket')}</span>
@@ -3856,6 +3856,7 @@
       case 'trip-edit': tripDialog(state.trip, t.dataset.focus || null); break;
       case 'share': shareDialog(); break;
       case 'share-invite': case 'share-copy': case 'share-inv-del': case 'share-remove': case 'share-leave': shareAction(a, t); break;
+      case 'reload': location.reload(); break;
       case 'pass-toggle': state.passOpen = !state.passOpen; renderPassbar(); break;
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
@@ -4301,7 +4302,7 @@
       }
     } catch (err) {
       view.innerHTML = `<section class="empty"><div class="empty__art">${icon('circle-alert')}</div><h1>Das hat nicht geklappt</h1><p>${esc(err.message)}</p>
-        <div class="empty__actions"><button class="btn btn--primary" type="button" onclick="location.reload()">Erneut versuchen</button></div></section>`;
+        <div class="empty__actions"><button class="btn btn--primary" type="button" data-action="reload">Erneut versuchen</button></div></section>`;
       nav.innerHTML = '';
     }
   })();
