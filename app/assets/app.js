@@ -254,7 +254,19 @@
     for (const c of trip.categories) for (const i of c.items) if (isOurs(c, i)) { total++; if (i.packed) packed++; }
     return { total, packed, pct: total ? Math.round((packed / total) * 100) : 0 };
   }
-  const catStats = (c) => ({ total: c.items.length, packed: c.items.filter((i) => i.packed).length });
+  /** Entries for everyone (packed_by is set) are done once every family has ticked them; i.packed is the own tick. */
+  const isDone = (i) => i.packed_by ? state.trip.families.every((f) => i.packed_by.includes(f.id)) : i.packed;
+  function setPacked(i, on) {
+    i.packed = on;
+    if (i.packed_by) i.packed_by = [...i.packed_by.filter((f) => f !== state.family.id), ...(on ? [state.family.id] : [])];
+  }
+  /** Who has ticked an entry for everyone and who is missing. */
+  function ticksOf(i) {
+    const has = (f) => i.packed_by.includes(f.id), fams = state.trip.families, names = (l) => l.map((f) => f.name).join(', ');
+    const yes = fams.filter(has), no = fams.filter((f) => !has(f));
+    return { n: yes.length, total: fams.length, text: [yes.length ? `Abgehakt: ${names(yes)}` : '', no.length ? `Fehlt noch: ${names(no)}` : ''].filter(Boolean).join(' · ') };
+  }
+  const catStats = (c) => ({ total: c.items.length, packed: c.items.filter(isDone).length });
   function findItem(id) {
     for (const c of state.trip?.categories || []) { const i = c.items.find((x) => x.id === id); if (i) return { item: i, cat: c }; }
     return {};
@@ -406,21 +418,24 @@
   }
 
   const TABS = [
-    ['pack', 'Packliste', 'luggage'], ['plan', 'Tagesplan', 'calendar-days'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
+    ['pack', 'Packliste', 'luggage'], ['common', 'Gemeinsam', 'users'], ['plan', 'Tagesplan', 'calendar-days'], ['shop', 'Einkaufen', 'shopping-cart'], ['todo', 'Aufgaben', 'list-todo'],
     ['budget', 'Budget', 'wallet'], ['docs', 'Unterlagen', 'folder-lock'],
   ];
+  /** The common packing list only exists while several families travel together. */
+  const tabsOf = (t) => TABS.filter(([k]) => k !== 'common' || isShared(t));
+  const tripHash = (tab) => `#/trip/${state.trip.id}${tab === 'pack' ? '' : '/' + tab}`;
   function tabCount(k) {
     const t = state.trip;
-    if (k === 'pack') { const st = tripStats(t); return st.total - st.packed || ''; }
+    if (k === 'pack' || k === 'common') { const st = tripStats({ categories: t.categories.filter((c) => !!isCommon(c) === (k === 'common')) }); return st.total - st.packed || ''; }
     if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy && isOurs(c, i)).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
     if (k === 'docs') return (t.documents || []).length || (state.vault.unlocked ? '' : icon('lock', 'icon icon--xs'));
     return '';
   }
   function tabsHtml() {
-    return TABS.map(([k, l, ic]) => {
+    return tabsOf(state.trip).map(([k, l, ic]) => {
       const n = tabCount(k);
-      return `<a class="tab" role="tab" href="#/trip/${state.trip.id}${k === 'pack' ? '' : '/' + k}" aria-selected="${state.tab === k}" data-tab="${k}">${icon(ic)}${l}${n !== '' ? `<span class="tab__count">${n}</span>` : ''}</a>`;
+      return `<a class="tab" role="tab" href="${tripHash(k)}" aria-selected="${state.tab === k}" data-tab="${k}">${icon(ic)}${l}${n !== '' ? `<span class="tab__count">${n}</span>` : ''}</a>`;
     }).join('') + `<span class="tabs__live${live.ok ? '' : ' is-off'}" id="live" title="Änderungen anderer Geräte werden automatisch übernommen"><i></i>${live.ok ? 'Live' : 'Offline'}</span>`;
   }
   function refreshTabs() { const el = $('#tabs'); if (el) el.innerHTML = tabsHtml(); }
@@ -429,6 +444,10 @@
     const panel = $('#tab-panel');
     if (!panel) return;
     const t = state.trip;
+    if (state.tab === 'common' && !isShared(t)) { // the other family has left, or an old link
+      state.tab = 'pack';
+      history.replaceState(null, '', tripHash('pack'));
+    }
     const [, label, ic] = TABS.find(([k]) => k === state.tab);
     $('#area-head').innerHTML = `${icon(ic)}${label}`;
     if (state.tab === 'plan') {
@@ -442,31 +461,33 @@
     else if (state.tab === 'budget') panel.innerHTML = budgetHtml();
     else if (state.tab === 'docs') panel.innerHTML = tripDocsHtml(t);
     else {
-      panel.innerHTML = packHtml(animate);
+      panel.innerHTML = state.tab === 'common' ? commonHtml(animate) : packHtml(animate);
       applyFilter();
       loadWeather();
     }
     refreshTabs();
   }
 
-  function packHtml(animate) {
-    const t = state.trip;
-    const persons = t.categories.filter((c) => c.kind === 'person');
-    const things = t.categories.filter((c) => c.kind !== 'person' && !isCommon(c));
-    const common = t.categories.filter(isCommon);
-    return `
-      <div id="weather">${dayHubHtml()}</div>
-      <div id="season">${seasonHtml()}</div>
-      ${memoryHtml()}
-      ${scopeHtml(false, 'jede Familie hat ihre eigene Packliste. Was alle betrifft, steht weiter unten unter „Gemeinsam packen“.')}
+  const packToolbarHtml = (common = false) => `
       <div class="toolbar" style="margin-top:22px">
         <div class="search">${icon('search')}<input type="search" id="search" placeholder="Suchen, z. B. „Ladekabel“" value="${esc(state.search)}" aria-label="Einträge durchsuchen"></div>
         <div class="seg" role="group" aria-label="Filter">
           ${[['all', 'Alle'], ['open', 'Offen'], ['packed', 'Gepackt']].map(([k, l]) => `<button type="button" data-filter="${k}" aria-pressed="${state.filter === k}">${l}</button>`).join('')}
         </div>
         <span class="toolbar__spacer"></span>
-        <button class="btn btn--sm" type="button" data-action="cat-new" data-kind="thing">${icon('plus', 'icon icon--sm')}<span>Kategorie</span></button>
-      </div>
+        <button class="btn btn--sm" type="button" data-action="cat-new" data-kind="thing" ${common ? 'data-common="1"' : ''}>${icon('plus', 'icon icon--sm')}<span>Kategorie</span></button>
+      </div>`;
+
+  function packHtml(animate) {
+    const t = state.trip;
+    const persons = t.categories.filter((c) => c.kind === 'person');
+    const things = t.categories.filter((c) => c.kind !== 'person' && !isCommon(c));
+    return `
+      <div id="weather">${dayHubHtml()}</div>
+      <div id="season">${seasonHtml()}</div>
+      ${memoryHtml()}
+      ${scopeHtml(false, 'jede Familie hat ihre eigene Packliste. Was alle betrifft, steht im Bereich „Gemeinsam“.')}
+      ${packToolbarHtml()}
 
       <div class="section-head"><h2>Mitreisende</h2><span>${plural(persons.length, 'Person', 'Personen')}</span>
         <label class="switch switch--sm section-head__switch"><input type="checkbox" data-change="persons-closed" ${t.persons_closed ? 'checked' : ''}><i></i>Keine weiteren Personen</label></div>
@@ -481,17 +502,20 @@
         <button class="cat cat--new" type="button" data-action="cat-new" data-kind="thing" ${animate ? `style="--i:${things.length}"` : 'style="animation:none"'}>
           <span class="plus">${icon('package')}</span><strong>Kategorie hinzufügen</strong><small>z. B. Spielzeug, Technik, Lebensmittel</small>
         </button>
-      </div>
-      ${isShared(t) ? `
-      <div class="section-head"><h2>Gemeinsam packen</h2><span>${plural(common.length, 'Kategorie', 'Kategorien')}</span></div>
-      ${scopeHtml(true, 'alle Familien sehen diese Kategorien, ergänzen sie und haken hier ab. Zum Umsortieren am Griff links ziehen.')}
+      </div>`;
+  }
+
+  /** Common packing list of all families (tab of its own). */
+  function commonHtml(animate) {
+    const common = state.trip.categories.filter(isCommon);
+    return `
+      ${scopeHtml(true, 'alle Familien sehen und ergänzen diese Kategorien. Was für alle ist, hakt jede Familie selbst ab – erledigt ist es, wenn alle abgehakt haben. Zum Umsortieren am Griff links ziehen.')}
+      ${packToolbarHtml(true)}
       <div class="board">${common.map((c, i) => catHtml(c, i, animate)).join('')}
         <button class="cat cat--new" type="button" data-action="cat-new" data-kind="thing" data-common="1" ${animate ? `style="--i:${common.length}"` : 'style="animation:none"'}>
           <span class="plus">${icon('users')}</span><strong>Gemeinsame Kategorie</strong><small>z. B. Grillen, Spiele, Strandmuschel</small>
         </button>
-      </div>` : ''}
-
-`;
+      </div>`;
   }
 
   function renderStub(celebrateIfDone) {
@@ -513,27 +537,50 @@
     if (celebrateIfDone && done && !prevDone) celebrate();
   }
 
+  // Collapsed lists: remembered per trip on this device.
+  const closedKey = () => `pl-cats-closed-${state.trip.id}`;
+  function closedCats() {
+    if (state.closedFor !== state.trip.id) {
+      let ids = [];
+      try { ids = JSON.parse(stored(closedKey(), '[]')); } catch { /* damaged entry */ }
+      state.closedCats = new Set(Array.isArray(ids) ? ids : []);
+      state.closedFor = state.trip.id;
+    }
+    return state.closedCats;
+  }
+  function toggleCat(id) {
+    const closed = closedCats();
+    if (closed.has(id)) closed.delete(id); else closed.add(id);
+    store(closedKey(), JSON.stringify([...closed].filter((x) => state.trip.categories.some((c) => c.id === x))));
+    applyFilter();
+  }
+  /** While searching every list is open, otherwise matches would stay hidden. */
+  const isCatClosed = (c) => closedCats().has(c.id) && !state.search.trim();
+
   function catHtml(c, i, animate) {
     const st = catStats(c);
     const done = st.total > 0 && st.packed === st.total;
     const head = c.kind === 'person' ? avatar(c.name) : `<span class="cat__icon">${icon(c.icon)}</span>`;
     return `
-      <section class="cat${done ? ' is-done' : ''}" data-cat="${c.id}" style="${animate ? `--i:${i}` : 'animation:none'}" aria-labelledby="cat-h-${c.id}">
+      <section class="cat${done ? ' is-done' : ''}${isCatClosed(c) ? ' is-closed' : ''}" data-cat="${c.id}" style="${animate ? `--i:${i}` : 'animation:none'}" aria-labelledby="cat-h-${c.id}">
         <header class="cat__head">
           ${head}
           <div class="cat__title">
-            <h3 id="cat-h-${c.id}">${esc(c.name)}</h3>
+            <h3 id="cat-h-${c.id}"><button class="cat__toggle" type="button" data-action="cat-toggle" aria-expanded="${!isCatClosed(c)}" aria-controls="cat-b-${c.id}">${esc(c.name)}</button></h3>
             <p data-cat-count>${catCountHtml(st)}</p>
           </div>
           <span class="cat__ring" style="--p:${st.total ? (st.packed / st.total) * 100 : 0}" aria-hidden="true" data-cat-ring ${st.total ? '' : 'hidden'}></span>
+          ${icon('chevron-down', 'icon icon--sm cat__chev')}
           <div class="cat__menu-wrap">
             <button class="icon-btn" type="button" data-action="cat-menu" aria-haspopup="menu" aria-expanded="false" aria-label="Optionen für ${esc(c.name)}">${icon('ellipsis')}</button>
           </div>
         </header>
+        <div class="cat__body" id="cat-b-${c.id}" ${isCatClosed(c) ? 'hidden' : ''}>
         ${hasSections(c) ? sectionsOf().map((s) => sectionHtml(c, s)).join('') : `<ul class="items">${c.items.map(itemHtml).join('')}</ul>`}
         ${c.items.length ? '' : `<p class="cat__empty">${c.kind === 'person' ? `Was braucht ${esc(c.name)}?` : 'Noch leer.'} Tippe unten den ersten Eintrag.</p>`}
         <p class="filter-empty" hidden>Nichts passt zum Filter.</p>
         ${hasSections(c) ? '' : addRowHtml(c, 0, c.name)}
+        </div>
       </section>`;
   }
   const addRowHtml = (c, famId, label) => `
@@ -541,7 +588,7 @@
           ${icon('plus')}<span class="sr-only">Neuer Eintrag für ${esc(label)}</span>
           <input type="text" maxlength="150" placeholder="Eintrag hinzufügen …" enterkeyhint="done" autocomplete="off">
         </label>`;
-  const sectionCount = (items) => items.length ? `${items.filter((i) => i.packed).length}/${items.length}` : '';
+  const sectionCount = (items) => items.length ? `${items.filter(isDone).length}/${items.length}` : '';
   function sectionHtml(c, s) {
     const items = sectionItems(c, s.id);
     return `<section class="cat__sec" data-sec="${s.id}" aria-label="${esc(c.name)}: ${esc(s.name)}">
@@ -744,12 +791,13 @@
   function itemHtml(i) {
     const openD = i.details.filter((d) => !d.done).length;
     const meta = [];
+    if (i.packed_by) { const k = ticksOf(i); meta.push(`<span class="badge badge--ticks${k.n === k.total ? ' is-full' : ''}" title="${esc(k.text)}">${icon('users')}<span class="sr-only">Familien abgehakt: </span>${k.n}/${k.total}</span>`); }
     if (i.details.length) meta.push(`<span class="badge${openD && !i.packed ? ' is-open' : ''}" title="${i.details.length} Details, ${openD} offen">${icon('list-checks')}${i.details.length - openD}/${i.details.length}</span>`);
     if (i.notes) meta.push(`<span class="badge" title="Hat eine Notiz">${icon('pencil')}</span>`);
     if (i.to_buy) meta.push(`<span class="badge is-buy" title="Muss noch gekauft werden">${icon('shopping-cart')}</span>`);
     if (i.forgotten) meta.push(`<span class="badge is-forgot" title="Hat im Urlaub gefehlt">${icon('history')}</span>`);
     return `
-      <li class="item${i.packed ? ' is-packed' : ''}${state.itemId === i.id ? ' is-selected' : ''}" data-item="${i.id}">
+      <li class="item${isDone(i) ? ' is-packed' : ''}${state.itemId === i.id ? ' is-selected' : ''}" data-item="${i.id}">
         <span class="swipe-bg" aria-hidden="true"><span class="swipe-bg__pack">${icon('check')}<b></b></span></span>
         <span class="swipe-tray" inert>
           <button type="button" data-action="qty-dec" aria-label="Menge verringern">${icon('minus')}</button>
@@ -784,7 +832,7 @@
       // keep checkbox element so the check animation can play
       const oldBox = $('.pack', li);
       oldBox.setAttribute('aria-checked', String(item.packed));
-      li.classList.toggle('is-packed', item.packed);
+      li.classList.toggle('is-packed', isDone(item));
       $('.item__open', li).replaceWith($('.item__open', next));
     }
     if (quiet) return;
@@ -813,10 +861,15 @@
     for (const c of state.trip?.categories || []) {
       const el = $(`[data-cat="${c.id}"]`);
       if (!el) continue;
+      const closed = isCatClosed(c), toggle = $('.cat__toggle', el);
+      el.classList.toggle('is-closed', closed);
+      $('.cat__body', el).hidden = closed;
+      toggle.setAttribute('aria-expanded', String(!closed));
+      toggle.disabled = !!q;
       let visible = 0;
       for (const i of c.items) {
         const li = $(`[data-item="${i.id}"]`, el);
-        const byFilter = state.filter === 'all' || (state.filter === 'packed' ? i.packed : !i.packed);
+        const byFilter = state.filter === 'all' || (state.filter === 'packed') === isDone(i);
         const hay = (i.name + ' ' + (i.notes || '') + ' ' + i.details.map((d) => d.text).join(' ')).toLowerCase();
         const show = byFilter && (!q || hay.includes(q) || c.name.toLowerCase().includes(q));
         li?.classList.toggle('hidden-by-filter', !show);
@@ -2255,7 +2308,7 @@
   async function route() {
     if (!state.me) return; // still booting – boot calls route() itself
     if (!state.family) return renderNoFamily();
-    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(plan|shop|todo|budget|docs))?/);
+    const m = location.hash.match(/^#\/trip\/(\d+)(?:\/(common|plan|shop|todo|budget|docs))?/);
     closeSidebar();
     if (location.hash === '#/docs') { closeDrawer(); return renderDocsView(); }
     if (!m) {
@@ -2307,13 +2360,13 @@
   async function togglePacked(id) {
     const { item } = findItem(id);
     if (!item) return;
-    item.packed = !item.packed;
+    setPacked(item, !item.packed);
     refreshItem(item);
     if (state.itemId === id) renderDrawer();
     try {
       await api('item.update', { id, packed: item.packed });
     } catch (err) {
-      item.packed = !item.packed;
+      setPacked(item, !item.packed);
       refreshItem(item);
       if (state.itemId === id) renderDrawer();
       fail(err);
@@ -2359,7 +2412,7 @@
         actionLabel: 'Rückgängig',
         onAction: async () => {
           try {
-            const { item: re } = await api('item.create', { category_id: cat.id, family_id: item.family_id, name: item.name, quantity: item.quantity, per_day: item.per_day });
+            const { item: re } = await api('item.create', { category_id: cat.id, family_id: item.family_id, name: item.name, quantity: item.quantity, per_day: item.per_day, packed_by: item.packed_by || [] });
             let { item: restored } = await api('item.update', { id: re.id, notes: item.notes, packed: item.packed, extra: item.extra, to_buy: item.to_buy, offer: item.offer, store_id: storeName(item.store_id) ? item.store_id : null });
             for (const d of item.details) ({ item: restored } = await api('detail.create', { item_id: re.id, text: d.text }));
             cat.items.push(restored);
@@ -2420,7 +2473,7 @@
     let d = null;
     const listOf = (el) => [...el.querySelectorAll('.item[data-item]')];
     const idOf = (li) => Number(li.dataset.item);
-    const commonCats = () => $$('.cat[data-cat]', view).filter((el) => { const c = state.trip.categories.find((x) => x.id === Number(el.dataset.cat)); return c && isCommon(c); });
+    const commonCats = () => $$('.cat[data-cat]:not(.is-closed)', view).filter((el) => { const c = state.trip.categories.find((x) => x.id === Number(el.dataset.cat)); return c && isCommon(c); });
     function place(x, y) {
       const cat = commonCats().find((el) => { const r = el.getBoundingClientRect(); return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom; });
       d.line.remove(); d.target = null;
@@ -2617,8 +2670,9 @@
         <textarea class="title-input" id="d-name" rows="1" maxlength="150" aria-label="Name">${esc(item.name)}</textarea>
         <button class="pack-toggle" type="button" role="checkbox" aria-checked="${item.packed}" data-action="drawer-toggle">
           <span class="pack__box">${checkSvg}</span>
-          <span>${item.packed ? 'Ist im Koffer' : 'Noch nicht gepackt'}<small>${item.packed ? 'Zum Zurücksetzen antippen' : 'Antippen, sobald es eingepackt ist'}</small></span>
+          <span>${item.packed ? (isDone(item) ? 'Ist im Koffer' : 'Bei euch im Koffer') : 'Noch nicht gepackt'}<small>${item.packed ? 'Zum Zurücksetzen antippen' : 'Antippen, sobald es eingepackt ist'}</small></span>
         </button>
+        ${item.packed_by ? `<p class="scope">${icon('users', 'icon icon--sm')}<span><strong>${ticksOf(item).n} von ${ticksOf(item).total} Familien</strong> – erledigt, sobald alle abgehakt haben. ${esc(ticksOf(item).text)}</span></p>` : ''}
         <div class="qty-mode">
           <div class="drawer__row">
             <div class="field" style="margin:0"><label for="d-qty">${item.per_day ? 'Menge pro Tag' : 'Menge'}</label><input id="d-qty" type="text" maxlength="30" value="${esc(item.quantity || '')}" placeholder="${item.per_day ? '1' : 'z. B. 3'}" inputmode="decimal"></div>
@@ -2757,6 +2811,11 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.2.0', items: [
+      'Gemeinsame Packliste in einem eigenen Bereich „Gemeinsam“',
+      'Gemeinsame Einträge „für alle“ sind erst erledigt, wenn jede Familie abgehakt hat',
+      'Packlisten auf- und zuklappen, die App merkt sich den Zustand',
+    ] },
     { v: '2.0.0', items: [
       'Sicherheitsprüfung und Fehlerbehebungen',
       'Urlaubskarte einklappbar, Bereichsname beim Wechsel',
@@ -3663,6 +3722,14 @@
   const THING_SUGGEST = ['Spielzeug', 'Technik', 'Lebensmittel', 'Kleidung', 'Kulturbeutel', 'Reiseapotheke', 'Dokumente', 'Strand', 'Auto', 'Haushalt'];
   const SUGGEST_ICON = { Spielzeug: 'gamepad-2', Technik: 'laptop', Lebensmittel: 'apple', Kleidung: 'shirt', Kulturbeutel: 'bath', Reiseapotheke: 'pill', Dokumente: 'tag', Strand: 'umbrella', Auto: 'car', Haushalt: 'house' };
 
+  /** Switches to the packing list (own or common) that holds this category. */
+  function showCatTab(cat) {
+    const tab = isCommon(cat) ? 'common' : 'pack';
+    if (state.tab === tab) return;
+    history.pushState(null, '', tripHash(tab));
+    route();
+  }
+
   function categoryDialog(cat = null, kind = 'thing', common = false) {
     const c = cat || { name: '', kind, icon: kind === 'person' ? 'user' : 'package', shared: common, by_family: false, own: true };
     const canShare = isShared(state.trip) && c.own;
@@ -3689,7 +3756,7 @@
         ${canShare ? `<div class="field" data-shared-field ${c.kind === 'person' ? 'hidden' : ''}><span class="label">Für wen?</span>
           <div class="kind-pick" role="radiogroup" aria-label="Für wen?">
             <label><input type="radio" name="shared" value="0" ${c.shared ? '' : 'checked'}><span>${icon('lock')}<span><strong>Nur unsere Familie</strong><small>Andere sehen sie nicht</small></span></span></label>
-            <label><input type="radio" name="shared" value="1" ${c.shared ? 'checked' : ''}><span>${icon('users')}<span><strong>Geteilt</strong><small>Alle sehen und haken ab</small></span></span></label>
+            <label><input type="radio" name="shared" value="1" ${c.shared ? 'checked' : ''}><span>${icon('users')}<span><strong>Geteilt</strong><small>Alle sehen sie, jede Familie hakt ab</small></span></span></label>
           </div></div>` : ''}
         ${isShared(state.trip) ? `<div class="field" data-sections-field ${c.shared && c.kind !== 'person' ? '' : 'hidden'}><label class="switch"><input type="checkbox" name="by_family" value="1" ${c.by_family ? 'checked' : ''}><i></i>Abschnitte für jede Familie</label>
           <p class="field__hint">Neben „Für alle“ bekommt jede Familie ihren eigenen Abschnitt, z. B. für Schlafsäcke oder Fahrräder.</p></div>` : ''}
@@ -3730,14 +3797,16 @@
         }
         if (cat) {
           const { category } = await api('category.update', { id: cat.id, ...data });
-          Object.assign(cat, { name: category.name, kind: category.kind, icon: category.icon, shared: category.shared, by_family: category.by_family });
+          Object.assign(cat, { name: category.name, kind: category.kind, icon: category.icon, shared: category.shared, by_family: category.by_family, items: category.items });
         } else {
           const { category } = await api('category.create', { trip_id: state.trip.id, ...data });
           state.trip.categories.push(category);
         }
         renderTrip({ animate: false });
         if (!cat) {
-          const el = $(`[data-cat="${state.trip.categories.at(-1).id}"]`);
+          const added = state.trip.categories.at(-1);
+          showCatTab(added);
+          const el = $(`[data-cat="${added.id}"]`);
           el?.scrollIntoView({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' });
           $('.add-row input', el)?.focus({ preventScroll: true });
         }
@@ -4073,7 +4142,7 @@
     const catId = Number(btn.closest('[data-cat]').dataset.cat);
     const cat = state.trip.categories.find((c) => c.id === catId);
     const ours = cat.items.filter((i) => isOurs(cat, i)); // never tick off another family's section in bulk
-    const st = catStats({ items: ours });
+    const st = { total: ours.length, packed: ours.filter((i) => i.packed).length }; // own ticks
     const menu = document.createElement('div');
     menu.className = 'menu';
     menu.setAttribute('role', 'menu');
@@ -4100,16 +4169,16 @@
       if (act === 'sections') {
         try {
           const { category } = await api('category.update', { id: cat.id, name: cat.name, kind: cat.kind, icon: cat.icon, by_family: !cat.by_family });
-          cat.by_family = category.by_family;
+          cat.by_family = category.by_family; cat.items = category.items;
           renderTab(false);
         } catch (err) { fail(err); }
       }
       if (act === 'common') {
         try {
           const { category } = await api('category.update', { id: cat.id, name: cat.name, kind: cat.kind, icon: cat.icon, shared: !cat.shared });
-          cat.shared = category.shared; cat.by_family = category.by_family;
+          cat.shared = category.shared; cat.by_family = category.by_family; cat.items = category.items;
           renderTab(false);
-          toast(cat.shared ? `„${cat.name}“ ist jetzt für alle Familien sichtbar` : `„${cat.name}“ sieht jetzt nur noch eure Familie`, { type: 'ok' });
+          toast(cat.shared ? `„${cat.name}“ steht jetzt für alle Familien unter „Gemeinsam“` : `„${cat.name}“ sieht jetzt nur noch eure Familie, unter „Packliste“`, { type: 'ok' });
         } catch (err) { fail(err); }
       }
       if (act === 'tpl-save') saveTemplate(cat);
@@ -4118,7 +4187,7 @@
       if (act === 'all' || act === 'none') {
         const target = act === 'all';
         const changed = ours.filter((i) => i.packed !== target);
-        changed.forEach((i) => { i.packed = target; refreshItem(i); });
+        changed.forEach((i) => { setPacked(i, target); refreshItem(i); });
         try { await Promise.all(changed.map((i) => api('item.update', { id: i.id, packed: target }))); }
         catch (err) { fail(err); }
       }
@@ -4193,6 +4262,7 @@
         break;
       }
       case 'cat-new': categoryDialog(null, t.dataset.kind, !!t.dataset.common); break;
+      case 'cat-toggle': toggleCat(Number(t.closest('[data-cat]').dataset.cat)); break;
       case 'cat-menu': openCatMenu(t); break;
       case 'toggle': togglePacked(itemId); break;
       case 'item-open': state.itemId === itemId && drawer.classList.contains('is-open') ? closeDrawer() : openDrawer(itemId); break;
@@ -4353,7 +4423,7 @@
       }
       case 'item-open-any': {
         const id = Number(t.closest('[data-item]').dataset.item);
-        location.hash = `#/trip/${state.trip.id}`;
+        location.hash = tripHash(isCommon(findItem(id).cat || {}) ? 'common' : 'pack');
         setTimeout(() => openDrawer(id), 60);
         break;
       }
