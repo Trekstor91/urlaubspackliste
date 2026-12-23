@@ -1464,6 +1464,47 @@
     </section>`;
   }
 
+  /** Merge of a person's occupied intervals and the free gaps between them, per day. */
+  function personFree(day) {
+    const t = state.trip, crew = people(t);
+    const items = ttItems(day, false).filter((x) => x.start !== null);
+    if (!crew.length || !items.length) return null;
+    const lo = Math.min(6, ...items.map((x) => Math.floor(x.start / 60)));
+    const hi = Math.min(24, Math.max(23, ...items.map((x) => Math.ceil((x.start + Math.max(30, x.dur)) / 60))));
+    const L = lo * 60, H = hi * 60;
+    const rows = crew.map((person) => {
+      const mine = items.filter((it) => { const ids = it.type === 'meal' ? (it.m?.people || []) : it.a.people; return !ids.length || ids.includes(person.id); })
+        .map((it) => [Math.max(L, it.start), Math.min(H, it.start + Math.max(30, it.dur))]).filter(([s, e]) => e > s).sort((a, b) => a[0] - b[0]);
+      const busy = [];
+      for (const [s, e] of mine) { const last = busy[busy.length - 1]; if (last && s <= last[1]) last[1] = Math.max(last[1], e); else busy.push([s, e]); }
+      const gaps = []; let c = L;
+      for (const [s, e] of busy) { if (s > c) gaps.push([c, s]); c = Math.max(c, e); }
+      if (c < H) gaps.push([c, H]);
+      return { person, busy, gaps: gaps.filter(([s, e]) => e - s >= 30) };
+    });
+    return { rows, L, H };
+  }
+  function freePanelHtml(t, day) {
+    const f = personFree(day);
+    if (!f) return '';
+    const { rows, L, H } = f, span = H - L, pct = (m) => ((m - L) / span) * 100;
+    const gapChip = ([s, e]) => s <= L ? `bis ${toTime(e)}` : e >= H ? `ab ${toTime(s)}` : `${toTime(s)}–${toTime(e)}`;
+    const ticks = Array.from({ length: Math.floor(H / 60) - Math.ceil(L / 60) + 1 }, (_, i) => Math.ceil(L / 60) + i);
+    return `<details class="panel freep" open>
+      <summary class="freep__sum">${icon('users')}<strong>Wer hat wann frei?</strong><small>${esc(dayLabel(t, day, true))}</small></summary>
+      <p class="panel__lead">Belegt ist, wer bei einem Ereignis dabei ist (Essen ohne Auswahl zählt für alle). Die hellen Abschnitte sind freie Zeit.</p>
+      <div class="freep__grid">
+        <div class="freep__axisrow"><span class="freep__who"></span><div class="freep__axis" aria-hidden="true">${ticks.map((h) => `<span style="left:${pct(h * 60)}%">${h}</span>`).join('')}</div></div>
+        ${rows.map(({ person, busy, gaps }) => `<div class="freep__row">
+          <span class="freep__who">${avatar(person.name, 'avatar--sm')}<span>${esc(person.name)}</span></span>
+          <span class="freep__bar" role="img" aria-label="${esc(person.name)}: ${busy.length ? `belegt ${busy.map(([s, e]) => `${toTime(s)}–${toTime(e)}`).join(', ')}` : 'ganzer Tag frei'}">
+            ${busy.map(([s, e]) => `<span class="freep__busy" style="left:${pct(s)}%;width:${Math.max(1.2, pct(e) - pct(s))}%" title="belegt ${toTime(s)}–${toTime(e)}"></span>`).join('')}</span>
+          <small class="freep__gaps">${gaps.length ? gaps.map((g) => `<span>${gapChip(g)}</span>`).join('') : (busy.length ? '<em>durchgeplant</em>' : '<em>ganzer Tag frei</em>')}</small>
+        </div>`).join('')}
+      </div>
+    </details>`;
+  }
+
   /** New day and/or start (minutes, null = without time) for an entry; offers undo. */
   async function ttMove(it, day, start) {
     const t = state.trip;
@@ -1740,7 +1781,8 @@
           <p class="field__hint" style="margin-top:6px">Uhrzeit ist optional. Zum Ändern einfach auf einen Eintrag tippen.</p>
         </section>
         ${ideasPanel}</div>
-      </div>`}`;
+      </div>
+      ${freePanelHtml(t, day)}`}`;
     /* Überblick aller Tage am Ende des Tagesplans, bis auf Weiteres abgeschaltet (zum Einschalten wieder ans Template anhängen):
       <section class="panel overview">
         <h3>${icon('calendar-days')}Überblick</h3>
