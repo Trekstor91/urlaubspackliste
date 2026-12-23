@@ -285,7 +285,8 @@ input, textarea { caret-color: var(--accent); }
 .trip-link__bar { flex: 1; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; max-width: 64px; }
 .trip-link__bar i { display: block; height: 100%; background: var(--ok); border-radius: inherit; }
 .sidebar__foot { position: relative; border-top: 1px solid var(--line); padding-top: 10px; }
-.sidebar__ver { font-size: 11.5px; color: var(--ink-3); padding: 6px 10px 0; }
+.sidebar__ver { display: block; font-size: 11.5px; color: var(--ink-3); padding: 6px 10px 0; border: 0; background: none; cursor: pointer; text-align: left; font-family: inherit; }
+.sidebar__ver:hover, .sidebar__ver:focus-visible { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; outline: none; }
 
 .user-chip { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border-radius: var(--r-md); border: 0; background: transparent; text-align: left; transition: background-color 150ms ease; }
 .user-chip:hover, .user-chip[aria-expanded="true"] { background: var(--surface); }
@@ -1722,3 +1723,11 @@ button.scope-btn:hover { color: var(--ink); }
 .help__foot { margin-top: 40px; padding-top: 20px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
 .help__ver { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 @media (min-width: 620px) { .help__legend { grid-template-columns: 1fr 1fr; } .help__toc { grid-template-columns: 1fr 1fr; } }
+
+/* Änderungsprotokoll (Was ist neu?) */
+.changelog { display: grid; gap: 16px; }
+.cl__v { display: flex; align-items: center; gap: 8px; margin: 0 0 6px; font-size: 15px; }
+.cl__now { font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft, rgba(232,96,60,.12)); border-radius: 999px; padding: 2px 8px; letter-spacing: .02em; }
+.cl__list { margin: 0; padding-left: 18px; display: grid; gap: 3px; }
+.cl__list li { color: var(--ink-2); font-size: 14px; line-height: 1.4; }
+.cl .cl__v { color: var(--ink); }

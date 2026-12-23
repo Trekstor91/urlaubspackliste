@@ -2544,6 +2544,43 @@
 
   // ---------------------------------------------------------------- dialogs
   let dialogSubmit = null;
+  // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
+  // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
+  const CHANGELOG = [
+    { v: '2.0.0', items: [
+      'Sicherheitsprüfung und Fehlerbehebungen',
+      'Urlaubskarte einklappbar, Bereichsname beim Wechsel',
+      'Impressum, Datenschutz und Betreiber-Hinweis',
+      'Hilfeseite mit bebilderter Anleitung',
+      'Dieses Änderungsprotokoll',
+    ] },
+    { v: '1.18.0', items: ['PDF-Viewer; Korrektur beim Ablegen von Dokumenten'] },
+    { v: '1.17.0', items: ['Budget und neue Arten bei Buchungen & Tickets'] },
+    { v: '1.16.0', items: ['Urlaube kopieren und als Vorlage speichern'] },
+    { v: '1.15.0', items: ['Buchungen für alle mitreisenden Familien'] },
+    { v: '1.14.0', items: ['Eigener Reisezeitraum je Familie'] },
+    { v: '1.13.0 – 1.13.1', items: ['Teilnehmer pro Termin, auch aus allen Familien'] },
+    { v: '1.12.0', items: ['Läden und Angebote in der Einkaufsliste'] },
+    { v: '1.11.0', items: ['Zeitplan für Tag und Woche mit Drag & Drop'] },
+    { v: '1.10.0', items: ['Mehrere Dokumente, Drag & Drop, Warengruppen, Kindermenü'] },
+    { v: '1.9.0', items: ['Abschnitte je Familie in gemeinsamen Kategorien'] },
+    { v: '1.8.0', items: ['Gemeinsame Packkategorien und Besorgungsliste'] },
+    { v: '1.7.0', items: ['Gemeinsamer Urlaub mit mehreren Familien'] },
+    { v: '1.6.0 – 1.6.3', items: ['Urlaubstage-Zentrale, Jahreszeit-Vorschläge, Wischen; diverse Handy-Fixes'] },
+    { v: '1.5.0', items: ['Familien mit eigenen Urlaubsverwaltungen'] },
+    { v: '1.4.0', items: ['PIN-Anmeldung, dauerhafte Anmeldung, geschützte Notfallmappe, Looks & Mobilansicht'] },
+    { v: 'Erste Versionen', items: ['Packliste, Tagesplan, Einkauf, Aufgaben, PDF-Export, Anreise und Notfallmappe'] },
+  ];
+
+  function showChangelog() {
+    const body = `<div class="changelog">${CHANGELOG.map((c, i) => `
+      <section class="cl">
+        <h3 class="cl__v">Version ${esc(c.v)}${i === 0 ? '<span class="cl__now">aktuell</span>' : ''}</h3>
+        <ul class="cl__list">${c.items.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>
+      </section>`).join('')}</div>`;
+    openDialog({ title: 'Was ist neu?', lead: 'Kurzüberblick der Änderungen je Version.', body, submitLabel: '' });
+  }
+
   function openDialog({ title, lead = '', body, submitLabel = 'Speichern', danger = null, extraFoot = '', onSubmit, onOpen, returnTo = null }) {
     dialog._returnTo = returnTo;
     dialogForm.innerHTML = `
@@ -3919,6 +3956,7 @@
       case 'sidebar-open': openSidebar(); break;
       case 'sidebar-close': closeSidebar(); break;
       case 'templates': closeMenu(); manageTemplates(); break;
+      case 'changelog': closeMenu(); showChangelog(); break;
       case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
       case 'meal-edit': mealDialog(t.dataset.slot); break;
       case 'plan-view': state.planView = t.dataset.view; store('pl-plan-view', state.planView); renderTab(false); showPlanDay(); $(`[data-action="plan-view"][data-view="${state.planView}"]`)?.focus({ preventScroll: true }); break;

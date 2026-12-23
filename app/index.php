@@ -41,7 +41,7 @@ page_head('Urlaube', 'page-app');
           <button role="menuitem" type="submit"><?= icon('log-out') ?>Abmelden</button>
         </form>
       </div>
-      <p class="sidebar__ver">Version <?= e(APP_VERSION) ?></p>
+      <button class="sidebar__ver" type="button" data-action="changelog" title="Was ist neu?">Version <?= e(APP_VERSION) ?></button>
       <?= legal_foot() ?>
     </div>
   </aside>
