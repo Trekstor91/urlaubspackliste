@@ -86,6 +86,8 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
 3. Datenbank-Zugang, Tabellen-Präfix und Admin-Konto eintragen. Das Setup legt die Tabellen an und schreibt `config/config.php`.
    Der Ordner `config/` muss dafür für PHP beschreibbar sein.
 
+Wichtig bei nginx: Neben `inc/`, `config/` und `uploads/` auch `lib/` sperren (die `.htaccess`-Dateien gelten nur für Apache/LiteSpeed).
+
 Neu einrichten: `config/config.php` auf dem Server löschen und die Tabellen entfernen (oder ein anderes Präfix wählen).
 
 ## Automatischer Upload per FTP (GitHub Actions)
