@@ -122,7 +122,17 @@ $steps = [
         'lead' => 'Aus Start- und Unterkunftsadresse berechnet die App Fahrzeit und Ankunft.',
         'co' => [
             'Fahrzeit, Entfernung, Abfahrt/Ankunft und Abgleich mit dem Check-in.',
-            'Urlaub als PDF exportieren, kopieren oder bearbeiten.',
+            'Urlaub als PDF exportieren, im Kalender abonnieren, kopieren oder bearbeiten.',
+        ],
+    ],
+    [
+        'img' => 'help/12-kalender.png', 'icon' => 'calendar-days',
+        'title' => 'Kalender abonnieren',
+        'lead' => 'Über das Kalender-Symbol im Urlaubskopf lässt sich der Tagesplan in Google oder Apple Kalender abonnieren – Essen und Programm erscheinen dort und aktualisieren sich automatisch.',
+        'co' => [
+            'Abo-Adresse zum Kopieren – für Google Kalender unter „Weitere Kalender“ → „Per URL“ einfügen.',
+            'Auf iPhone, iPad oder Mac direkt öffnen und „Abonnieren“ bestätigen.',
+            'Anleitung je Gerät; der Link lässt sich bei Bedarf zurücksetzen (der alte wird dann ungültig).',
         ],
     ],
     [
