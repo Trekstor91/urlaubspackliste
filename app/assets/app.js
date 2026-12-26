@@ -1260,7 +1260,7 @@
         <span class="crow__side"><button class="icon-btn" type="button" data-action="shop-edit" aria-label="Status, Laden und Angebot für ${esc(i.name)}" title="Status, Laden & Angebot">${icon('pencil', 'icon icon--sm')}</button><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
     const clist = (list) => `<ul class="clist">${list.map(buyRow).join('')}</ul>`;
     const grouped = rows.some(({ i }) => i.store_id);
-    return `${storesHtml(rows)}<div class="two-col"><section class="panel">
+    return `${storesHtml(rows)}<div class="two-col shop-lists"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
       ${scopeHtml(false, 'jede Familie besorgt ihre Sachen selbst.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft: Der Eintrag wandert ins Archiv und bleibt auf der Packliste.</p>
@@ -1279,25 +1279,145 @@
       <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(s.text)} gekauft" data-action="lshop-toggle"><span class="pack__box">${checkSvg}</span></button>
       <span class="crow__text"><strong>${esc(s.text)}</strong>${((sub) => (sub ? `<small>${esc(sub)}</small>` : ''))([withStore && storeName(s.store_id), where, s.kids && 'Kindermenü'].filter(Boolean).join(' · '))}${offerHtml(s.offer)}</span>
       <span class="crow__side"><button class="icon-btn" type="button" data-action="lshop-edit" aria-label="Status, Laden, Angebot und Warengruppe für ${esc(s.text)}" title="Status, Laden, Angebot & Warengruppe">${icon('pencil', 'icon icon--sm')}</button>${s.meal_id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(s.text)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`}</span></li>`;
-  /** Ticked off = into the archive with today's date; back = onto the list again. Offers undo with the former date. */
-  async function moveShopEntry(btn, back) {
-    const li = btn.closest('li'), local = 'lshop' in li.dataset, id = Number(local ? li.dataset.lshop : li.dataset.item);
-    const entry = () => (local ? plan().shop.find((x) => x.id === id) : findItem(id).item);
-    const trip = state.trip, x = entry();
-    if (!x || btn.disabled) return;
+  const dayText = (iso) => `${wdFmt.format(parseD(iso))}, ${dFmt.format(parseD(iso))}`;
+  const sameStatus = (a, b) => a.status === b.status && (a.status === 'open' || a.status_date === b.status_date);
+  /** Entry of a row on the shopping tab, with a function that stores a new status and offers undo. */
+  function shopEntry(li) {
+    const local = 'lshop' in li.dataset, id = Number(local ? li.dataset.lshop : li.dataset.item);
+    const trip = state.trip, x = local ? plan().shop.find((s) => s.id === id) : findItem(id).item;
+    if (!x) return null;
     const was = statusOf(x), name = x.text || x.name;
     const send = async (status) => {
       if (local) trip.plan = (await api('lshop.update', { id, ...status })).plan;
       else { const { item } = await api('item.update', { id, ...status }); const cur = trip.categories.flatMap((c) => c.items).find((i) => i.id === id); if (cur) Object.assign(cur, item); }
       if (state.trip === trip) renderTab(false);
     };
+    const set = async (to) => {
+      await send(to);
+      const msg = to.status === 'open' ? 'steht wieder auf der Einkaufsliste' : to.status === 'ordered' ? `bestellt für ${dayText(to.status_date)}`
+        : to.status_date === isoD(today()) ? 'gekauft, jetzt im Archiv' : `gekauft am ${dayText(to.status_date)}`;
+      toast(`„${name}“ ${msg}`, { actionLabel: 'Rückgängig', onAction: () => send(was).catch(fail) });
+    };
+    return { local, name, was, set };
+  }
+  /** Ticked off = into the archive with today's date; back = onto the list again. */
+  async function moveShopEntry(btn, back) {
+    const li = btn.closest('li'), entry = shopEntry(li);
+    if (!entry || btn.disabled) return;
     btn.disabled = true;
     btn.setAttribute('aria-checked', String(!back));
     if (!reduceMotion) await li.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateX(12px)' }], { duration: 260, easing: 'cubic-bezier(0.23, 1, 0.32, 1)', fill: 'forwards' }).finished;
-    try {
-      await send(back ? { status: 'open' } : { status: 'bought', status_date: isoD(today()) });
-      toast(back ? `„${name}“ steht wieder auf der Einkaufsliste` : `„${name}“ gekauft, jetzt im Archiv`, { actionLabel: 'Rückgängig', onAction: () => send(was).catch(fail) });
-    } catch (err) { fail(err); renderTab(false); }
+    try { await entry.set(back ? { status: 'open' } : { status: 'bought', status_date: isoD(today()) }); } catch (err) { fail(err); renderTab(false); }
+  }
+  /** Asks for the day after dropping an entry on "Anderer Tag". */
+  function shopDateDialog(entry, status) {
+    const day = today();
+    if (status === 'ordered') day.setDate(day.getDate() + 1);
+    openDialog({
+      title: status === 'ordered' ? 'Bestellt für' : 'Gekauft am', lead: entry.name,
+      body: `<div class="field"><label for="shop-date">Datum</label><input id="shop-date" type="date" name="date" value="${isoD(day)}" required></div>`,
+      onSubmit: async (fd) => {
+        if (!fd.get('date')) throw new Error('Bitte ein Datum angeben.');
+        await entry.set({ status, status_date: fd.get('date') });
+      },
+    });
+  }
+  /** Bar with the days to drop on; the archive itself may be closed or far down the page. */
+  function shopDockHtml(entry) {
+    const now = isoD(today()), next = today();
+    next.setDate(next.getDate() + 1);
+    const tomorrow = isoD(next);
+    const all = [...plan().shop, ...state.trip.categories.flatMap((c) => c.items.filter((i) => isOurs(c, i)))].filter(isArchived);
+    const days = (key) => [...new Set(all.map((x) => x[key]).filter(Boolean))].sort();
+    const bought = days('bought_on').filter((d) => d !== now).reverse().slice(0, 3);
+    const ordered = days('ordered_for').filter((d) => d >= now && d !== tomorrow).slice(0, 3);
+    const chip = (drop, text) => `<span class="shop-dock__chip${drop === `${entry.was.status}:${entry.was.status_date}` ? ' is-current' : ''}" data-drop="${drop}">${esc(text)}</span>`;
+    const row = (ic, label, chips) => `<div class="shop-dock__row"><b>${icon(ic, 'icon icon--sm')}${label}</b>${chips.join('')}</div>`;
+    return row('check', 'Gekauft am', [chip(`bought:${now}`, 'Heute'), ...bought.map((d) => chip(`bought:${d}`, dayText(d))), chip('bought:', 'Anderer Tag …')])
+      + row('calendar', 'Bestellt für', [chip(`ordered:${tomorrow}`, 'Morgen'), ...ordered.map((d) => chip(`ordered:${d}`, dayText(d))), chip('ordered:', 'Anderer Tag …')])
+      + (entry.was.status === 'open' ? '' : row('shopping-cart', 'Zurück', [chip('open:', 'Auf die Einkaufsliste')]));
+  }
+  /** Drag entries of the shopping lists onto a day: mouse directly, finger after a short hold. */
+  function bindShopDrag() {
+    let d = null, wait = null, justDragged = 0;
+    const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
+    function place() {
+      const under = document.elementFromPoint(d.x, d.y);
+      let el = under?.closest('[data-drop]') || null, drop = el?.dataset.drop;
+      if (!el && d.entry.was.status === 'open' && (el = under?.closest('.shop-archive'))) drop = `bought:${isoD(today())}`;
+      if (!el && d.entry.was.status !== 'open' && under?.closest('.shop-lists')) { el = $$('.shop-lists > .panel', view)[d.entry.local ? 1 : 0]; drop = 'open:'; }
+      if (el !== d.over) { d.over?.classList.remove('is-drop'); el?.classList.add('is-drop'); d.over = el; }
+      d.drop = el ? drop : null;
+    }
+    function step() {
+      if (!d) return;
+      if (!d.li.isConnected) { end(false); return; }
+      const edge = 70, floor = d.dock.getBoundingClientRect().top;
+      const v = d.y < edge ? (d.y - edge) / 6 : d.y < floor && d.y > floor - edge ? (d.y - floor + edge) / 6 : 0;
+      if (v) { window.scrollBy(0, v); place(); }
+      d.raf = requestAnimationFrame(step);
+    }
+    function begin(w) {
+      stopWait();
+      const entry = shopEntry(w.li);
+      if (!entry) return;
+      const ghost = w.li.cloneNode(true), dock = document.createElement('div');
+      ghost.removeAttribute('data-item'); ghost.removeAttribute('data-lshop');
+      ghost.classList.add('crow--ghost');
+      ghost.setAttribute('aria-hidden', 'true'); ghost.inert = true;
+      dock.className = 'shop-dock'; dock.setAttribute('aria-hidden', 'true');
+      dock.innerHTML = shopDockHtml(entry);
+      document.body.append(dock, ghost);
+      w.li.classList.add('is-dragged'); document.body.classList.add('is-dragging');
+      window.getSelection()?.removeAllRanges();
+      state.dragging = true;
+      d = { li: w.li, entry, ghost, dock, id: w.id, x: w.x, y: w.y, over: null, drop: null };
+      d.w = ghost.offsetWidth; d.h = ghost.offsetHeight;
+      move(w.x, w.y);
+      d.raf = requestAnimationFrame(step);
+    }
+    function move(x, y) {
+      d.x = x; d.y = y;
+      // Above the pointer, so the day below stays readable.
+      d.ghost.style.transform = `translate(${Math.max(6, Math.min(window.innerWidth - d.w - 6, x - d.w / 2))}px, ${Math.max(6, y - d.h - 18)}px)`;
+      place();
+    }
+    async function end(drop) {
+      const { li, entry, ghost, dock, over, raf, drop: target } = d;
+      cancelAnimationFrame(raf);
+      d = null; justDragged = Date.now();
+      ghost.remove(); dock.remove(); over?.classList.remove('is-drop'); li.classList.remove('is-dragged');
+      document.body.classList.remove('is-dragging');
+      state.dragging = false;
+      if (!drop || !target) return;
+      const [status, date] = target.split(':');
+      if (status !== 'open' && !date) { shopDateDialog(entry, status); return; }
+      const to = { status, ...(date ? { status_date: date } : {}) };
+      if (sameStatus(to, entry.was)) return;
+      try { await entry.set(to); } catch (err) { fail(err); renderTab(false); }
+    }
+    view.addEventListener('pointerdown', (e) => {
+      const li = state.tab === 'shop' && e.target.closest('.crow[data-lshop], .crow[data-item]');
+      if (!li || d || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
+      stopWait();
+      const w = wait = { li, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
+      if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && li.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (wait && e.pointerId === wait.id) {
+        const far = Math.hypot(e.clientX - wait.x, e.clientY - wait.y);
+        if (wait.mouse && far > 4) begin(wait);
+        else if (!wait.mouse && far > 8) stopWait();
+      }
+      if (d && e.pointerId === d.id) move(e.clientX, e.clientY);
+    });
+    window.addEventListener('pointerup', (e) => { stopWait(); if (d && e.pointerId === d.id) end(true); });
+    window.addEventListener('pointercancel', (e) => { stopWait(); if (d && e.pointerId === d.id) end(false); });
+    window.addEventListener('keydown', (e) => { if (d && e.key === 'Escape') { e.stopPropagation(); end(false); } }, true);
+    view.addEventListener('touchmove', (e) => { if (d) e.preventDefault(); }, { passive: false });
+    view.addEventListener('contextmenu', (e) => { if (d || (wait && !wait.mouse)) e.preventDefault(); });
+    // The click that follows a drag must not tick or open anything.
+    view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
   /** Bought and ordered entries of both lists: coming orders first, then backwards by date, entries without a date last. */
   function archiveHtml() {
@@ -1316,7 +1436,7 @@
     }
     const coming = (g) => g.ordered && g.date >= now;
     const sorted = [...groups.values()].sort((a, b) => coming(b) - coming(a) || (coming(a) ? 1 : -1) * a.date.localeCompare(b.date));
-    const label = (g) => (g.date ? `${g.ordered ? 'Bestellt für' : 'Gekauft am'} ${wdFmt.format(parseD(g.date))}, ${dFmt.format(parseD(g.date))}` : 'Gekauft, ohne Datum');
+    const label = (g) => (g.date ? `${g.ordered ? 'Bestellt für' : 'Gekauft am'} ${dayText(g.date)}` : 'Gekauft, ohne Datum');
     const row = ({ x, name, attr, sub }) => `<li class="crow" ${attr}>
         <button class="pack" type="button" role="checkbox" aria-checked="true" aria-label="${esc(name)} zurück auf die Einkaufsliste" title="Zurück auf die Einkaufsliste" data-action="shop-back"><span class="pack__box">${checkSvg}</span></button>
         <span class="crow__text"><strong>${esc(name)}</strong><small>${esc([...sub, storeName(x.store_id)].filter(Boolean).join(' · '))}</small>${offerHtml(x.offer && { price: x.offer.price })}</span>
@@ -1324,8 +1444,8 @@
     const isOpen = !!state.archiveOpen;
     return `<section class="panel shop-archive">
       <h3><button type="button" data-action="shop-archive" aria-expanded="${isOpen}">${icon('history')}<span>Archiv</span><small>${list.length}</small>${icon('chevron-down', 'icon icon--sm shop-archive__chev')}</button></h3>
-      ${isOpen ? `<p class="panel__lead">Gekauftes und Bestelltes aus beiden Listen. Häkchen entfernen = zurück auf die Einkaufsliste, Stift = Datum ändern oder „Bestellt für“ wählen.</p>
-      ${sorted.map((g) => `<div class="lgroup"><h4><span>${esc(label(g))}</span><small>${g.list.length}</small></h4><ul class="clist">${g.list.map(row).join('')}</ul></div>`).join('')}
+      ${isOpen ? `<p class="panel__lead">Gekauftes und Bestelltes aus beiden Listen. Häkchen entfernen = zurück auf die Einkaufsliste, Stift = Datum ändern oder „Bestellt für“ wählen. Einträge lassen sich auch auf ein Datum ziehen (am Handy kurz gedrückt halten).</p>
+      ${sorted.map((g) => `<div class="lgroup"${g.date ? ` data-drop="${g.ordered ? 'ordered' : 'bought'}:${g.date}"` : ''}><h4><span>${esc(label(g))}</span><small>${g.list.length}</small></h4><ul class="clist">${g.list.map(row).join('')}</ul></div>`).join('')}
       ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alles vom Urlaubsort zurück auf die Liste</button></div>' : ''}` : ''}
     </section>`;
   }
@@ -2713,6 +2833,7 @@
   (() => {
     let s = null;
     bindMealDrag();
+    bindShopDrag();
     bindTimetable();
     bindDocDrop();
     bindItemDrag();
@@ -2957,6 +3078,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.6.0', items: ['Einkaufen: Einträge per Ziehen auf „Gekauft am“ oder „Bestellt für“ ablegen, im Archiv umdatieren oder zurück auf die Liste holen'] },
     { v: '2.5.0', items: [
       'Einkaufen: Abgehaktes aus beiden Listen wandert in ein Archiv, sortiert nach „Gekauft am“',
       'Neu im Archiv: „Bestellt für“ mit Datum, z. B. für Lieferungen oder vorbestellte Brötchen',

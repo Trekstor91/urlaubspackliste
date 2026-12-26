@@ -1119,7 +1119,9 @@ try {
         case 'lshop.update': {
             $tripId = plan_trip_of('local_shop', id_in($in));
             if (array_key_exists('bought', $in)) $in['status'] = !empty($in['bought']) ? 'bought' : 'open'; // page still open from before the update
-            if ($arch = archive_in($in)) q('UPDATE {local_shop} SET bought = ?, bought_on = ?, ordered_for = ? WHERE id = ?', [$arch[0] ? 0 : 1, ...array_values($arch[1]), id_in($in)]);
+            $arch = archive_in($in);
+            if ($arch && $in['status'] === 'bought' && ($in['status_date'] ?? null) === '') $arch[1]['bought_on'] = null; // undo for an entry without a date
+            if ($arch) q('UPDATE {local_shop} SET bought = ?, bought_on = ?, ordered_for = ? WHERE id = ?', [$arch[0] ? 0 : 1, ...array_values($arch[1]), id_in($in)]);
             if (array_key_exists('dept', $in)) q('UPDATE {local_shop} SET dept = ? WHERE id = ?', [isset(SHOP_DEPTS[(string) $in['dept']]) ? $in['dept'] : null, id_in($in)]);
             if ($cols = purchase_in($in, $tripId)) q('UPDATE {local_shop} SET ' . implode(' = ?, ', array_keys($cols)) . ' = ? WHERE id = ?', [...array_values($cols), id_in($in)]);
             out(['plan' => plan_for($tripId), 'stores' => stores_for($tripId)]);
