@@ -78,12 +78,14 @@ function stores_for(int $tripId): array
         q('SELECT id, name FROM {stores} WHERE trip_id = ? ORDER BY name, id', [$tripId])->fetchAll());
 }
 
-/** Store and offer of an entry of {local_shop} or {items}, as sent to the app. */
+/** Store, offer and archive dates of an entry of {local_shop} or {items}, as sent to the app. */
 function purchase_shape(array $r): array
 {
     return [
         'store_id' => $r['store_id'] !== null ? (int) $r['store_id'] : null,
         'offer' => $r['offer'] ? ['price' => $r['offer_price'] !== null ? (float) $r['offer_price'] : null, 'from' => $r['offer_from'], 'until' => $r['offer_until']] : null,
+        'bought_on' => $r['bought_on'],
+        'ordered_for' => $r['ordered_for'],
     ];
 }
 

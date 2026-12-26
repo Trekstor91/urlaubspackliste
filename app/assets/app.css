@@ -1540,6 +1540,15 @@ button.scope-btn:hover { color: var(--ink); }
 .shop-seg { margin: 4px 0 2px; justify-self: start; }
 .lgroup h4 small { font-weight: 500; letter-spacing: 0; }
 
+/* Archive of the shopping lists */
+.shop-archive { margin-top: 16px; }
+.shop-archive h3 button { display: flex; align-items: center; gap: inherit; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.shop-archive h3 small { font: 600 13px var(--font-body, inherit); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+.shop-archive__chev { margin-left: auto; color: var(--ink-3); transition: transform 160ms ease; }
+.shop-archive [aria-expanded="true"] .shop-archive__chev { transform: rotate(180deg); }
+.status-edit input[type="date"] { margin-top: 8px; }
+.status-edit:has([value="open"]:checked) input[type="date"] { display: none; }
+
 /* Stores and offers on the shopping lists */
 .stores { margin-top: 20px; }
 .stores .tpl-chips { margin-top: 10px; }

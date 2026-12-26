@@ -411,7 +411,7 @@ $dayName = function (int $n) use ($common, $wd): string {
 $localShop = [];
 if ($shopping) {
     $localShop = q('SELECT s.*, m.day_no, m.slot, m.title AS meal_title FROM {local_shop} s LEFT JOIN {meals} m ON m.id = s.meal_id
-                    WHERE s.trip_id = ? ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.kids, s.sort, s.id', [$tripId])->fetchAll();
+                    WHERE s.trip_id = ? AND s.bought = 0 ORDER BY (m.id IS NULL), m.day_no, FIELD(m.slot, \'morning\', \'noon\', \'afternoon\', \'evening\'), s.kids, s.sort, s.id', [$tripId])->fetchAll();
     $byDept = ($_GET['group'] ?? '') === 'dept'; // by department or store instead of by day
     $byStore = ($_GET['group'] ?? '') === 'store';
     if ($byDept || $byStore) {
@@ -450,8 +450,8 @@ if ($shopping) {
             $lines = $pdf->wrap(tx($ls['text'] . ($ls['kids'] ? ' (Kindermenü)' : '')), $colW - 7);
             $ensure(count($lines) * $lineH);
             $x = $colX();
-            $pdf->checkbox($x, $y + 1, 3.4, (bool) $ls['bought'], $c1);
-            $pdf->SetTextColor(...($ls['bought'] ? [140, 140, 140] : [25, 35, 45]));
+            $pdf->checkbox($x, $y + 1, 3.4, false, $c1);
+            $pdf->SetTextColor(25, 35, 45);
             foreach ($lines as $k => $ln) { $pdf->SetXY($x + 6, $y + $k * $lineH); $pdf->Cell($colW - 6, $lineH, $ln); }
             $y += count($lines) * $lineH + 0.6;
             $purchaseLine($ls, !$byStore);
