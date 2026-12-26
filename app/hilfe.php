@@ -95,9 +95,11 @@ $steps = [
         'lead' => 'Zwei Listen: was vorher besorgt werden muss und was es vor Ort gibt.',
         'co' => [
             'Bereich Einkaufen. Am Handy unten über „Erledigen“.',
-            'Vor der Reise besorgen – abhaken = gekauft.',
+            'Vor der Reise besorgen – abhaken = gekauft, der Eintrag wandert ins Archiv.',
             'Am Urlaubsort – entsteht u. a. aus dem Essensplan, sortierbar nach Tag, Warengruppe oder Laden.',
             'Läden für beide Listen, inkl. Angebote mit Preis.',
+            'Archiv – Gekauftes und Bestelltes aus beiden Listen nach Datum. Häkchen entfernen = zurück auf die Liste.',
+            'Stift – Status und Datum ändern: „Gekauft am“ oder „Bestellt für“, z. B. für Lieferungen.',
         ],
     ],
     [

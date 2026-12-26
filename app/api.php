@@ -129,6 +129,32 @@ function purchase_in(array $in, int $tripId): array
     return $cols;
 }
 
+/**
+ * Moves an entry of a shopping list into the archive or back; null = nothing sent.
+ *   status       open | bought | ordered
+ *   status_date  day of the purchase (default today) or the day it is ordered for
+ * Returns [open?, columns].
+ */
+function archive_in(array $in): ?array
+{
+    if (!array_key_exists('status', $in)) {
+        return null;
+    }
+    $date = date_in($in, 'status_date');
+    return match ($in['status']) {
+        'open' => [true, ['bought_on' => null, 'ordered_for' => null]],
+        'bought' => [false, ['bought_on' => $date ?? date('Y-m-d'), 'ordered_for' => null]],
+        'ordered' => [false, ['bought_on' => null, 'ordered_for' => $date ?? throw new ApiError('Bitte angeben, für welchen Tag bestellt wurde.')]],
+        default => throw new ApiError('Unbekannter Status.'),
+    };
+}
+
+/** Purchases stay in the archive when their meal goes: called before a meal is deleted. */
+function keep_bought(int $mealId): void
+{
+    q('UPDATE {local_shop} SET meal_id = NULL WHERE meal_id = ? AND bought = 1', [$mealId]);
+}
+
 function store_id_for(int $tripId, string $name): ?int
 {
     return ((int) q('SELECT id FROM {stores} WHERE trip_id = ? AND name = ?', [$tripId, $name])->fetchColumn()) ?: null;
@@ -475,13 +501,13 @@ function trip_fingerprint(int $id): string
 {
     $f = fid();
     $row = q("SELECT CONCAT_WS('|', t.updated_at, t.stay_days, t.persons_closed,
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0),'-',i.category_id,'-',i.sort,'-',COALESCE(i.store_id,0),i.offer,COALESCE(i.offer_price,''),COALESCE(i.offer_from,''),COALESCE(i.offer_until,'')))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(i.updated_at),''),':',COALESCE(SUM(i.packed),0),':',COALESCE(SUM(i.to_buy),0),':',COALESCE(SUM(CRC32(CONCAT(i.id,'-',COALESCE(i.family_id,0),'-',i.category_id,'-',i.sort,'-',COALESCE(i.store_id,0),i.offer,COALESCE(i.offer_price,''),COALESCE(i.offer_from,''),COALESCE(i.offer_until,''),'-',COALESCE(i.bought_on,''),'-',COALESCE(i.ordered_for,'')))),0)) FROM {items} i JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(c.sort),0),':',COALESCE(SUM(CRC32(CONCAT(c.name,c.icon,c.kind,c.shared,c.by_family,c.family_id))),0)) FROM {categories} c WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(d.done),0),':',COALESCE(SUM(CRC32(d.text)),0)) FROM {item_details} d JOIN {items} i ON i.id = d.item_id JOIN {categories} c ON c.id = i.category_id WHERE c.trip_id = t.id AND (c.family_id = $f OR c.shared = 1)),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(id*(1+shared)),0)) FROM {todos} WHERE trip_id = t.id AND (family_id = $f OR shared = 1)),
         COALESCE(t.departure_time, ''),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(CRC32(CONCAT(id,'-',day_no,slot,title,COALESCE(kids_title,''),COALESCE(meal_time,'')))),0)) FROM {meals} WHERE trip_id = t.id),
-        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(dept,''),COALESCE(store_id,0),offer,COALESCE(offer_price,''),COALESCE(offer_from,''),COALESCE(offer_until,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
+        (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(bought),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(dept,''),COALESCE(store_id,0),offer,COALESCE(offer_price,''),COALESCE(offer_from,''),COALESCE(offer_until,''),COALESCE(bought_on,''),COALESCE(ordered_for,'')))),0)) FROM {local_shop} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(SUM(CRC32(CONCAT(id,name))),0)) FROM {stores} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),''),':',COALESCE(SUM(done),0),':',COALESCE(SUM(CRC32(CONCAT_WS('-',id,COALESCE(day_no,0),kind,COALESCE(start_time,''),COALESCE(end_time,''),title))),0)) FROM {activities} WHERE trip_id = t.id),
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(id),0)) FROM {documents} WHERE family_id = $f AND (trip_id = t.id OR trip_id IS NULL)),
@@ -999,7 +1025,10 @@ try {
                 if ($kids === '' && !$lists[1]) $kids = null;
             }
             if ($title === '' && !$lists[0] && !$eatOut && ($notes ?? '') === '' && $mealTime === null && $kids === null) {
-                if ($meal) q('DELETE FROM {meals} WHERE id = ?', [$meal['id']]);
+                if ($meal) {
+                    keep_bought((int) $meal['id']);
+                    q('DELETE FROM {meals} WHERE id = ?', [$meal['id']]);
+                }
                 out(['plan' => plan_for($tripId)]);
             }
             if ($meal) {
@@ -1011,12 +1040,13 @@ try {
             }
             // Participants (categories/users of kind person); no entry = everyone. Not sent (old page) = keep.
             if (array_key_exists('people', $in)) set_meal_people($mealId, people_in($in, $tripId));
-            // Sync ingredients into the shopping list; keep "bought" for lines that stay.
+            // Sync ingredients into the shopping list; keep "bought" for lines that stay. Removed lines already bought stay in the archive.
             $sort = (int) q('SELECT COALESCE(MAX(sort), -1) + 1 FROM {local_shop} WHERE trip_id = ?', [$tripId])->fetchColumn();
             foreach ($lists as $forKids => $lines) {
                 $keep = [];
-                foreach (q('SELECT id, text FROM {local_shop} WHERE meal_id = ? AND kids = ?', [$mealId, $forKids])->fetchAll() as $o) {
+                foreach (q('SELECT id, text, bought FROM {local_shop} WHERE meal_id = ? AND kids = ?', [$mealId, $forKids])->fetchAll() as $o) {
                     if (in_array($o['text'], $lines, true)) $keep[] = $o['text'];
+                    elseif ($o['bought']) q('UPDATE {local_shop} SET meal_id = NULL WHERE id = ?', [$o['id']]);
                     else q('DELETE FROM {local_shop} WHERE id = ?', [$o['id']]);
                 }
                 foreach (array_diff($lines, $keep) as $l) {
@@ -1073,6 +1103,7 @@ try {
 
         case 'meal.delete': {
             $tripId = plan_trip_of('meals', id_in($in));
+            keep_bought(id_in($in));
             q('DELETE FROM {meals} WHERE id = ?', [id_in($in)]);
             out(['plan' => plan_for($tripId)]);
         }
@@ -1087,7 +1118,8 @@ try {
 
         case 'lshop.update': {
             $tripId = plan_trip_of('local_shop', id_in($in));
-            if (array_key_exists('bought', $in)) q('UPDATE {local_shop} SET bought = ? WHERE id = ?', [!empty($in['bought']) ? 1 : 0, id_in($in)]);
+            if (array_key_exists('bought', $in)) $in['status'] = !empty($in['bought']) ? 'bought' : 'open'; // page still open from before the update
+            if ($arch = archive_in($in)) q('UPDATE {local_shop} SET bought = ?, bought_on = ?, ordered_for = ? WHERE id = ?', [$arch[0] ? 0 : 1, ...array_values($arch[1]), id_in($in)]);
             if (array_key_exists('dept', $in)) q('UPDATE {local_shop} SET dept = ? WHERE id = ?', [isset(SHOP_DEPTS[(string) $in['dept']]) ? $in['dept'] : null, id_in($in)]);
             if ($cols = purchase_in($in, $tripId)) q('UPDATE {local_shop} SET ' . implode(' = ?, ', array_keys($cols)) . ' = ? WHERE id = ?', [...array_values($cols), id_in($in)]);
             out(['plan' => plan_for($tripId), 'stores' => stores_for($tripId)]);
@@ -1102,7 +1134,7 @@ try {
         case 'lshop.reset': {
             $tripId = id_in($in, 'trip_id');
             trip_row($tripId);
-            q('UPDATE {local_shop} SET bought = 0 WHERE trip_id = ?', [$tripId]);
+            q('UPDATE {local_shop} SET bought = 0, bought_on = NULL, ordered_for = NULL WHERE trip_id = ?', [$tripId]);
             out(['plan' => plan_for($tripId)]);
         }
 
@@ -1381,7 +1413,10 @@ try {
             if (array_key_exists('notes', $in)) { $fields[] = 'notes=?'; $params[] = str_in($in, 'notes', 5000, false, 'Die Notiz'); }
             if (array_key_exists('per_day', $in)) { $fields[] = 'per_day=?'; $params[] = !empty($in['per_day']) ? 1 : 0; }
             if (array_key_exists('extra', $in)) { $fields[] = 'extra=?'; $params[] = max(0, min(9, (int) $in['extra'])); }
-            if (array_key_exists('to_buy', $in)) { $fields[] = 'to_buy=?'; $params[] = !empty($in['to_buy']) ? 1 : 0; }
+            // Back on the shopping list = out of the archive; "to_buy" off alone does not count as bought.
+            if (!empty($in['to_buy']) && !isset($in['status'])) $in['status'] = 'open';
+            if ($arch = archive_in($in)) foreach (['to_buy' => $arch[0] ? 1 : 0] + $arch[1] as $col => $v) { $fields[] = "$col=?"; $params[] = $v; }
+            elseif (array_key_exists('to_buy', $in)) { $fields[] = 'to_buy=?'; $params[] = 0; }
             if (array_key_exists('forgotten', $in)) {
                 $fields[] = 'forgotten=?'; $params[] = !empty($in['forgotten']) ? 1 : 0;
                 if (!empty($in['forgotten']) && !$cur['forgotten']) {

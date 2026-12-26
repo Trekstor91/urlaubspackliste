@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 28;
+const SCHEMA_VERSION = 29;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -484,6 +484,9 @@ function migrations(string $prefix): array
             // Colour of an own entry type ("#rrggbb"); NULL = neutral like the built-in "Eigener Eintrag".
             "ALTER TABLE {$p('activity_kinds')} ADD COLUMN color CHAR(7) NULL DEFAULT NULL AFTER icon",
         ],
+        // Archive of both shopping lists: day of the purchase, or the day something was ordered for (at most one is set).
+        // Entries of {local_shop} ticked off before this version stay in the archive without a date.
+        29 => array_map(fn($table) => "ALTER TABLE {$p($table)} ADD COLUMN bought_on DATE NULL, ADD COLUMN ordered_for DATE NULL", ['local_shop', 'items']),
     ];
 }
 
