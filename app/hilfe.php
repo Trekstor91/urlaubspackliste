@@ -103,6 +103,17 @@ $steps = [
         ],
     ],
     [
+        'img' => 'help/05b-ziehen.png', 'icon' => 'calendar',
+        'title' => 'Einkäufe auf ein Datum ziehen',
+        'lead' => 'Mit der Maus direkt ziehen, am Handy kurz gedrückt halten und dann ziehen.',
+        'co' => [
+            'Eintrag aus einer Liste oder aus dem Archiv greifen.',
+            '„Gekauft am“ – heute, ein schon genutztes Datum oder ein anderer Tag.',
+            '„Bestellt für“ – ebenso. Bei „Anderer Tag“ fragt die App nach dem Datum.',
+            'Im geöffneten Archiv könnt ihr Einträge auch direkt auf ein Datum ziehen. Archivierte Einträge lassen sich auf die Liste zurückziehen.',
+        ],
+    ],
+    [
         'img' => 'help/06-aufgaben.png', 'icon' => 'list-todo',
         'title' => 'Aufgaben',
         'lead' => 'Erledigungen vor der Abreise und der Check vor der Rückreise.',
