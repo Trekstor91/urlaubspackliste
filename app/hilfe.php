@@ -33,7 +33,7 @@ $steps = [
             'Zeigt, in welchem Bereich du gerade bist.',
             'Liste auf- oder zuklappen: auf den Kopf tippen. Das Gerät merkt sich, was zu ist; bei der Suche sind alle Listen offen.',
             'Neuen Eintrag unten eintippen.',
-            'Häkchen setzen = eingepackt. Abgehaktes rückt nach oben, offene Einträge stehen darunter.',
+            'Häkchen setzen = eingepackt. Abgehaktes rückt nach oben, die Ansicht bleibt bei den offenen Einträgen darunter.',
             'Kategorie-Menü (•••): umbenennen, als Vorlage speichern, löschen.',
         ],
     ],
