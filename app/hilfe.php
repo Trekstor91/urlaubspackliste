@@ -21,7 +21,7 @@ $steps = [
             'Neuen Urlaub anlegen.',
             'Deine Urlaube und die Notfallmappe.',
             'Eckdaten: Abreise, Rückreise, Tage vor Ort, Mitreisende.',
-            'Die Bereiche – hier läuft die ganze Planung.',
+            'Die Bereiche – hier läuft die ganze Planung. Die Zahl bei Packlisten und Aufgaben zeigt, was noch offen ist.',
             'Impressum, Datenschutz und Betreiber.',
         ],
     ],
