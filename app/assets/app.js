@@ -3089,6 +3089,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.6.1', items: ['Packliste: Beim Abhaken bleibt die Ansicht bei den offenen Einträgen und springt nicht mehr nach oben'] },
     { v: '2.6.0', items: ['Einkaufen: Einträge per Ziehen auf „Gekauft am“ oder „Bestellt für“ ablegen, im Archiv umdatieren oder zurück auf die Liste holen'] },
     { v: '2.5.0', items: [
       'Einkaufen: Abgehaktes aus beiden Listen wandert in ein Archiv, sortiert nach „Gekauft am“',
