@@ -869,13 +869,24 @@
     }
     if (quiet) return;
     const { cat } = findItem(item.id);
-    if (cat) { refreshCatHead(cat); if (li) reorderItems(li, cat, item); }
+    if (cat) { refreshCatHead(cat); if (li) { const next = item.packed && nextOpen(li); reorderItems(li, cat, item); if (next) next.focus({ preventScroll: true }); } }
     renderStub(true);
     syncNavCounts();
     applyFilter();
   }
 
-  /** Brings a list into order after an entry was ticked. The entry itself stays in the DOM (focus, check animation), the others move around it. */
+  /** A ticked entry moves up, the focus stays below: checkbox of the next open entry (or the one before, at the end of the list).
+      Look it up before reordering, focus it afterwards – moving an element in the DOM drops its focus. */
+  function nextOpen(li) {
+    if (!li.contains(document.activeElement)) return null;
+    const all = [...li.parentElement.children], at = all.indexOf(li);
+    const next = [...all.slice(at + 1), ...all.slice(0, at).reverse()]
+      .find((el) => !el.classList.contains('hidden-by-filter') && $('.pack', el)?.getAttribute('aria-checked') === 'false');
+    return next ? $('.pack', next) : null;
+  }
+
+  /** Brings a list into order after an entry was ticked. The entry itself stays in the DOM (check animation), the others move around it.
+      The page must not scroll along: see overflow-anchor on .items. */
   function reorderItems(li, cat, item) {
     const now = [...li.parentElement.children];
     const els = new Map(now.map((el) => [Number(el.dataset.item), el]));
@@ -3078,6 +3089,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.6.1', items: ['Packliste: Beim Abhaken bleibt die Ansicht bei den offenen Einträgen und springt nicht mehr nach oben'] },
     { v: '2.6.0', items: ['Einkaufen: Einträge per Ziehen auf „Gekauft am“ oder „Bestellt für“ ablegen, im Archiv umdatieren oder zurück auf die Liste holen'] },
     { v: '2.5.0', items: [
       'Einkaufen: Abgehaktes aus beiden Listen wandert in ein Archiv, sortiert nach „Gekauft am“',

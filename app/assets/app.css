@@ -455,7 +455,8 @@ input, textarea { caret-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { .cat__chev { transition: none; } }
 .cat__menu-wrap .menu { right: 0; top: calc(100% + 4px); --origin: top right; }
 
-.items { list-style: none; margin: 0; padding: 0 6px; }
+/* overflow-anchor: ticked entries move up, the page must not scroll along with them */
+.items { list-style: none; margin: 0; padding: 0 6px; overflow-anchor: none; }
 .item {
   position: relative; display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; align-items: center; gap: 2px;
   border-radius: 10px; min-height: 44px; transition: background-color 120ms ease;
