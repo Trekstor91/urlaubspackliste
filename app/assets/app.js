@@ -427,12 +427,11 @@
   /** The common packing list only exists while several families travel together. */
   const tabsOf = (t) => TABS.filter(([k]) => k !== 'common' || isShared(t));
   const tripHash = (tab) => `#/trip/${state.trip.id}${tab === 'pack' ? '' : '/' + tab}`;
+  /** Only the packing lists and tasks carry a counter. */
   function tabCount(k) {
     const t = state.trip;
     if (k === 'pack' || k === 'common') { const st = tripStats({ categories: t.categories.filter((c) => !!isCommon(c) === (k === 'common')) }); return st.total - st.packed || ''; }
-    if (k === 'shop') return (t.categories.reduce((n, c) => n + c.items.filter((i) => i.to_buy && isOurs(c, i)).length, 0) + (t.plan?.shop || []).filter((s) => !s.bought).length) || '';
     if (k === 'todo') return (t.todos || []).filter((x) => !x.done).length || '';
-    if (k === 'docs') return (t.documents || []).length || (state.vault.unlocked ? '' : icon('lock', 'icon icon--xs'));
     return '';
   }
   /** Phones: these areas share one button in the bottom bar and open in a small menu above it. Wide screens show them side by side. */
@@ -3089,6 +3088,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.6.2', items: ['Menüleiste: „Einkaufen“ und „Unterlagen“ zeigen keine Zähler mehr'] },
     { v: '2.6.1', items: ['Packliste: Beim Abhaken bleibt die Ansicht bei den offenen Einträgen und springt nicht mehr nach oben'] },
     { v: '2.6.0', items: ['Einkaufen: Einträge per Ziehen auf „Gekauft am“ oder „Bestellt für“ ablegen, im Archiv umdatieren oder zurück auf die Liste holen'] },
     { v: '2.5.0', items: [
