@@ -160,7 +160,18 @@ $steps = [
         'lead' => 'Aus Start- und Unterkunftsadresse berechnet die App Fahrzeit und Ankunft.',
         'co' => [
             'Fahrzeit, Entfernung, Abfahrt/Ankunft und Abgleich mit dem Check-in.',
-            'Urlaub als PDF exportieren, im Kalender abonnieren, kopieren oder bearbeiten.',
+            'WLAN der Unterkunft, PDF-Export, Kalender-Abo, Kopieren und Bearbeiten.',
+        ],
+    ],
+    [
+        'img' => 'help/09b-wlan.png', 'icon' => 'wifi',
+        'title' => 'WLAN der Unterkunft',
+        'lead' => 'Über das WLAN-Symbol im Urlaubskopf Name und Passwort einmal eintragen. Danach steht der WLAN-Knopf auch neben der eingeklappten Urlaubskarte. Alle mitreisenden Familien sehen das WLAN.',
+        'co' => [
+            'Auf iPhone, iPad und Mac: Netz hinzufügen und in den Einstellungen bestätigen. Geht schon vor der Abreise, vor Ort verbindet sich das Gerät dann von selbst.',
+            'QR-Code mit der Kamera eines anderen Handys scannen – klappt auch mit Android.',
+            'Netzwerkname und Passwort einzeln kopieren.',
+            'WLAN ändern oder löschen.',
         ],
     ],
     [
@@ -194,7 +205,7 @@ $steps = [
             'Unten: die Bereiche zum Wechseln.',
             'Urlaubskarte ein- und ausklappen.',
             'Bereiche mit kleinem Pfeil klappen auf: „Packen“ enthält Packliste und Gemeinsam (bei mehreren Familien), „Erledigen“ enthält Einkaufen und Aufgaben.',
-            'PDF, Kalender, Kopieren und Bearbeiten.',
+            'WLAN, PDF, Kalender, Kopieren und Bearbeiten.',
         ],
     ],
 ];
