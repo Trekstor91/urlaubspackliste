@@ -3116,6 +3116,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.8.0', items: [
+      'Haushaltskasse: „Genau erstattet“ hält fest, wie viel wirklich aus der Kasse ging, wenn auf- oder abgerundet wurde',
+      'Kosten teilen: Bei „Bezahlt“ lässt sich der genau gezahlte Betrag eintragen – die Differenz gilt als gerundet oder bleibt offen',
+    ] },
     { v: '2.7.0', items: [
       'WLAN der Unterkunft: einmal eintragen, dann per QR-Code verbinden – aus jedem Bereich mit einem Tipp erreichbar',
       'iPhone, iPad und Mac: „WLAN hinzufügen“ richtet das Netz ein, auch schon vor der Abreise',
