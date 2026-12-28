@@ -153,6 +153,18 @@ $steps = [
             'Modus: Kosten teilen oder gemeinsame Haushaltskasse.',
             'Übersicht der ausgegebenen Summe.',
             'Ausgaben eintragen – mit Datum und Person.',
+            '„Kassenzettel als PDF“ – der aktuelle Stand zum Ausdrucken oder Weitergeben.',
+        ],
+    ],
+    [
+        'img' => 'help/07c-kassenzettel.png', 'icon' => 'receipt',
+        'title' => 'Kassenzettel',
+        'lead' => 'Der aktuelle Stand des Budgets als PDF im Stil eines Kassenbons. Er erscheint, sobald es Einträge gibt.',
+        'co' => [
+            'Stand: Datum und Uhrzeit, zu der das PDF geöffnet wurde.',
+            'Alle Ausgaben mit Datum und Person, darunter die Summe.',
+            'Abrechnung je Familie und was noch offen ist. Bei der Haushaltskasse stehen hier Einzahlungen und Kassenstand.',
+            'Zoomen und herunterladen, am Computer auch drucken.',
         ],
     ],
     [
