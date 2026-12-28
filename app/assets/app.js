@@ -3197,6 +3197,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.9.0', items: [
+      'Angebote-Merkliste: Angebote mit Laden, Preis und Gültigkeit merken und bei Bedarf in eine der Einkaufslisten übernehmen',
+      'Auswahl-Chips in Dialogen: Die Ansicht verrutscht nicht mehr seitlich',
+    ] },
     { v: '2.8.0', items: [
       'Haushaltskasse: „Genau erstattet“ hält fest, wie viel wirklich aus der Kasse ging, wenn auf- oder abgerundet wurde',
       'Kosten teilen: Bei „Bezahlt“ lässt sich der genau gezahlte Betrag eintragen – die Differenz gilt als gerundet oder bleibt offen',

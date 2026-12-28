@@ -97,9 +97,21 @@ $steps = [
             'Bereich Einkaufen. Am Handy unten über „Erledigen“.',
             'Vor der Reise besorgen – abhaken = gekauft, der Eintrag wandert ins Archiv.',
             'Am Urlaubsort – entsteht u. a. aus dem Essensplan, sortierbar nach Tag, Warengruppe oder Laden.',
-            'Läden für beide Listen, inkl. Angebote mit Preis.',
+            'Läden für beide Listen und die Merkliste.',
             'Archiv – Gekauftes und Bestelltes aus beiden Listen nach Datum. Häkchen entfernen = zurück auf die Liste.',
             'Stift – Status und Datum ändern: „Gekauft am“ oder „Bestellt für“, z. B. für Lieferungen.',
+            'Angebote-Merkliste – Angebote merken, ohne dass sie schon auf einer Einkaufsliste stehen.',
+        ],
+    ],
+    [
+        'img' => 'help/05c-merkliste.png', 'icon' => 'bookmark',
+        'title' => 'Angebote merken & übernehmen',
+        'lead' => 'Interessante Angebote erst sammeln, später entscheiden. Jede Familie hat ihre eigene Merkliste.',
+        'co' => [
+            'Angebot eintragen – Laden, Preis und Gültigkeit sind freiwillig.',
+            'Preis und Gültigkeit: Gelb gilt gerade, Grau kommt noch, Rot ist abgelaufen.',
+            'Übernehmen: Liste wählen („Vor der Reise besorgen“ oder „Am Urlaubsort einkaufen“). Das Angebot wandert mit allen Angaben dorthin und verlässt die Merkliste.',
+            'Stift – Angebot ändern oder löschen.',
         ],
     ],
     [
