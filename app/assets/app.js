@@ -1922,7 +1922,7 @@
     }).join('');
     const w = !week && dayWeather(t, day);
     const nav = (to, ic, label) => `<button class="icon-btn" type="button" data-action="plan-day" data-day="${to}" aria-label="${label}" title="${label}" ${to < 1 || to > n ? 'disabled' : ''}>${icon(ic)}</button>`;
-    return `<section class="panel tt" aria-label="Zeitplan">
+    return `<section class="panel tt${state.planEdit ? ' is-edit' : ''}" aria-label="Zeitplan">
       <div class="tt__top">
         <div class="tt__nav">${week ? nav(first - 7, 'chevron-left', 'Vorherige Woche') : nav(day - 1, 'chevron-left', 'Vorheriger Tag')}
           <div><small>${week ? `Woche ${Math.floor((first - 1) / 7) + 1} von ${Math.ceil(n / 7)}` : `Tag ${day} von ${n}`}</small><h3>${esc(week ? `${dayLabel(t, first)} – ${dayLabel(t, last)}` : dayLabel(t, day, true))}</h3></div>
@@ -1933,13 +1933,14 @@
       ${planWhoHtml()}
       ${!week && awayNames(t, day) ? `<p class="tt__awayline">${icon('house', 'icon icon--sm')}An diesem Tag nicht da: ${esc(awayNames(t, day))}</p>` : ''}
       <div class="tt__add" role="group" aria-label="Eintrag einplanen">${Object.entries(ACT_KIND).map(([k, [l, ic]]) => `<button type="button" class="tt__chip" data-kind="${k}" data-action="act-new">${icon(ic, 'icon icon--sm')}${l}</button>`).join('')}</div>
+      <div class="tt__lock"><button type="button" class="btn btn--sm${state.planEdit ? ' btn--accent' : ''}" data-action="plan-edit">${icon(state.planEdit ? 'check' : 'pencil', 'icon icon--sm')}${state.planEdit ? 'Fertig' : 'Bearbeiten'}</button><span>${state.planEdit ? 'Eintrag oder Rand kurz halten, dann ziehen.' : `${icon('lock', 'icon icon--xs')}Verschieben gesperrt`}</span></div>
       <div class="tt__scroll"><div class="tt__grid${week ? ' is-week' : ''}" style="--n:${days.length};--hours:${hi - lo}" data-lo="${lo}" data-hi="${hi}">
         ${week ? `<span class="tt__corner"></span>${head}` : ''}
         <span class="tt__corner tt__corner--free">ohne Zeit</span>${days.map((k) => `<div class="tt__free" data-ttfree="${k}">${items.get(k).filter((x) => x.start === null).map((x) => ttEvent(x, lo)).join('')}</div>`).join('')}
         <div class="tt__hours" aria-hidden="true">${Array.from({ length: hi - lo }, (_, i) => `<span>${i ? `${lo + i}:00` : ''}</span>`).join('')}</div>
         ${days.map((k) => `<div class="tt__col${isToday(k) ? ' is-today' : ''}" data-ttcol="${k}">${ttLayout(items.get(k)).map((x) => ttEvent(x, lo)).join('')}${isToday(k) && now.getHours() >= lo && now.getHours() < hi ? `<i class="tt__now" style="--s:${now.getHours() + now.getMinutes() / 60 - lo}"></i>` : ''}</div>`).join('')}
       </div></div>
-      <div class="tt__foot"><p class="field__hint"><span class="mouse-only">Einträge mit der Maus auf eine andere Uhrzeit${week ? ' oder einen anderen Tag' : ''} ziehen, freie Stelle anklicken für einen neuen Eintrag.</span><span class="touch-only">Eintrag kurz gedrückt halten, dann ziehen. Freie Stelle antippen für einen neuen Eintrag.</span></p>
+      <div class="tt__foot"><p class="field__hint"><span class="mouse-only">Einträge mit der Maus auf eine andere Uhrzeit${week ? ' oder einen anderen Tag' : ''} ziehen, freie Stelle anklicken für einen neuen Eintrag.</span><span class="touch-only">${state.planEdit ? 'Eintrag kurz gedrückt halten, dann ziehen; am Rand halten ändert die Dauer. Freie Stelle antippen für einen neuen Eintrag.' : 'Eintrag antippen zum Öffnen. Zum Verschieben erst auf „Bearbeiten“ tippen.'}</span></p>
         <label class="switch"><input type="checkbox" data-change="meal-hints" ${mealHints() ? 'checked' : ''}><i></i>Essensvorschläge</label></div>
     </section>`;
   }
@@ -1971,8 +1972,10 @@
     } catch (err) { fail(err); }
   }
 
-  /** Mouse: drag right away. Finger: hold briefly, then drag (so the page still scrolls). */
+  /** Mouse: drag right away. Finger: only in edit mode, hold briefly, then drag (so scrolling never moves an entry). */
   function bindTimetable() {
+    let touch = false; // last pointer was a finger or pen
+    const locked = () => touch && !state.planEdit;
     let d = null, wait = null, saving = false, justDragged = 0, rz = null;
     const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
     // Resize: drag an activity's top or bottom edge to change its start or end time.
@@ -1980,14 +1983,14 @@
       stopWait();
       el.classList.add('is-resizing'); document.body.classList.add('is-dragging');
       state.dragging = true;
-      rz = { el, it, id, edge, grid: el.closest('.tt__grid'), col: el.closest('.tt__col'), start: it.start, end: it.start + it.dur, cur: null };
-      resizeMove(y);
+      rz = { el, it, id, edge, grid: el.closest('.tt__grid'), col: el.closest('.tt__col'), start: it.start, end: it.start + it.dur, cur: null, y0: y, scroll0: window.scrollY, moved: false };
     }
     function resizeMove(y) {
-      if (!rz) return;
+      if (!rz || (!rz.moved && Math.abs(y - rz.y0) < 4)) return; // holding alone changes nothing
+      rz.moved = true;
       const { grid, col, edge } = rz;
       const r = col.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60, hiCap = Math.min(1439, Number(grid.dataset.hi) * 60);
-      const raw = lo + ((y - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
+      const raw = (edge === 'bottom' ? rz.end : rz.start) + ((y - rz.y0 + window.scrollY - rz.scroll0) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
       const at = Math.max(lo, Math.min(hiCap, Math.round(raw / TT_SNAP) * TT_SNAP));
       let s = rz.start, en = rz.end;
       if (edge === 'bottom') en = Math.max(s + TT_SNAP, at);
@@ -2102,15 +2105,18 @@
       else view.querySelectorAll('.is-drop').forEach((x) => x.classList.remove('is-drop'));
     }
     view.addEventListener('pointerdown', (e) => {
+      if (e.isPrimary) touch = e.pointerType !== 'mouse';
       const el = e.target.closest('[data-tt]');
-      if (!el || d || rz || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
+      if (!el || locked() || d || rz || saving || !e.isPrimary || (e.pointerType === 'mouse' && e.button)) return;
       const it = ttFind(el.dataset.tt);
       if (!it) return;
-      const grip = e.target.closest('[data-ttgrip]');
-      if (grip && (it.type === 'act' || it.m) && it.start !== null) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); beginResize({ el, it, id: e.pointerId, edge: grip.dataset.ttgrip, y: e.clientY }); return; }
+      const mouse = e.pointerType === 'mouse';
+      const grip = (it.type === 'act' || it.m) && it.start !== null && e.target.closest('[data-ttgrip]');
+      const resize = () => beginResize({ el, it, id: e.pointerId, edge: grip.dataset.ttgrip, y: e.clientY });
+      if (grip && mouse) { e.preventDefault(); el.setPointerCapture?.(e.pointerId); resize(); return; }
       stopWait();
-      const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse' };
-      if (!w.mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); begin(w); } }, 300);
+      const w = wait = { el, it, id: e.pointerId, x: e.clientX, y: e.clientY, mouse };
+      if (!mouse) w.timer = setTimeout(() => { if (wait === w && el.isConnected) { navigator.vibrate?.(10); if (grip) resize(); else begin(w); } }, 300);
     });
     window.addEventListener('pointermove', (e) => {
       if (rz && e.pointerId === rz.id) { resizeMove(e.clientY); return; }
@@ -2131,7 +2137,7 @@
     // The click that follows a drag must not open the entry.
     view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
     view.addEventListener('click', (e) => {
-      if (!e.target.matches('[data-ttcol]')) return;
+      if (!e.target.matches('[data-ttcol]') || locked()) return;
       const grid = e.target.closest('.tt__grid'), r = e.target.getBoundingClientRect(), lo = Number(grid.dataset.lo) * 60;
       const at = lo + ((e.clientY - r.top) / r.height) * (Number(grid.dataset.hi) * 60 - lo);
       activityDialog(null, { day: Number(e.target.dataset.ttcol), start: Math.floor(at / 30) * 30, kind: 'other' });
@@ -2704,6 +2710,7 @@
     if (state.trip?.id === id && state.view === 'trip') {
       if (state.tab !== tab) {
         state.tab = tab;
+        state.planEdit = false;
         state.passOpen = false;
         closeDrawer();
         renderPassbar();
@@ -2713,6 +2720,7 @@
       return;
     }
     state.tab = tab;
+    state.planEdit = false;
     state.passOpen = tab === 'pack';
     closeDrawer();
     try {
@@ -4825,6 +4833,7 @@
       case 'plan-day': state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
       case 'meal-edit': mealDialog(t.dataset.slot); break;
       case 'plan-view': state.planView = t.dataset.view; store('pl-plan-view', state.planView); renderTab(false); showPlanDay(); $(`[data-action="plan-view"][data-view="${state.planView}"]`)?.focus({ preventScroll: true }); break;
+      case 'plan-edit': state.planEdit = !state.planEdit; renderTab(false); $('[data-action="plan-edit"]')?.focus({ preventScroll: true }); break;
       case 'plan-day-view': state.planView = 'day'; state.planDay = Number(t.dataset.day); state.planFor = state.trip.id; renderTab(false); showPlanDay(); break;
       case 'act-new': activityDialog(null, { kind: t.dataset.kind }); break;
       case 'tt-open': {
