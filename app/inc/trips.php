@@ -9,7 +9,7 @@ declare(strict_types=1);
  *               budget (see inc/budget.php), to-dos marked as common (todos.shared) and
  *               packing categories marked as common (categories.shared; family_id = who may unmark or delete them). With
  *               categories.by_family they have a section per family (items.family_id, NULL = for everyone).
- *   Per family: packing list (categories.family_id), to-dos (todos.family_id), documents (documents.family_id)
+ *   Per family: packing list (categories.family_id), to-dos (todos.family_id), documents (documents.family_id), noted offers (offers.family_id)
  *               and the fields below (the organizer's are stored in {trips}, the others' in {trip_families}).
  */
 const FAMILY_TRIP_FIELDS = ['own_start', 'own_end', 'home_address', 'departure_time', 'arrive_by', 'persons_closed',
@@ -198,11 +198,14 @@ function unmark_common_if_alone(int $tripId): void
 /** Entries that moved into trip $to with a leaving family keep their store: it is copied to that trip. */
 function take_stores(int $to): void
 {
-    $used = q('SELECT DISTINCT s.id, s.name FROM {items} i JOIN {categories} c ON c.id = i.category_id JOIN {stores} s ON s.id = i.store_id
-               WHERE c.trip_id = ? AND s.trip_id <> ?', [$to, $to])->fetchAll();
+    $used = q('SELECT s.id, s.name FROM {items} i JOIN {categories} c ON c.id = i.category_id JOIN {stores} s ON s.id = i.store_id
+               WHERE c.trip_id = ? AND s.trip_id <> ?
+               UNION SELECT s.id, s.name FROM {offers} o JOIN {stores} s ON s.id = o.store_id WHERE o.trip_id = ? AND s.trip_id <> ?', [$to, $to, $to, $to])->fetchAll();
     foreach ($used as $s) {
         q('INSERT INTO {stores} (trip_id, name) VALUES (?,?)', [$to, $s['name']]);
-        q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.store_id = ? WHERE c.trip_id = ? AND i.store_id = ?', [(int) db()->lastInsertId(), $to, $s['id']]);
+        $new = (int) db()->lastInsertId();
+        q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.store_id = ? WHERE c.trip_id = ? AND i.store_id = ?', [$new, $to, $s['id']]);
+        q('UPDATE {offers} SET store_id = ? WHERE trip_id = ? AND store_id = ?', [$new, $to, $s['id']]);
     }
 }
 
@@ -223,7 +226,7 @@ function detach_family_trip(int $tripId, int $fid): int
     $new = (int) db()->lastInsertId();
     take_sections($tripId, $fid, $new);
     pass_on_common($tripId, $fid, (int) $t['family_id']);
-    foreach (['categories', 'todos', 'documents'] as $table) {
+    foreach (['categories', 'todos', 'documents', 'offers'] as $table) {
         q("UPDATE {{$table}} SET trip_id = ? WHERE trip_id = ? AND family_id = ?", [$new, $tripId, $fid]);
     }
     q('UPDATE {items} i JOIN {categories} c ON c.id = i.category_id SET i.family_id = NULL WHERE c.trip_id = ?', [$new]);
@@ -249,7 +252,7 @@ function drop_organized_trip(int $tripId, int $fid): array
     }
     take_sections($tripId, $fid, null);
     pass_on_common($tripId, $fid, (int) $next['family_id']);
-    foreach (['categories', 'todos', 'documents'] as $table) {
+    foreach (['categories', 'todos', 'documents', 'offers'] as $table) {
         q("DELETE FROM {{$table}} WHERE trip_id = ? AND family_id = ?", [$tripId, $fid]);
     }
     q('DELETE FROM {trip_invites} WHERE trip_id = ?', [$tripId]);

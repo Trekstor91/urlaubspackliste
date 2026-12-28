@@ -1183,7 +1183,7 @@
   const storeName = (id) => state.trip.stores.find((s) => s.id === id)?.name || '';
   const priceFmt = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR' });
   /** "1,99 € · bis 31. Dez." with the state of the offer: not yet valid, last day, expired. */
-  function offerHtml(o) {
+  function offerHtml(o, label = 'Angebot') {
     if (!o) return '';
     const from = parseD(o.from), until = parseD(o.until), now = today();
     const d = (x) => dFmt.format(x);
@@ -1191,33 +1191,41 @@
     if (until && until < now) { cls = ' is-late'; when = `abgelaufen am ${d(until)}`; }
     else if (from && from > now) { cls = ' is-soon'; when = !until ? `ab ${d(from)}` : o.from === o.until ? `nur am ${d(from)}` : `${d(from)} bis ${d(until)}`; }
     else if (until) when = +until === +now ? 'nur noch heute' : `bis ${d(until)}`;
-    return `<span class="offer${cls}">${icon('tag', 'icon icon--xs')}${['Angebot', o.price != null && priceFmt.format(o.price), when].filter(Boolean).join(' · ')}</span>`;
+    const text = [label, o.price != null && priceFmt.format(o.price), when].filter(Boolean).join(' · ');
+    return text && `<span class="offer${cls}">${icon('tag', 'icon icon--xs')}${text}</span>`;
   }
   const offerFields = (o = null) => `<label class="switch"><input type="checkbox" name="offer" ${o ? 'checked' : ''}><i></i>Angebot</label>
-      <div class="offer-fields">
+      ${offerDetails(o)}`;
+  const offerDetails = (o) => `<div class="offer-fields">
         <label>Preis (€)<input type="text" name="price" inputmode="decimal" maxlength="10" placeholder="1,99" value="${o?.price != null ? o.price.toFixed(2).replace('.', ',') : ''}"></label>
         <label>Gültig ab<input type="date" name="from" value="${o?.from || ''}"></label>
         <label>Gültig bis<input type="date" name="until" value="${o?.until || ''}"></label>
       </div>`;
-  const offerFrom = (fd) => (fd.get('offer') ? { price: fd.get('price'), from: fd.get('from'), until: fd.get('until') } : null);
+  const offerValues = (fd) => ({ price: fd.get('price'), from: fd.get('from'), until: fd.get('until') });
+  const offerFrom = (fd) => (fd.get('offer') ? offerValues(fd) : null);
   /** Store and offer in the forms for new entries; the store stays selected for the next one. */
-  const purchaseFields = (form) => {
+  const purchaseFields = (form) => storeSelect(form) + offerFields();
+  const storeSelect = (form) => {
     const { stores } = state.trip;
     const last = state.addStore?.[form];
-    return `${stores.length ? `<select name="store_id" aria-label="Laden"><option value="">Kein fester Laden</option>${stores.map((s) => `<option value="${s.id}" ${s.id === last ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}${offerFields()}`;
+    return `${stores.length ? `<select name="store_id" aria-label="Laden"><option value="">Kein fester Laden</option>${stores.map((s) => `<option value="${s.id}" ${s.id === last ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>` : ''}`;
   };
   function purchaseFrom(fd, form) {
     const store_id = Number(fd.get('store_id')) || null;
     state.addStore = { ...state.addStore, [form]: store_id };
-    return { store_id, offer: offerFrom(fd) };
+    return { store_id, offer: form === 'offer' ? offerValues(fd) : offerFrom(fd) };
   }
+  const chipRadio = (field, label, list, cur) => `<div class="chip-radio" role="radiogroup" aria-label="${label}">${list.map(([k, l]) => `<label><input type="radio" name="${field}" value="${k}" ${String(k) === String(cur) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
+  const storeField = (cur) => {
+    const { stores } = state.trip;
+    return `<div class="field"><span class="label">Laden</span>${stores.length ? chipRadio('store_id', 'Laden', [['', 'Kein fester Laden'], ...stores.map((s) => [s.id, s.name])], cur ?? '') : ''}
+          <input type="text" name="store_name" maxlength="60" placeholder="${stores.length ? 'Oder neuer Laden' : 'Neuer Laden'}, z. B. Edeka" aria-label="Neuer Laden"></div>`;
+  };
   // Archive of both shopping lists. Entries of the packing list count only with a date; "to_buy" off alone is not a purchase.
   const isArchived = (x) => ('to_buy' in x ? !x.to_buy && !!(x.bought_on || x.ordered_for) : x.bought);
   const statusOf = (x) => (!isArchived(x) ? { status: 'open' } : x.ordered_for ? { status: 'ordered', status_date: x.ordered_for } : { status: 'bought', status_date: x.bought_on || '' });
   /** Status, store, offer and – at the destination – department of an entry; save(values) sends them. */
   function purchaseDialog(name, entry, withDept, save) {
-    const { stores } = state.trip;
-    const chips = (field, list, cur) => `<div class="chip-radio" role="radiogroup" aria-label="${field === 'dept' ? 'Warengruppe' : 'Laden'}">${list.map(([k, l]) => `<label><input type="radio" name="${field}" value="${k}" ${String(k) === String(cur) ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
     const was = statusOf(entry);
     openDialog({
       title: 'Einkauf bearbeiten', lead: name,
@@ -1225,15 +1233,88 @@
           <div class="chip-radio" role="radiogroup" aria-label="Status">${[['open', 'Noch offen'], ['bought', 'Gekauft am'], ['ordered', 'Bestellt für']].map(([k, l]) => `<label><input type="radio" name="status" value="${k}" ${k === was.status ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>
           <input type="date" name="status_date" value="${was.status_date ?? isoD(today())}" aria-label="Datum"></div>
         <div class="field offer-edit">${offerFields(entry.offer)}</div>
-        <div class="field"><span class="label">Laden</span>${stores.length ? chips('store_id', [['', 'Kein fester Laden'], ...stores.map((s) => [s.id, s.name])], entry.store_id ?? '') : ''}
-          <input type="text" name="store_name" maxlength="60" placeholder="${stores.length ? 'Oder neuer Laden' : 'Neuer Laden'}, z. B. Edeka" aria-label="Neuer Laden"></div>
-        ${withDept ? `<div class="field"><span class="label">Warengruppe</span>${chips('dept', [['', 'Automatisch'], ...Object.entries(state.shopDepts)], entry.dept_set ? entry.dept : '')}</div>` : ''}`,
+        ${storeField(entry.store_id)}
+        ${withDept ? `<div class="field"><span class="label">Warengruppe</span>${chipRadio('dept', 'Warengruppe', [['', 'Automatisch'], ...Object.entries(state.shopDepts)], entry.dept_set ? entry.dept : '')}</div>` : ''}`,
       onSubmit: async (fd) => {
         const now = { status: fd.get('status'), status_date: fd.get('status_date') };
         const moved = now.status !== was.status || (now.status !== 'open' && now.status_date !== was.status_date);
         if (moved && now.status !== 'open' && !now.status_date) throw new Error('Bitte ein Datum angeben.');
         await save({ ...(moved ? now : {}), store_id: Number(fd.get('store_id')) || null, store_name: fd.get('store_name'), offer: offerFrom(fd), ...(withDept ? { dept: fd.get('dept') || null } : {}) });
         renderTab(false);
+      },
+    });
+  }
+  // Offers of interest: on no shopping list until taken over. Valid ones first (ending soonest), then coming ones, expired ones last.
+  function offersHtml() {
+    const t = state.trip, now = isoD(today());
+    const rank = ({ offer: o }) => (o.until && o.until < now ? 2 : o.from && o.from > now ? 1 : 0);
+    const key = (x) => (rank(x) === 1 ? x.offer.from : x.offer.until) || '9999';
+    const list = [...t.offers].sort((a, b) => rank(a) - rank(b) || key(a).localeCompare(key(b)) || a.id - b.id);
+    return `<section class="panel offers">
+      <h3>${icon('bookmark')}Angebote-Merkliste</h3>
+      ${scopeHtml(false, 'die anderen Familien sehen eure gemerkten Angebote nicht.')}
+      <p class="panel__lead">Interessante Angebote erst einmal merken. Auf eine Einkaufsliste kommen sie nur mit „Übernehmen“.</p>
+      ${list.length ? `<ul class="clist">${list.map((x) => `<li class="crow crow--offer" data-offer="${x.id}">
+        <span class="crow__text"><strong>${esc(x.text)}</strong>${storeName(x.store_id) ? `<small>${esc(storeName(x.store_id))}</small>` : ''}${offerHtml(x.offer, '')}</span>
+        <span class="crow__side"><button class="btn btn--sm" type="button" data-action="offer-take" aria-label="${esc(x.text)} in die Einkaufsliste übernehmen">${icon('shopping-cart', 'icon icon--sm')}Übernehmen</button><button class="icon-btn" type="button" data-action="offer-edit" aria-label="Angebot ${esc(x.text)} bearbeiten" title="Bearbeiten">${icon('pencil', 'icon icon--sm')}</button></span></li>`).join('')}</ul>`
+        : '<p class="empty-mini">Noch keine Angebote gemerkt.</p>'}
+      <form class="addbar" data-form="offer"><input name="text" maxlength="150" placeholder="z. B. Sonnencreme, Grillkohle" aria-label="Was ist im Angebot?" required>
+        ${storeSelect('offer')}${offerDetails(null)}
+        <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Merken</button></form>
+    </section>`;
+  }
+  function offerDialog(x) {
+    const trip = state.trip;
+    openDialog({
+      title: 'Angebot bearbeiten',
+      body: `<div class="field"><label for="offer-text">Was?</label><input id="offer-text" type="text" name="text" maxlength="150" value="${esc(x.text)}" required></div>
+        <div class="field offers">${offerDetails(x.offer)}</div>
+        ${storeField(x.store_id)}`,
+      danger: { label: 'Löschen' },
+      onSubmit: async (fd) => {
+        Object.assign(trip, await api('offer.save', { id: x.id, text: fd.get('text'), store_id: Number(fd.get('store_id')) || null, store_name: fd.get('store_name'), offer: offerValues(fd) }));
+        if (state.trip === trip) renderTab(false);
+      },
+    });
+    dialog._dangerHandler = async () => {
+      try {
+        Object.assign(trip, await api('offer.delete', { id: x.id }));
+        dialog.close();
+        if (state.trip === trip) renderTab(false);
+        toast(`„${x.text}“ gelöscht`, { actionLabel: 'Rückgängig', onAction: () => restoreOffer(trip, x).catch(fail) });
+      } catch (err) { dialogError(err.message); }
+    };
+  }
+  async function restoreOffer(trip, x) {
+    const store_id = trip.stores.some((s) => s.id === x.store_id) ? x.store_id : null;
+    Object.assign(trip, await api('offer.save', { trip_id: trip.id, text: x.text, store_id, offer: x.offer }));
+    if (state.trip === trip) renderTab(false);
+  }
+  /** Asks for the shopping list and moves the offer there, with store, price and dates. */
+  function takeOfferDialog(x) {
+    const trip = state.trip, own = trip.categories.filter((c) => !isCommon(c)), last = state.takeOffer;
+    const before = own.length > 0 && last?.list !== 'local';
+    openDialog({
+      title: 'In die Einkaufsliste übernehmen', lead: x.text, submitLabel: 'Übernehmen',
+      body: `<div class="field take-list"><span class="label">Liste</span>
+          ${chipRadio('list', 'Liste', [...(own.length ? [['before', 'Vor der Reise besorgen']] : []), ['local', 'Am Urlaubsort einkaufen']], before ? 'before' : 'local')}
+          ${own.length ? `<label class="take-list__cat">Kategorie der Packliste<select name="category_id">${own.map((c) => `<option value="${c.id}" ${c.id === last?.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : ''}</div>`,
+      onSubmit: async (fd) => {
+        const local = fd.get('list') === 'local', cat = Number(fd.get('category_id'));
+        const { id, trip: fresh } = await api('offer.take', { id: x.id, category_id: local ? null : cat });
+        state.takeOffer = { list: local ? 'local' : 'before', cat: local ? last?.cat : cat };
+        const show = (data) => { if (state.trip?.id !== trip.id) return; state.trip = data; renderTab(false); syncNavCounts(); };
+        show(fresh);
+        toast(`„${x.text}“ steht jetzt auf der Einkaufsliste`, {
+          type: 'ok', actionLabel: 'Rückgängig',
+          onAction: async () => {
+            try {
+              await api('offer.save', { trip_id: trip.id, text: x.text, store_id: x.store_id, offer: x.offer });
+              await api(local ? 'lshop.delete' : 'item.delete', { id });
+              show((await api('trip.get', { id: trip.id })).trip);
+            } catch (err) { fail(err); }
+          },
+        });
       },
     });
   }
@@ -1276,7 +1357,7 @@
         <span class="crow__side"><button class="icon-btn" type="button" data-action="shop-edit" aria-label="Status, Laden und Angebot für ${esc(i.name)}" title="Status, Laden & Angebot">${icon('pencil', 'icon icon--sm')}</button><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
     const clist = (list) => `<ul class="clist">${list.map(buyRow).join('')}</ul>`;
     const grouped = rows.some(({ i }) => i.store_id);
-    return `${storesHtml(rows)}<div class="two-col shop-lists"><section class="panel">
+    return `${storesHtml(rows)}${offersHtml()}<div class="two-col shop-lists"><section class="panel">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
       ${scopeHtml(false, 'jede Familie besorgt ihre Sachen selbst.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft: Der Eintrag wandert ins Archiv und bleibt auf der Packliste.</p>
@@ -4770,6 +4851,11 @@
         if (item) purchaseDialog(item.name, item, false, async (values) => { const { item: up, stores } = await api('item.update', { id: item.id, ...values }); Object.assign(item, up); state.trip.stores = stores; });
         break;
       }
+      case 'offer-take': case 'offer-edit': {
+        const x = state.trip.offers.find((y) => y.id === Number(t.closest('[data-offer]').dataset.offer));
+        if (x) (a === 'offer-take' ? takeOfferDialog : offerDialog)(x);
+        break;
+      }
       case 'store-edit': { const s = state.trip.stores.find((x) => x.id === Number(t.dataset.id)); if (s) storeDialog(s); break; }
       case 'budget-new': budgetDialog(null, t.dataset.kind); break;
       case 'budget-edit': { const x = state.trip.budget.entries.find((y) => y.id === Number(t.closest('[data-budget]').dataset.budget)); if (x) budgetDialog(x); break; }
@@ -4948,6 +5034,11 @@
         case 'store': {
           t.stores = (await api('store.save', { trip_id: t.id, name: fd.get('name') })).stores;
           renderTab(false); $('[data-form="store"] input[name=name]')?.focus();
+          break;
+        }
+        case 'offer': {
+          Object.assign(t, await api('offer.save', { trip_id: t.id, text: fd.get('text'), ...purchaseFrom(fd, 'offer') }));
+          renderTab(false); $('[data-form="offer"] input[name=text]')?.focus();
           break;
         }
         case 'todo': {
