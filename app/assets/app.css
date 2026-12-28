@@ -1859,3 +1859,19 @@ body:has(> .shop-dock) .toasts { visibility: hidden; } /* they would cover the b
 .kind-colors__own input { width: 44px; height: 32px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--surface); cursor: pointer; }
 .kind-colors__own.is-on input { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
 .kind-new__act { display: flex; gap: 8px; }
+
+/* Wi-Fi of the accommodation: shortcut beside the collapsed trip card, QR code in the dialog */
+.passrow { display: flex; gap: 8px; }
+.passrow .passbar { flex: 1; min-width: 0; }
+.passrow__wifi { flex: none; display: grid; place-items: center; width: 60px; min-height: 60px; color: var(--accent); background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); cursor: pointer; }
+.passrow__wifi:hover { border-color: var(--line-strong); }
+.passrow__wifi[hidden] { display: none; }
+.wifi-how { margin: 10px 0 0; }
+.wifi-qr { margin: 18px 0; display: grid; justify-items: center; gap: 10px; }
+.wifi-qr svg { width: min(100%, 240px); height: auto; border-radius: var(--r-md); border: 1px solid var(--line); }
+.wifi-qr figcaption { font-size: 13px; color: var(--ink-2); text-align: center; }
+@media print { .passrow__wifi { display: none; } }
+@media (max-width: 860px) {
+  .passrow__wifi { width: 48px; }
+  .passrow:has(.passrow__wifi:not([hidden])) .passbar__slim { font-size: 14.5px; }
+}

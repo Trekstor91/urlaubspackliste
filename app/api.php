@@ -8,6 +8,7 @@ require __DIR__ . '/inc/calc.php';
 require __DIR__ . '/inc/copy.php';
 require __DIR__ . '/inc/budget.php';
 require __DIR__ . '/inc/weather.php';
+require __DIR__ . '/inc/wifi.php';
 
 header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
@@ -297,9 +298,10 @@ function trip_row(int $id): array
     }
     [$t['own_start'], $t['own_end']] = own_dates($t);
     $t = array_intersect_key($t, array_flip(['id', 'organizer', 'own_start', 'own_end', 'name', 'destination', 'start_date', 'end_date', 'stay_days', 'notes', 'theme', 'home_address', 'house_address',
-        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error', 'cal_token']));
+        'departure_time', 'checkin_time', 'arrive_by', 'key_pickup', 'key_pickup_note', 'persons_closed', 'route_distance_m', 'route_duration_s', 'route_from', 'route_to', 'route_error', 'cal_token', 'wifi_ssid', 'wifi_password', 'wifi_hidden']));
     $t['id'] = (int) $t['id'];
     $t['persons_closed'] = (bool) $t['persons_closed'];
+    $t['wifi_hidden'] = (bool) $t['wifi_hidden'];
     $t['stay_days'] = $t['stay_days'] !== null ? (int) $t['stay_days'] : null;
     $t['departure_time'] = $t['departure_time'] ? substr($t['departure_time'], 0, 5) : null;
     $t['checkin_time'] = $t['checkin_time'] ? substr($t['checkin_time'], 0, 5) : null;
@@ -1335,6 +1337,30 @@ try {
             trip_row($id);
             q('UPDATE {trips} SET cal_token = ? WHERE id = ?', [bin2hex(random_bytes(16)), $id]);
             out(['trip' => trip_full($id)]);
+        }
+
+        // Wi-Fi of the accommodation: any family of the trip may enter it, whoever finds the note first.
+        case 'wifi.save': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            $ssid = str_in($in, 'ssid', 32, true, 'Der Netzwerkname');
+            $password = str_in($in, 'password', 64, false, 'Das Passwort');
+            if ($p = wifi_problem($ssid, (string) $password)) throw new ApiError($p);
+            q('UPDATE {trips} SET wifi_ssid = ?, wifi_password = ?, wifi_hidden = ? WHERE id = ?', [$ssid, $password, empty($in['hidden']) ? 0 : 1, $id]);
+            out(['trip' => trip_full($id)]);
+        }
+
+        case 'wifi.delete': {
+            $id = id_in($in, 'trip_id');
+            trip_row($id);
+            q('UPDATE {trips} SET wifi_ssid = NULL, wifi_password = NULL, wifi_hidden = 0 WHERE id = ?', [$id]);
+            out(['trip' => trip_full($id)]);
+        }
+
+        case 'wifi.link': {
+            $id = id_in($in, 'trip_id');
+            if (!trip_row($id)['wifi_ssid']) throw new ApiError('Für diesen Urlaub ist kein WLAN (mehr) eingetragen.', 404);
+            out(['url' => wifi_link($id)]);
         }
 
         case 'trip.reset': {

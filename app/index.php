@@ -63,4 +63,4 @@ page_head('Urlaube', 'page-app');
 <dialog class="dialog" id="dialog"><form method="dialog" class="dialog__form" id="dialog-form" novalidate></form></dialog>
 <div class="toasts" id="toasts" role="status" aria-live="polite"></div>
 <?php
-page_foot(['pdf-viewer.js', 'app.js']);
+page_foot(['pdf-viewer.js', 'qrcode.js', 'app.js']);

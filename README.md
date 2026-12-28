@@ -16,6 +16,9 @@ Web-App (PHP, HTML/CSS/JS, MySQL/MariaDB) für Urlaubs-Packlisten.
   **Rückwärtsrechnung**: Mit Check-in-Zeit oder optionaler **Wunsch-Ankunft** schlägt die App die Abfahrtszeit vor (Fahrzeit + 15 Min. Pause je 2 Std. + Reserve von 10 % der Fahrzeit, mind. 15 Min., auf 5 Min. abgerundet) – per „Übernehmen“ wird sie zur Abfahrtszeit.
   Quelle: OpenStreetMap (Nominatim + OSRM), Schätzung ohne Verkehr. Die Adressen werden dafür an diese Dienste gesendet; der Server braucht cURL oder `allow_url_fopen`.
 - **Schlüssel abholen**: Ort (mit Kartenlink) und Hinweis zur Schlüsselübergabe, sichtbar unter der Anreise und im PDF.
+- **WLAN der Unterkunft**: Netzwerkname und Passwort einmal eintragen (WLAN-Symbol in der Urlaubskarte), danach aus jedem Bereich mit einem Tipp erreichbar: **QR-Code** zum Scannen und Kopieren von Name und Passwort.
+  Auf iPhone, iPad und Mac legt **„WLAN hinzufügen“** das Netz per Konfigurationsprofil an; das Gerät verbindet sich dann vor Ort von selbst. Der Link zum Profil ist signiert und 10 Minuten gültig. Android und Windows erlauben Webseiten das nicht – dort hilft der QR-Code oder das Kopieren.
+  Alle mitreisenden Familien sehen und ändern das WLAN; beim Kopieren eines Urlaubs kommt es nicht mit.
 - **Reiseunterlagen & Notfallmappe**: PDFs/Fotos (max. 15 MB) für einen Urlaub oder „immer dabei“ (Pässe, Ausweise, Versicherung) ablegen, mit „Gültig bis“-Warnung, wenn ein Dokument vor Reiseende abläuft. Dateien liegen in `uploads/` und sind nur nach Login über `files.php` abrufbar.
   **Mehrere Dokumente auf einmal**: Dateien auf die Seite ziehen (oder mehrere auswählen), in der Übersicht Titel, Art, Person, „Gültig bis“ und Ablage je Datei einstellen, dann gesammelt ablegen.
   Unter **Buchungen & Tickets** gibt es auch **Gästekarten**, **E-Mails** (als PDF oder Bild), **Sonstige Informationen** und den **Link zum Gästeportal** – dieser braucht kein Dokument. Einen Link kann jeder Eintrag haben.

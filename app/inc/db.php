@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 29;
+const SCHEMA_VERSION = 30;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -487,6 +487,10 @@ function migrations(string $prefix): array
         // Archive of both shopping lists: day of the purchase, or the day something was ordered for (at most one is set).
         // Entries of {local_shop} ticked off before this version stay in the archive without a date.
         29 => array_map(fn($table) => "ALTER TABLE {$p($table)} ADD COLUMN bought_on DATE NULL, ADD COLUMN ordered_for DATE NULL", ['local_shop', 'items']),
+        30 => [
+            // Wi-Fi of the accommodation (see inc/wifi.php); password NULL = open network.
+            "ALTER TABLE {$p('trips')} ADD COLUMN wifi_ssid VARCHAR(32) NULL, ADD COLUMN wifi_password VARCHAR(64) NULL, ADD COLUMN wifi_hidden TINYINT(1) NOT NULL DEFAULT 0",
+        ],
     ];
 }
 

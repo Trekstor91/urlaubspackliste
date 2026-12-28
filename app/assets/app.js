@@ -365,10 +365,14 @@
     const focused = document.activeElement?.closest?.('[data-add-cat]')?.dataset;
 
     view.innerHTML = `
-      <button class="passbar" type="button" id="passbar" data-action="pass-toggle" data-theme="${esc(t.theme)}" aria-controls="pass"></button>
+      <div class="passrow">
+        <button class="passbar" type="button" id="passbar" data-action="pass-toggle" data-theme="${esc(t.theme)}" aria-controls="pass"></button>
+        <button class="passrow__wifi" type="button" id="wifi-quick" data-action="wifi" aria-label="WLAN der Unterkunft" title="WLAN der Unterkunft" hidden>${icon('wifi')}</button>
+      </div>
       <article class="pass" id="pass" data-theme="${esc(t.theme)}" ${animate ? '' : 'style="animation:none"'}>
         <div class="pass__main">
           <div class="pass__actions">
+            <button class="icon-btn" type="button" data-action="wifi" aria-label="WLAN der Unterkunft" title="WLAN der Unterkunft">${icon('wifi')}</button>
             <button class="icon-btn" type="button" data-action="pdf" aria-label="Als PDF exportieren" title="Als PDF exportieren">${icon('file-down')}</button>
             <button class="icon-btn" type="button" data-action="cal-sub" aria-label="Tagesplan im Kalender abonnieren" title="Im Kalender abonnieren">${icon('calendar-days')}</button>
             <button class="icon-btn" type="button" data-action="trip-reuse" aria-label="Urlaub kopieren oder als Vorlage speichern" title="Kopieren oder als Vorlage speichern">${icon('copy')}</button>
@@ -410,6 +414,7 @@
     if (!bar || !t) return;
     const open = state.passOpen, cd = countdown(fam(t)), pct = `${tripStats(t).pct} % gepackt`;
     $('#pass').hidden = !open;
+    $('#wifi-quick').hidden = open || !t.wifi_ssid;
     bar.classList.toggle('is-open', open);
     bar.setAttribute('aria-expanded', String(open));
     bar.innerHTML = (open
@@ -648,8 +653,9 @@
     if (!t.key_pickup && !t.key_pickup_note) return '';
     return `<p class="travel__key">${icon('key-round', 'icon icon--sm')}<span><strong>Schlüssel abholen${t.key_pickup ? ':' : ''}</strong> ${t.key_pickup ? `<a href="${mapLink(t.key_pickup)}" target="_blank" rel="noopener">${esc(t.key_pickup)}</a>` : ''}${t.key_pickup_note ? `<small>${esc(t.key_pickup_note)}</small>` : ''}</span></p>`;
   }
+  const wifiLineHtml = (t) => (t.wifi_ssid ? `<p class="travel__key">${icon('wifi', 'icon icon--sm')}<span><strong>WLAN:</strong> ${esc(t.wifi_ssid)} · <button class="link-btn" type="button" data-action="wifi">Verbinden</button></span></p>` : '');
   function travelHtml(t) {
-    return travelCoreHtml(t) + keyHtml(t);
+    return travelCoreHtml(t) + keyHtml(t) + wifiLineHtml(t);
   }
   function travelCoreHtml(t) {
     t = fam(t);
@@ -3088,6 +3094,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.7.0', items: [
+      'WLAN der Unterkunft: einmal eintragen, dann per QR-Code verbinden – aus jedem Bereich mit einem Tipp erreichbar',
+      'iPhone, iPad und Mac: „WLAN hinzufügen“ richtet das Netz ein, auch schon vor der Abreise',
+    ] },
     { v: '2.6.2', items: ['Menüleiste: „Einkaufen“ und „Unterlagen“ zeigen keine Zähler mehr'] },
     { v: '2.6.1', items: ['Packliste: Beim Abhaken bleibt die Ansicht bei den offenen Einträgen und springt nicht mehr nach oben'] },
     { v: '2.6.0', items: ['Einkaufen: Einträge per Ziehen auf „Gekauft am“ oder „Bestellt für“ ablegen, im Archiv umdatieren oder zurück auf die Liste holen'] },
@@ -3626,6 +3636,105 @@
         }, { signal: sig });
       },
     });
+  }
+
+  // ---------------------------------------------------------------- Wi-Fi of the accommodation
+  /** Text of a Wi-Fi QR code as phone cameras understand it. */
+  function wifiQrText(t) {
+    const part = (s) => s.replace(/[\\;,:"]/g, '\\$&');
+    return `WIFI:T:${t.wifi_password ? 'WPA' : 'nopass'};S:${part(t.wifi_ssid)};${t.wifi_password ? `P:${part(t.wifi_password)};` : ''}${t.wifi_hidden ? 'H:true;' : ''};`;
+  }
+  /** QR code as SVG, always dark on white and with the quiet zone scanners need. */
+  function qrSvg(text, label) {
+    qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
+    const qr = qrcode(0, 'M');
+    qr.addData(text);
+    qr.make();
+    const n = qr.getModuleCount(), quiet = 4;
+    let path = '';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (qr.isDark(y, x)) path += `M${x + quiet} ${y + quiet}h1v1h-1z`;
+    return `<svg viewBox="0 0 ${n + 2 * quiet} ${n + 2 * quiet}" role="img" aria-label="${esc(label)}" shape-rendering="crispEdges"><rect width="100%" height="100%" fill="#fff"/><path d="${path}" fill="#000"/></svg>`;
+  }
+  /** Only Apple devices can add a network from a web page (configuration profile). iPads pretend to be a Mac. */
+  const isAppleMobile = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const isMac = !isAppleMobile && /Macintosh/.test(navigator.userAgent);
+
+  function wifiDialog() {
+    const t = state.trip;
+    if (!t.wifi_ssid) return wifiEditDialog();
+    const row = (label, value, what) => `<div class="field"><span class="label">${label}</span>
+        <div class="cal-url"><input type="text" readonly value="${esc(value)}" aria-label="${label}">
+          <button class="btn btn--sm" type="button" data-wifi-copy="${what}">${icon('copy', 'icon icon--sm')}<span>Kopieren</span></button></div></div>`;
+    const steps = isMac
+      ? 'Öffne danach die geladene Datei und bestätige das Profil in den Systemeinstellungen.'
+      : 'Öffne danach innerhalb von 8 Minuten die <strong>Einstellungen</strong>, tippe oben auf <strong>„Profil geladen“</strong> und dann auf <strong>„Installieren“</strong>.';
+    openDialog({
+      title: 'WLAN der Unterkunft',
+      submitLabel: '',
+      extraFoot: `<button class="btn btn--ghost" type="button" data-wifi-edit>${icon('pencil', 'icon icon--sm')}<span>Ändern</span></button>`,
+      body: `
+        ${isAppleMobile || isMac ? `<button class="btn btn--primary cal-open" type="button" data-wifi-add>${icon('wifi', 'icon icon--sm')}<span>WLAN hinzufügen</span></button>
+        <div class="cal-how wifi-how"><p>${steps} Das Gerät verbindet sich dann von selbst, sobald ihr dort seid – das geht also auch schon vor der Abreise.</p>
+          <p>Der Hinweis „Nicht signiert“ ist normal. Löschst du das Profil, ist auch das WLAN wieder weg.</p>
+          <p data-wifi-fallback hidden>Es passiert nichts? <button class="link-btn" type="button" data-wifi-link>Link kopieren</button> und in Safari öffnen (10 Minuten gültig).</p></div>` : ''}
+        <figure class="wifi-qr">${qrSvg(wifiQrText(t), `QR-Code für das WLAN ${t.wifi_ssid}`)}
+          <figcaption>Mit der Kamera eines anderen Handys scannen und „Verbinden“ antippen.</figcaption></figure>
+        ${row('Netzwerk', t.wifi_ssid, 'ssid')}
+        ${t.wifi_password ? row('Passwort', t.wifi_password, 'password') : '<p class="field__hint">Offenes WLAN ohne Passwort.</p>'}`,
+      onOpen: (d) => {
+        let link = null;
+        const getLink = async () => new URL((await api('wifi.link', { trip_id: t.id })).url, location.href).href;
+        d.addEventListener('click', async (e) => {
+          const b = e.target.closest('button');
+          if (!b) return;
+          if (b.dataset.wifiCopy) return copyText(b.dataset.wifiCopy === 'ssid' ? t.wifi_ssid : t.wifi_password, b.dataset.wifiCopy === 'ssid' ? 'Netzwerkname' : 'Passwort');
+          if ('wifiEdit' in b.dataset) return wifiEditDialog();
+          if ('wifiLink' in b.dataset) return copyText(link, 'Link');
+          if ('wifiAdd' in b.dataset) {
+            try {
+              link = await getLink();
+              $('[data-wifi-fallback]', d).hidden = false;
+              location.href = link;
+            } catch (err) { dialogError(err.message); }
+          }
+        }, { signal: dialog._scope.signal });
+      },
+    });
+  }
+
+  function wifiEditDialog() {
+    const t = state.trip;
+    openDialog({
+      title: t.wifi_ssid ? 'WLAN ändern' : 'WLAN der Unterkunft',
+      lead: `Einmal eintragen, dann verbinden sich alle per QR-Code.${isShared(t) ? ' Alle mitreisenden Familien sehen Name und Passwort.' : ''}`,
+      danger: t.wifi_ssid ? { label: 'Löschen' } : null,
+      body: `
+        <div class="field"><label for="w-ssid">Netzwerkname (SSID)</label><input id="w-ssid" name="ssid" type="text" required maxlength="32" value="${esc(t.wifi_ssid || '')}" placeholder="Genau wie auf dem Router oder Aushang" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></div>
+        <div class="field"><label for="w-pass">Passwort</label><input id="w-pass" name="password" type="text" maxlength="64" value="${esc(t.wifi_password || '')}" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false">
+          <p class="field__hint">Groß- und Kleinschreibung beachten. Leer lassen, wenn das WLAN kein Passwort hat.</p></div>
+        <label class="check-row"><input type="checkbox" name="hidden" value="1" ${t.wifi_hidden ? 'checked' : ''}><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+          <span>Verstecktes Netzwerk (taucht nicht in der WLAN-Liste auf)</span></label>`,
+      onSubmit: async (fd) => {
+        if (!fd.get('ssid').trim()) throw new Error('Bitte gib den Netzwerknamen ein.');
+        const res = await api('wifi.save', { trip_id: t.id, ssid: fd.get('ssid'), password: fd.get('password'), hidden: !!fd.get('hidden') });
+        wifiChanged(res.trip);
+        wifiDialog();
+        return true;
+      },
+    });
+    dialog._dangerHandler = async () => {
+      try {
+        wifiChanged((await api('wifi.delete', { trip_id: t.id })).trip);
+        dialog.close();
+        toast('WLAN gelöscht');
+      } catch (err) { dialogError(err.message); }
+    };
+  }
+  function wifiChanged(trip) {
+    if (state.trip?.id !== trip.id) return;
+    state.trip = trip;
+    $('#travel').innerHTML = travelHtml(trip);
+    renderPassbar();
   }
 
   function pdfDialog() {
@@ -4528,6 +4637,7 @@
       case 'redeem': location.href = 'join.php'; break;
       case 'pdf': pdfDialog(); break;
       case 'cal-sub': calendarDialog(); break;
+      case 'wifi': wifiDialog(); break;
       case 'go-vault': location.hash = '#/docs'; break;
       case 'days': changeDays(Number(t.dataset.delta)); break;
       case 'days-auto': state.trip.stay_days = null; refreshDays(); api('trip.days', { id: state.trip.id, stay_days: null }).catch(fail); break;
