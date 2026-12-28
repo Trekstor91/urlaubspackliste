@@ -1621,6 +1621,7 @@
           <div class="budget__add"><button class="btn btn--primary btn--sm" type="button" data-action="budget-new" data-kind="expense">${icon('plus', 'icon icon--sm')}Ausgabe eintragen</button>
             ${kitty ? `<button class="btn btn--sm" type="button" data-action="budget-new" data-kind="deposit">${icon('piggy-bank', 'icon icon--sm')}Einzahlen</button>` : ''}</div>
           ${b.entries.length ? `<ul class="clist">${b.entries.map(budgetRow).join('')}</ul>` : `<p class="empty-mini">${kitty ? 'Noch nichts in der Kasse. Tragt zuerst ein, wer wie viel einzahlt.' : 'Noch keine Ausgaben. Tragt ein, wer wann was für wie viel Euro gekauft hat.'}</p>`}
+          ${b.entries.length ? `<div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=budget" data-pdf="Kassenzettel – ${esc(t.name)}" target="_blank" rel="noopener">Kassenzettel als PDF</a></div>` : ''}
         </section>
         ${kitty ? kittyPanel(b) : several ? splitPanel(b) : ''}
       </div>`;

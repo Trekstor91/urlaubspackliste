@@ -6,8 +6,9 @@ require __DIR__ . '/inc/docs.php';
 require __DIR__ . '/lib/fpdf/fpdf.php';
 
 /*
- * PDF export of a packing list.
+ * PDF export of a packing list, the shopping lists or the budget.
  *   pdf.php?trip=ID[&filter=open][&docs=1][&todos=1][&plan=1][&mode=shopping[&group=dept|store]][&download=1]
+ *   pdf.php?trip=ID&mode=budget[&download=1]   the budget as a till receipt, see inc/receipt.php
  */
 
 require_login();
@@ -26,6 +27,12 @@ $trip = family_trip($tripId, $fid);
 if (!$trip) {
     http_response_code(404);
     exit('Urlaub nicht gefunden.');
+}
+if (($_GET['mode'] ?? '') === 'budget') {
+    require __DIR__ . '/inc/budget.php';
+    require __DIR__ . '/inc/receipt.php';
+    budget_receipt($trip, budget_for($tripId, $fid))->Output(!empty($_GET['download']) ? 'D' : 'I', pdf_file_name('Kassenzettel-' . $trip['name'], 'Kassenzettel'));
+    exit;
 }
 $common = $trip; // the day plan covers the common dates, everything else the family's own ones
 $trip = family_view($trip);
@@ -77,6 +84,11 @@ function tx(?string $s): string
     $s = (string) $s;
     $out = @iconv('UTF-8', 'windows-1252//TRANSLIT', $s);
     return $out === false ? mb_convert_encoding($s, 'Windows-1252', 'UTF-8') : $out;
+}
+
+function pdf_file_name(string $title, string $fallback): string
+{
+    return trim(preg_replace('/[^A-Za-z0-9_-]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT', $title) ?: $fallback), '-') . '.pdf';
 }
 
 final class PacklistePdf extends FPDF
@@ -643,5 +655,4 @@ if ($withDocs && !$shopping) {
     }
 }
 
-$fname = preg_replace('/[^A-Za-z0-9_-]+/', '-', iconv('UTF-8', 'ASCII//TRANSLIT', ($shopping ? 'Einkaufsliste-' : 'Packliste-') . $trip['name']) ?: 'Packliste');
-$pdf->Output(!empty($_GET['download']) ? 'D' : 'I', trim($fname, '-') . '.pdf');
+$pdf->Output(!empty($_GET['download']) ? 'D' : 'I', pdf_file_name(($shopping ? 'Einkaufsliste-' : 'Packliste-') . $trip['name'], 'Packliste'));
