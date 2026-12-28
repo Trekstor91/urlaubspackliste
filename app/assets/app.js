@@ -3205,6 +3205,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.10.0', items: [
+      'Einkaufen ist in Untertabs aufgeteilt: Vor der Reise, Am Urlaubsort, Angebote, Läden und Archiv',
+      'Angebote-Merkliste gemeinsam für alle mitreisenden Familien – auch die bisher gemerkten Angebote',
+    ] },
     { v: '2.9.0', items: [
       'Angebote-Merkliste: Angebote mit Laden, Preis und Gültigkeit merken und bei Bedarf in eine der Einkaufslisten übernehmen',
       'Auswahl-Chips in Dialogen: Die Ansicht verrutscht nicht mehr seitlich',
