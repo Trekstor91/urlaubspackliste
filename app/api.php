@@ -235,6 +235,14 @@ function todo_trip(int $id): int
     return (int) $td['trip_id'];
 }
 
+/** Trip id of an offer noted by the current family. */
+function offer_trip(int $id): int
+{
+    $t = q('SELECT trip_id FROM {offers} WHERE id = ? AND family_id = ?', [$id, fid()])->fetchColumn();
+    if (!$t || !family_trip((int) $t, fid())) throw new ApiError('Dieses Angebot gibt es nicht (mehr).', 404);
+    return (int) $t;
+}
+
 /** Trip id of a row of the shared plan (meals, local_shop, stores, activities) – any family of the trip may use it. */
 function plan_trip_of(string $table, int $id): int
 {
@@ -382,6 +390,7 @@ function trip_full(int $id): array
     $trip['todos'] = todos_for($id);
     $trip['plan'] = plan_for($id);
     $trip['stores'] = stores_for($id);
+    $trip['offers'] = offers_for($id, fid());
     $trip['families'] = trip_families($id);
     $trip['budget'] = budget_for($id, fid());
     // Names only, for planning schedule entries: people of the other families and members without a packing list.
@@ -518,7 +527,7 @@ function trip_fingerprint(int $id): string
         " . (vault_unlocked() ? "'v1'" : "'v0'") . ",
         (SELECT CONCAT(COUNT(*),':',COALESCE(MAX(updated_at),'')) FROM {forgot_memory} WHERE family_id = $f)
     ) FROM {trips} t WHERE t.id = ?", [$id])->fetchColumn();
-    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), trip_checks($id), docs_for_trip($f, $id), budget_for($id, $f)]));
+    return sha1($row . json_encode([trip_people($id), activity_people($id), trip_families($id), trip_checks($id), docs_for_trip($f, $id), budget_for($id, $f), offers_for($id, $f)]));
 }
 
 function item_full(int $id): array
@@ -1140,6 +1149,46 @@ try {
             trip_row($tripId);
             q('UPDATE {local_shop} SET bought = 0, bought_on = NULL, ordered_for = NULL WHERE trip_id = ?', [$tripId]);
             out(['plan' => plan_for($tripId)]);
+        }
+
+        // ----- offers noted by the family, to be taken over into one of the shopping lists
+        case 'offer.save': { // without id = new offer
+            $id = !empty($in['id']) ? id_in($in) : null;
+            $tripId = $id ? offer_trip($id) : id_in($in, 'trip_id');
+            trip_row($tripId);
+            $row = ['text' => str_in($in, 'text', 150, true, 'Das Angebot')] + purchase_in(['offer' => (array) ($in['offer'] ?? [])] + $in, $tripId);
+            unset($row['offer']); // every row is one
+            if ($id) q('UPDATE {offers} SET ' . implode(' = ?, ', array_keys($row)) . ' = ? WHERE id = ?', [...array_values($row), $id]);
+            else {
+                $row += ['trip_id' => $tripId, 'family_id' => fid()];
+                q('INSERT INTO {offers} (' . implode(', ', array_keys($row)) . ') VALUES (?' . str_repeat(',?', count($row) - 1) . ')', array_values($row));
+            }
+            out(['offers' => offers_for($tripId, fid()), 'stores' => stores_for($tripId)]);
+        }
+
+        case 'offer.delete': {
+            $tripId = offer_trip(id_in($in));
+            q('DELETE FROM {offers} WHERE id = ?', [id_in($in)]);
+            out(['offers' => offers_for($tripId, fid())]);
+        }
+
+        case 'offer.take': { // moves it to the list before the trip (category_id) or, without category, to the one at the destination
+            $id = id_in($in);
+            $tripId = offer_trip($id);
+            $catId = !empty($in['category_id']) ? id_in($in, 'category_id') : null;
+            if ($catId && cat_trip($catId) !== $tripId) throw new ApiError('Die Kategorie gehört zu einem anderen Urlaub.');
+            db()->beginTransaction();
+            $o = q('SELECT * FROM {offers} WHERE id = ? FOR UPDATE', [$id])->fetch();
+            if (!$o) throw new ApiError('Dieses Angebot gibt es nicht (mehr).', 404); // taken over on another device just now
+            $row = ['store_id' => $o['store_id'], 'offer' => 1, 'offer_price' => $o['offer_price'], 'offer_from' => $o['offer_from'], 'offer_until' => $o['offer_until']];
+            $row += $catId
+                ? ['category_id' => $catId, 'name' => $o['text'], 'to_buy' => 1, 'per_day' => is_daily_clothing($o['text']) ? 1 : 0, 'sort' => next_sort('items', 'category_id', $catId)]
+                : ['trip_id' => $tripId, 'text' => $o['text'], 'sort' => next_sort('local_shop', 'trip_id', $tripId)];
+            q('INSERT INTO ' . ($catId ? '{items}' : '{local_shop}') . ' (' . implode(', ', array_keys($row)) . ') VALUES (?' . str_repeat(',?', count($row) - 1) . ')', array_values($row));
+            $new = (int) db()->lastInsertId();
+            q('DELETE FROM {offers} WHERE id = ?', [$id]);
+            db()->commit();
+            out(['id' => $new, 'trip' => trip_full($tripId)]);
         }
 
         case 'store.save': { // without id = new store

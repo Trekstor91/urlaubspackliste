@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 31;
+const SCHEMA_VERSION = 32;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -494,6 +494,22 @@ function migrations(string $prefix): array
         31 => [
             // What was really paid back when the amount was rounded (see inc/budget.php); NULL = exactly the amount.
             "ALTER TABLE {$p('budget_entries')} ADD COLUMN refunded DECIMAL(10,2) NULL AFTER amount",
+        ],
+        // Offers a family keeps in mind for a trip; they are on none of the shopping lists until taken over.
+        32 => [
+            "CREATE TABLE IF NOT EXISTS {$p('offers')} (
+                id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+                trip_id INT UNSIGNED NOT NULL,
+                family_id INT UNSIGNED NOT NULL,
+                text VARCHAR(150) NOT NULL,
+                store_id INT UNSIGNED NULL,
+                offer_price DECIMAL(8,2) NULL,
+                offer_from DATE NULL,
+                offer_until DATE NULL,
+                CONSTRAINT {$p('fk_offer_trip')} FOREIGN KEY (trip_id) REFERENCES {$p('trips')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_offer_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE,
+                CONSTRAINT {$p('fk_offer_store')} FOREIGN KEY (store_id) REFERENCES {$p('stores')}(id) ON DELETE SET NULL
+            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
         ],
     ];
 }
