@@ -1543,23 +1543,26 @@ button.scope-btn:hover { color: var(--ink); }
 .lgroup h4 small { font-weight: 500; letter-spacing: 0; }
 
 /* Archive of the shopping lists */
-.shop-archive { margin-top: 16px; }
-.shop-archive h3 button { display: flex; align-items: center; gap: inherit; width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
-.shop-archive h3 small { font: 600 13px var(--font-body, inherit); color: var(--ink-3); font-variant-numeric: tabular-nums; }
-.shop-archive__chev { margin-left: auto; color: var(--ink-3); transition: transform 160ms ease; }
-.shop-archive [aria-expanded="true"] .shop-archive__chev { transform: rotate(180deg); }
+.shop-tabs { flex-wrap: wrap; margin-bottom: 16px; }
+.shop-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.shop-tabs small { font-size: 12px; font-weight: 600; color: var(--ink-3); font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .shop-tabs { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .shop-tabs button { grid-column: span 2; padding-inline: 6px; }
+  .shop-tabs button:nth-child(-n+2) { grid-column: span 3; }
+}
 .status-edit input[type="date"] { margin-top: 8px; }
 .status-edit:has([value="open"]:checked) input[type="date"] { display: none; }
 
 /* Dragging entries of the shopping lists onto a day */
-.shop-lists .crow[data-item], .shop-lists .crow[data-lshop], .shop-archive .crow { -webkit-touch-callout: none; }
-@media (hover: hover) { .shop-lists .crow, .shop-archive .crow { cursor: grab; } }
-@media (hover: none) { .shop-lists .crow, .shop-archive .crow { user-select: none; -webkit-user-select: none; } }
+.shop-list .crow[data-item], .shop-list .crow[data-lshop], .shop-archive .crow { -webkit-touch-callout: none; }
+@media (hover: hover) { .shop-list .crow, .shop-archive .crow { cursor: grab; } }
+@media (hover: none) { .shop-list .crow, .shop-archive .crow { user-select: none; -webkit-user-select: none; } }
 .crow.is-dragged { opacity: .35; }
 .crow.crow--ghost { position: fixed; top: 0; left: 0; z-index: 96; margin: 0; list-style: none; pointer-events: none; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow-lg); opacity: .94; }
 .crow.crow--ghost { width: max-content; max-width: min(260px, 80vw); grid-template-columns: 34px minmax(0, 1fr); padding: 0 12px 0 4px; }
 .crow--ghost .crow__side { display: none; }
-.shop-lists > .panel.is-drop, .shop-archive.is-drop, .shop-archive .lgroup.is-drop { outline: 2px solid var(--accent); outline-offset: 2px; }
+.shop-archive .lgroup.is-drop { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shop-archive .lgroup.is-drop { border-radius: 10px; background: var(--accent-soft); }
 .shop-dock { position: fixed; z-index: 94; left: 50%; bottom: calc(12px + var(--sab, 0px)); translate: -50% 0; display: grid; gap: 10px; width: max-content; max-width: calc(100vw - 16px); padding: 14px; border: 1px solid var(--line-strong); border-radius: 18px; background: var(--surface); box-shadow: var(--shadow-lg); }
 body:has(> .shop-dock) .toasts { visibility: hidden; } /* they would cover the bar */
@@ -1571,13 +1574,9 @@ body:has(> .shop-dock) .toasts { visibility: hidden; } /* they would cover the b
 @media (max-width: 560px) { .shop-dock { width: calc(100vw - 16px); } .shop-dock__row b { width: 100%; } .shop-dock__row { gap: 6px; } .shop-dock__chip { padding: 0 11px; font-size: 13.5px; } }
 
 /* Stores and offers on the shopping lists */
-.stores { margin-top: 20px; }
 .stores .tpl-chips { margin-top: 10px; }
-.offers { margin-top: 16px; }
-.offers + .two-col { margin-top: 16px; }
 .crow--offer { grid-template-columns: minmax(0, 1fr) auto; }
 .crow--offer + .crow--offer::before { left: 4px; }
-.field.offers { margin-top: 0; }
 .take-list { gap: 12px; }
 .take-list__cat { display: grid; gap: 6px; }
 .take-list:has([value="local"]:checked) .take-list__cat { display: none; }

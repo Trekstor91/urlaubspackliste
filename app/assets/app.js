@@ -1252,7 +1252,7 @@
     const list = [...t.offers].sort((a, b) => rank(a) - rank(b) || key(a).localeCompare(key(b)) || a.id - b.id);
     return `<section class="panel offers">
       <h3>${icon('bookmark')}Angebote-Merkliste</h3>
-      ${scopeHtml(false, 'die anderen Familien sehen eure gemerkten Angebote nicht.')}
+      ${scopeHtml(true, 'alle Familien sehen diese Angebote, können neue merken und sie übernehmen.')}
       <p class="panel__lead">Interessante Angebote erst einmal merken. Auf eine Einkaufsliste kommen sie nur mit „Übernehmen“.</p>
       ${list.length ? `<ul class="clist">${list.map((x) => `<li class="crow crow--offer" data-offer="${x.id}">
         <span class="crow__text"><strong>${esc(x.text)}</strong>${storeName(x.store_id) ? `<small>${esc(storeName(x.store_id))}</small>` : ''}${offerHtml(x.offer, '')}</span>
@@ -1301,15 +1301,15 @@
           ${own.length ? `<label class="take-list__cat">Kategorie der Packliste<select name="category_id">${own.map((c) => `<option value="${c.id}" ${c.id === last?.cat ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : ''}</div>`,
       onSubmit: async (fd) => {
         const local = fd.get('list') === 'local', cat = Number(fd.get('category_id'));
-        const { id, trip: fresh } = await api('offer.take', { id: x.id, category_id: local ? null : cat });
+        const { id, kept, trip: fresh } = await api('offer.take', { id: x.id, category_id: local ? null : cat });
         state.takeOffer = { list: local ? 'local' : 'before', cat: local ? last?.cat : cat };
         const show = (data) => { if (state.trip?.id !== trip.id) return; state.trip = data; renderTab(false); syncNavCounts(); };
         show(fresh);
-        toast(`„${x.text}“ steht jetzt auf der Einkaufsliste`, {
+        toast(`„${x.text}“ steht jetzt auf ${kept ? 'eurer Einkaufsliste und bleibt für die anderen gemerkt' : 'der Einkaufsliste'}`, {
           type: 'ok', actionLabel: 'Rückgängig',
           onAction: async () => {
             try {
-              await api('offer.save', { trip_id: trip.id, text: x.text, store_id: x.store_id, offer: x.offer });
+              if (!kept) await api('offer.save', { trip_id: trip.id, text: x.text, store_id: x.store_id, offer: x.offer });
               await api(local ? 'lshop.delete' : 'item.delete', { id });
               show((await api('trip.get', { id: trip.id })).trip);
             } catch (err) { fail(err); }
@@ -1337,7 +1337,7 @@
     const open = (s) => rows.filter(({ i }) => i.store_id === s.id).length + plan().shop.filter((x) => x.store_id === s.id && !x.bought).length;
     return `<section class="panel stores">
       <h3>${icon('shopping-bag')}Läden</h3>
-      <p class="panel__lead">Für beide Einkaufslisten${isShared(t) ? ', gemeinsam für alle Familien' : ''}. Antippen zum Umbenennen oder Löschen.</p>
+      <p class="panel__lead">Für die Einkaufslisten und die Angebote${isShared(t) ? ', gemeinsam für alle Familien' : ''}. Antippen zum Umbenennen oder Löschen.</p>
       ${t.stores.length ? `<div class="tpl-chips">${t.stores.map((s) => `<button type="button" data-action="store-edit" data-id="${s.id}">${esc(s.name)} <small>${open(s)} offen</small></button>`).join('')}</div>` : ''}
       <form class="addbar" data-form="store"><input name="name" maxlength="60" placeholder="z. B. Edeka, Aldi, Bäcker" aria-label="Neuer Laden" required>
         <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Laden hinzufügen</button></form>
@@ -1345,6 +1345,10 @@
   }
   /** Groups for the stores in use, entries without a store last: [name, entries]. */
   const byStore = (list, idOf) => [...state.trip.stores.map((s) => [s.name, list.filter((x) => idOf(x) === s.id)]), ['Ohne festen Laden', list.filter((x) => !storeName(idOf(x)))]].filter(([, l]) => l.length);
+  // Sub-tabs of the shopping tab; the device remembers the last one.
+  const SHOP_VIEWS = [['before', 'Vor der Reise', 'shopping-cart'], ['local', 'Am Urlaubsort', 'utensils'], ['offers', 'Angebote', 'bookmark'], ['stores', 'Läden', 'shopping-bag'], ['archive', 'Archiv', 'history']];
+  const shopView = () => { let v; try { v = localStorage.getItem('pl-shop-view'); } catch { v = state.shopView; } return SHOP_VIEWS.some(([k]) => k === v) ? v : 'before'; };
+  const shopPdfHtml = () => { const t = state.trip; return `<div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'day' ? '' : `&group=${shopGroup()}`}" data-pdf="Einkaufslisten – ${esc(t.name)}" target="_blank" rel="noopener">Beide Einkaufslisten als PDF</a></div>`; };
   function shopHtml() {
     const t = state.trip;
     const rows = [];
@@ -1357,7 +1361,7 @@
         <span class="crow__side"><button class="icon-btn" type="button" data-action="shop-edit" aria-label="Status, Laden und Angebot für ${esc(i.name)}" title="Status, Laden & Angebot">${icon('pencil', 'icon icon--sm')}</button><button class="icon-btn" type="button" data-action="item-open-any" aria-label="${esc(i.name)} öffnen">${icon('chevron-right')}</button></span></li>`;
     const clist = (list) => `<ul class="clist">${list.map(buyRow).join('')}</ul>`;
     const grouped = rows.some(({ i }) => i.store_id);
-    return `${storesHtml(rows)}${offersHtml()}<div class="two-col shop-lists"><section class="panel">
+    const beforeHtml = () => `<section class="panel shop-list">
       <h3>${icon('shopping-cart')}Vor der Reise besorgen</h3>
       ${scopeHtml(false, 'jede Familie besorgt ihre Sachen selbst.')}
       <p class="panel__lead">Alles, was vor dem Packen noch besorgt werden muss. Abhaken = gekauft: Der Eintrag wandert ins Archiv und bleibt auf der Packliste.</p>
@@ -1369,8 +1373,12 @@
         ${purchaseFields('shop')}
         <button class="btn btn--sm btn--primary" type="submit" ${own.length ? '' : 'disabled title="Lege zuerst eine Kategorie an"'}>${icon('plus', 'icon icon--sm')}Hinzufügen</button>
       </form>
-      <div class="panel__foot"><a class="link-btn" href="pdf.php?trip=${t.id}&mode=shopping${shopGroup() === 'day' ? '' : `&group=${shopGroup()}`}" data-pdf="Einkaufslisten – ${esc(t.name)}" target="_blank" rel="noopener">Einkaufslisten als PDF</a></div>
-    </section>${localShopHtml()}</div>${archiveHtml()}`;
+      ${shopPdfHtml()}
+    </section>`;
+    const view = shopView(), archive = archivedPurchases();
+    const count = { before: rows.length, local: plan().shop.filter((s) => !isArchived(s)).length, offers: t.offers.length, stores: t.stores.length, archive: archive.length };
+    return `<div class="seg shop-tabs" role="group" aria-label="Bereich in Einkaufen">${SHOP_VIEWS.map(([k, l, ic]) => `<button type="button" data-action="shop-view" data-view="${k}" aria-pressed="${k === view}">${icon(ic, 'icon icon--sm')}<span>${l}</span>${count[k] ? `<small>${count[k]}</small>` : ''}</button>`).join('')}</div>
+      ${{ before: beforeHtml, local: localShopHtml, offers: offersHtml, stores: () => storesHtml(rows), archive: () => archiveHtml(archive) }[view]()}`;
   }
   const lshopRow = (s, where = '', withStore = true) => `<li class="crow" data-lshop="${s.id}">
       <button class="pack" type="button" role="checkbox" aria-checked="false" aria-label="${esc(s.text)} gekauft" data-action="lshop-toggle"><span class="pack__box">${checkSvg}</span></button>
@@ -1419,7 +1427,7 @@
       },
     });
   }
-  /** Bar with the days to drop on; the archive itself may be closed or far down the page. */
+  /** Bar with the days to drop on; the archive itself is in another sub-tab. */
   function shopDockHtml(entry) {
     const now = isoD(today()), next = today();
     next.setDate(next.getDate() + 1);
@@ -1440,9 +1448,7 @@
     const stopWait = () => { clearTimeout(wait?.timer); wait = null; };
     function place() {
       const under = document.elementFromPoint(d.x, d.y);
-      let el = under?.closest('[data-drop]') || null, drop = el?.dataset.drop;
-      if (!el && d.entry.was.status === 'open' && (el = under?.closest('.shop-archive'))) drop = `bought:${isoD(today())}`;
-      if (!el && d.entry.was.status !== 'open' && under?.closest('.shop-lists')) { el = $$('.shop-lists > .panel', view)[d.entry.local ? 1 : 0]; drop = 'open:'; }
+      const el = under?.closest('[data-drop]') || null, drop = el?.dataset.drop;
       if (el !== d.over) { d.over?.classList.remove('is-drop'); el?.classList.add('is-drop'); d.over = el; }
       d.drop = el ? drop : null;
     }
@@ -1517,15 +1523,16 @@
     view.addEventListener('click', (e) => { if (Date.now() - justDragged < 350) { e.stopPropagation(); e.preventDefault(); } }, true);
   }
   /** Bought and ordered entries of both lists: coming orders first, then backwards by date, entries without a date last. */
-  function archiveHtml() {
-    const t = state.trip, p = plan(), now = isoD(today());
+  function archivedPurchases() {
+    const t = state.trip, p = plan();
     const mealOf = (s) => { const m = p.meals.find((x) => x.id === s.meal_id); return m && `${dayLabel(t, m.day_no)} · ${m.title || MEAL_SLOT[m.slot][0]}`; };
-    const list = [
+    return [
       ...p.shop.filter(isArchived).map((s) => ({ x: s, name: s.text, attr: `data-lshop="${s.id}"`, sub: ['Am Urlaubsort', mealOf(s), s.kids && 'Kindermenü'] })),
       ...t.categories.flatMap((c) => c.items.filter((i) => isArchived(i) && isOurs(c, i)).map((i) => ({ x: i, name: i.name, attr: `data-item="${i.id}"`, sub: ['Vor der Reise', c.name] }))),
     ];
-    if (!list.length) return '';
-    const groups = new Map();
+  }
+  function archiveHtml(list) {
+    const now = isoD(today()), groups = new Map();
     for (const e of list) {
       const date = e.x.ordered_for || e.x.bought_on || '', key = `${e.x.ordered_for ? 'o' : 'b'}${date}`;
       if (!groups.has(key)) groups.set(key, { date, ordered: !!e.x.ordered_for, list: [] });
@@ -1538,12 +1545,12 @@
         <button class="pack" type="button" role="checkbox" aria-checked="true" aria-label="${esc(name)} zurück auf die Einkaufsliste" title="Zurück auf die Einkaufsliste" data-action="shop-back"><span class="pack__box">${checkSvg}</span></button>
         <span class="crow__text"><strong>${esc(name)}</strong><small>${esc([...sub, storeName(x.store_id)].filter(Boolean).join(' · '))}</small>${offerHtml(x.offer && { price: x.offer.price })}</span>
         <span class="crow__side"><button class="icon-btn" type="button" data-action="${'to_buy' in x ? 'shop-edit' : 'lshop-edit'}" aria-label="Status und Datum für ${esc(name)}" title="Status & Datum">${icon('pencil', 'icon icon--sm')}</button>${'to_buy' in x || x.meal_id ? '' : `<button class="icon-btn icon-btn--danger" type="button" data-action="lshop-del" aria-label="${esc(name)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`}</span></li>`;
-    const isOpen = !!state.archiveOpen;
     return `<section class="panel shop-archive">
-      <h3><button type="button" data-action="shop-archive" aria-expanded="${isOpen}">${icon('history')}<span>Archiv</span><small>${list.length}</small>${icon('chevron-down', 'icon icon--sm shop-archive__chev')}</button></h3>
-      ${isOpen ? `<p class="panel__lead">Gekauftes und Bestelltes aus beiden Listen. Häkchen entfernen = zurück auf die Einkaufsliste, Stift = Datum ändern oder „Bestellt für“ wählen. Einträge lassen sich auch auf ein Datum ziehen (am Handy kurz gedrückt halten).</p>
+      <h3>${icon('history')}Archiv</h3>
+      <p class="panel__lead">Gekauftes und Bestelltes aus beiden Listen. Häkchen entfernen = zurück auf die Einkaufsliste, Stift = Datum ändern oder „Bestellt für“ wählen. Einträge lassen sich auch auf ein Datum ziehen (am Handy kurz gedrückt halten).</p>
       ${sorted.map((g) => `<div class="lgroup"${g.date ? ` data-drop="${g.ordered ? 'ordered' : 'bought'}:${g.date}"` : ''}><h4><span>${esc(label(g))}</span><small>${g.list.length}</small></h4><ul class="clist">${g.list.map(row).join('')}</ul></div>`).join('')}
-      ${p.shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alles vom Urlaubsort zurück auf die Liste</button></div>' : ''}` : ''}
+      ${list.length ? '' : '<p class="empty-mini">Noch nichts gekauft oder bestellt.</p>'}
+      ${plan().shop.some((s) => s.bought) ? '<div class="panel__foot"><button class="link-btn" type="button" data-action="lshop-reset">Alles vom Urlaubsort zurück auf die Liste</button></div>' : ''}
     </section>`;
   }
   const shopGroup = () => { let g; try { g = localStorage.getItem('pl-shop-group'); } catch { g = state.shopGroup; } return ['dept', 'store'].includes(g) ? g : 'day'; };
@@ -2561,7 +2568,7 @@
     const stores = mode !== 'store' ? '' : byStore(shop, (s) => s.store_id).map(([name, list]) => `<div class="lgroup"><h4><span>${esc(name)}</span><small>${list.length}</small></h4>
       <ul class="clist">${list.sort((a, b) => deptRank.indexOf(a.dept) - deptRank.indexOf(b.dept) || dayOf(a) - dayOf(b)).map((s) => lshopRow(s, from(s), false)).join('')}</ul></div>`).join('');
     const extra = shop.filter((s) => !s.meal_id);
-    return `<section class="panel">
+    return `<section class="panel shop-list">
       <h3>${icon('utensils')}Am Urlaubsort einkaufen</h3>
       ${scopeHtml(true, 'alle Familien sehen diese Liste und haken hier ab.')}
       <p class="panel__lead">Aus dem Essensplan im Reiter „Tagesplan“, dazu eigene Einträge. ${p.shop.length ? `${shop.length} von ${p.shop.length} noch offen, Abgehaktes wandert ins Archiv.` : ''}</p>
@@ -2572,6 +2579,7 @@
       <form class="addbar" data-form="lshop"><input name="text" maxlength="150" placeholder="z. B. Wasser, Kaffee, Brötchen" aria-label="Für den Einkauf vor Ort" required>
         ${purchaseFields('lshop')}
         <button class="btn btn--sm btn--primary" type="submit">${icon('plus', 'icon icon--sm')}Hinzufügen</button></form>
+      ${shopPdfHtml()}
     </section>`;
   }
 
@@ -3197,6 +3205,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.10.0', items: [
+      'Einkaufen ist in Untertabs aufgeteilt: Vor der Reise, Am Urlaubsort, Angebote, Läden und Archiv',
+      'Angebote-Merkliste gemeinsam für alle mitreisenden Familien – auch die bisher gemerkten Angebote',
+    ] },
     { v: '2.9.0', items: [
       'Angebote-Merkliste: Angebote mit Laden, Preis und Gültigkeit merken und bei Bedarf in eine der Einkaufslisten übernehmen',
       'Auswahl-Chips in Dialogen: Die Ansicht verrutscht nicht mehr seitlich',
@@ -4834,10 +4846,11 @@
         try { state.trip.plan = (await api('activity.update', { id: Number(t.dataset.id), day_no: currentPlanDay(state.trip) })).plan; renderTab(false); } catch (err) { fail(err); }
         break;
       }
-      case 'shop-archive':
-        state.archiveOpen = !state.archiveOpen;
+      case 'shop-view':
+        state.shopView = t.dataset.view;
+        try { localStorage.setItem('pl-shop-view', t.dataset.view); } catch { /* private mode */ }
         renderTab(false);
-        $('[data-action="shop-archive"]')?.focus({ preventScroll: true });
+        $('.shop-tabs [aria-pressed="true"]')?.focus({ preventScroll: true });
         break;
       case 'lshop-toggle': case 'shop-done': case 'shop-back': await moveShopEntry(t, a === 'shop-back'); break;
       case 'shop-group':

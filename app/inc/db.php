@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 32;
+const SCHEMA_VERSION = 33;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -510,6 +510,10 @@ function migrations(string $prefix): array
                 CONSTRAINT {$p('fk_offer_family')} FOREIGN KEY (family_id) REFERENCES {$p('families')}(id) ON DELETE CASCADE,
                 CONSTRAINT {$p('fk_offer_store')} FOREIGN KEY (store_id) REFERENCES {$p('stores')}(id) ON DELETE SET NULL
             ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+        ],
+        // Offers are common to all families of a trip, like the stores.
+        33 => [
+            "ALTER TABLE {$p('offers')} DROP FOREIGN KEY {$p('fk_offer_family')}, DROP COLUMN family_id",
         ],
     ];
 }
