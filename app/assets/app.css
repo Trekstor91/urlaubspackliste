@@ -1834,7 +1834,7 @@ body:has(> .shop-dock) .toasts { visibility: hidden; } /* they would cover the b
 .meal .who-dots { margin-top: 4px; }
 
 /* Termin ziehen: Anfasser an Ober- und Unterkante (nur Unternehmungen mit Uhrzeit) */
-.tt__grip { position: absolute; left: 0; right: 0; height: 9px; cursor: ns-resize; z-index: 2; touch-action: none; }
+.tt__grip { position: absolute; left: 0; right: 0; height: 9px; cursor: ns-resize; z-index: 2; }
 .tt__grip--top { top: -2px; }
 .tt__grip--bottom { bottom: -2px; }
 .tt__grip::after { content: ""; position: absolute; left: 50%; transform: translateX(-50%); width: 22px; height: 3px; border-radius: 2px; background: var(--k); opacity: 0; transition: opacity 120ms ease; }
@@ -1842,7 +1842,15 @@ body:has(> .shop-dock) .toasts { visibility: hidden; } /* they would cover the b
 .tt__grip--bottom::after { bottom: 2px; }
 .tt__ev:hover .tt__grip::after, .tt__ev.is-resizing .tt__grip::after { opacity: .6; }
 .tt__ev.is-resizing { box-shadow: var(--shadow-md); z-index: 5; cursor: ns-resize; }
-@media (hover: none) { .tt__grip { height: 15px; } .tt__grip::after { opacity: .45; width: 26px; } }
+/* Touch: entries are locked until "Bearbeiten" is on (see bindTimetable). */
+.tt__lock { display: none; }
+@media (any-pointer: coarse) {
+  .tt__lock { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; font-size: 13px; color: var(--ink-2); }
+  .tt__lock .btn { min-height: 40px; flex-shrink: 0; }
+  .tt__lock span { display: inline-flex; align-items: center; gap: 5px; }
+  .tt.is-edit .tt__scroll { outline: 2px dashed color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 2px; border-radius: 10px; }
+}
+@media (hover: none) { .tt:not(.is-edit) .tt__grip { display: none; } .tt__grip { height: 15px; } .tt__grip::after { opacity: .45; width: 26px; } }
 
 /* Eintragsart: Dropdown mit Vorschau-Icon, Löschen und Panel für eigene Kategorien */
 .kind-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }

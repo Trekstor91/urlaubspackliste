@@ -64,8 +64,18 @@ $steps = [
         'co' => [
             'Bereich Tagesplan.',
             'Tag auswählen – die Punkte zeigen, wo schon etwas geplant ist.',
-            'Zwischen Tag- und Wochenansicht wechseln. Termine lassen sich ziehen (verschieben) und an den Rändern länger oder kürzer ziehen.',
+            'Zwischen Tag- und Wochenansicht wechseln. Termine lassen sich ziehen (verschieben) und an den Rändern länger oder kürzer ziehen – am Handy erst nach Tippen auf „Bearbeiten“.',
             'Essen und Programm: auch zum Essen lassen sich Teilnehmer markieren (Standard: alle), Zutaten landen automatisch auf der Einkaufsliste.',
+        ],
+    ],
+    [
+        'img' => 'help/04d-bearbeiten.png', 'icon' => 'pencil',
+        'title' => 'Termine am Handy verschieben',
+        'lead' => 'Am Handy ist der Zeitplan gesperrt, damit beim Scrollen nichts verrutscht. Antippen öffnet einen Eintrag trotzdem.',
+        'co' => [
+            '„Bearbeiten“ antippen, um das Verschieben freizugeben. „Fertig“ sperrt wieder – ebenso der Wechsel in einen anderen Bereich.',
+            'Eintrag kurz gedrückt halten, dann auf eine andere Uhrzeit oder einen anderen Tag ziehen.',
+            'Oberen oder unteren Rand kurz halten und ziehen: ändert die Dauer.',
         ],
     ],
     [
