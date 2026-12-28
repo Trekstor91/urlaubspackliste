@@ -3213,6 +3213,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.11.0', items: [
+      'Zeitplan am Handy: Einträge sind gegen versehentliches Verschieben gesperrt – erst „Bearbeiten“ antippen, dann ziehen',
+      'Dauer ändern am Handy: Die Ränder eines Eintrags reagieren erst nach kurzem Halten',
+    ] },
     { v: '2.10.0', items: [
       'Einkaufen ist in Untertabs aufgeteilt: Vor der Reise, Am Urlaubsort, Angebote, Läden und Archiv',
       'Angebote-Merkliste gemeinsam für alle mitreisenden Familien – auch die bisher gemerkten Angebote',
