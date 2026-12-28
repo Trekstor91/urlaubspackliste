@@ -1522,10 +1522,10 @@
     return `${scopeHtml(true, 'alle Familien sehen das Budget und tragen ihre eigenen Einträge ein.')}
       <div class="budget__mode">
         ${t.organizer ? `<div class="seg" role="group" aria-label="Art der Abrechnung">${modes.map(([k, l]) => `<button type="button" data-action="budget-mode" data-mode="${k}" aria-pressed="${b.mode === k}">${l}</button>`).join('')}</div>` : `<strong>${modes.find(([k]) => k === b.mode)[1]}</strong>`}
-        <p>${kitty ? 'Alle zahlen in eine gemeinsame Kasse ein. Wer etwas bezahlt, bekommt das Geld sofort aus der Kasse zurück.' : several ? 'Jede Familie trägt ein, was sie bezahlt hat. Am Ende wird die Summe geteilt.' : 'Alle Ausgaben auf einen Blick. Geteilt wird, sobald eine weitere Familie mitfährt.'}</p>
+        <p>${kitty ? 'Alle zahlen in eine gemeinsame Kasse ein. Wer etwas bezahlt, bekommt das Geld sofort aus der Kasse zurück – auf Wunsch gerundet.' : several ? 'Jede Familie trägt ein, was sie bezahlt hat. Am Ende wird die Summe geteilt.' : 'Alle Ausgaben auf einen Blick. Geteilt wird, sobald eine weitere Familie mitfährt.'}</p>
       </div>
       <div class="stats">${kitty
-        ? stat('In der Kasse', b.kitty, b.kitty < 0 ? 'Zu wenig eingezahlt – bitte auffüllen' : '', b.kitty < 0 ? 'stat--bad' : '') + stat('Eingezahlt', b.deposits) + stat('Ausgegeben', b.total, plural(expenses, 'Ausgabe', 'Ausgaben'))
+        ? stat('In der Kasse', b.kitty, b.kitty < 0 ? 'Zu wenig eingezahlt – bitte auffüllen' : '', b.kitty < 0 ? 'stat--bad' : '') + stat('Eingezahlt', b.deposits) + stat('Ausgegeben', b.total, b.refunded !== b.total ? `erstattet ${priceFmt.format(b.refunded)}` : plural(expenses, 'Ausgabe', 'Ausgaben'))
         : stat('Ausgegeben', b.total, plural(expenses, 'Ausgabe', 'Ausgaben'))}</div>
       <div class="two-col">
         <section class="panel">
@@ -1541,11 +1541,12 @@
     const kitty = state.trip.budget.mode === 'kitty', f = budgetFam(e.family_id), several = state.trip.budget.families.length > 1;
     const who = e.person ? `${e.person}${several ? ` (${f.name})` : ''}` : f.name;
     const title = e.kind === 'settlement' ? `${f.name} an ${budgetFam(e.to_family_id).name}` : e.kind === 'deposit' ? (e.text || 'Einzahlung') : e.text;
+    const rounded = e.refunded !== null;
     const d = parseD(e.spent_on);
-    const sub = [`${wdFmt.format(d)}, ${dFmtY.format(d)}`, e.kind === 'settlement' ? 'Ausgleich' : who, kitty && e.kind === 'expense' && 'aus der Kasse erstattet'].filter(Boolean).join(' · ');
+    const sub = [`${wdFmt.format(d)}, ${dFmtY.format(d)}`, e.kind === 'settlement' ? `Ausgleich${rounded ? ` für ${priceFmt.format(e.amount)}, gerundet` : ''}` : who, kitty && e.kind === 'expense' && (rounded ? `${priceFmt.format(e.refunded)} erstattet` : 'aus der Kasse erstattet')].filter(Boolean).join(' · ');
     return `<li class="crow" data-budget="${e.id}"><span class="crow__ic">${icon({ expense: 'receipt', deposit: 'piggy-bank', settlement: 'arrow-right-left' }[e.kind])}</span>
       <span class="crow__text"><strong>${esc(title)}</strong><small>${esc(sub)}</small></span>
-      <span class="crow__side"><b class="num${e.kind === 'deposit' ? ' is-plus' : ''}">${e.kind === 'deposit' ? '+' : ''}${priceFmt.format(e.amount)}</b>${!e.own ? '' : e.kind === 'settlement'
+      <span class="crow__side"><b class="num${e.kind === 'deposit' ? ' is-plus' : ''}">${e.kind === 'deposit' ? '+' : ''}${priceFmt.format(e.kind === 'settlement' && rounded ? e.refunded : e.amount)}</b>${!e.own ? '' : e.kind === 'settlement'
         ? `<button class="icon-btn icon-btn--danger" type="button" data-action="budget-del" aria-label="Ausgleich ${esc(title)} löschen">${icon('trash-2', 'icon icon--sm')}</button>`
         : `<button class="icon-btn" type="button" data-action="budget-edit" aria-label="${esc(title)} bearbeiten">${icon('pencil', 'icon icon--sm')}</button>`}</span></li>`;
   }
@@ -1566,9 +1567,10 @@
       <h3>${icon('piggy-bank')}Einzahlungen</h3>
       <ul class="clist">${b.families.map((f) => `<li class="crow crow--fam"><span class="crow__text"><strong>${esc(famName(f))}</strong></span><span class="crow__side"><b class="num">${priceFmt.format(f.deposit)}</b></span></li>`).join('')}</ul>
     </section>`;
+  const amountText = (v) => v.toFixed(2).replace('.', ',');
   /** New or existing expense or deposit: who, when, what, how much. */
   function budgetDialog(e, kind = e?.kind || 'expense') {
-    const t = state.trip, dep = kind === 'deposit', fid = e?.family_id ?? state.family.id;
+    const t = state.trip, dep = kind === 'deposit', refund = !dep && t.budget.mode === 'kitty', fid = e?.family_id ?? state.family.id;
     const mine = people().filter((p) => p.family_id === fid);
     const first = (s) => s.trim().split(/\s+/)[0].toLowerCase();
     const me = mine.find((p) => p.id === -state.me.id) || mine.find((p) => first(p.name) === first(state.me.display_name));
@@ -1576,9 +1578,11 @@
     const names = [...new Set([...mine.map((p) => p.name), cur].filter(Boolean))];
     openDialog({
       title: `${dep ? 'Einzahlung' : 'Ausgabe'} ${e ? 'bearbeiten' : 'eintragen'}`,
-      lead: t.budget.mode !== 'kitty' ? '' : dep ? 'Geld, das ihr in die Haushaltskasse legt.' : 'Der Betrag geht sofort aus der Haushaltskasse zurück an die Person.',
+      lead: t.budget.mode !== 'kitty' ? '' : dep ? 'Geld, das ihr in die Haushaltskasse legt.' : 'Das Geld geht sofort aus der Haushaltskasse zurück an die Person.',
       danger: e ? { label: 'Löschen' } : null,
-      body: `<div class="field"><label for="b-amount">Betrag (€)</label><input id="b-amount" type="text" name="amount" inputmode="decimal" maxlength="14" placeholder="23,50" autocomplete="off" required value="${e ? e.amount.toFixed(2).replace('.', ',') : ''}"></div>
+      body: `<div class="field"><label for="b-amount">Betrag (€)</label><input id="b-amount" type="text" name="amount" inputmode="decimal" maxlength="14" placeholder="23,50" autocomplete="off" required value="${e ? amountText(e.amount) : ''}"></div>
+        ${refund ? `<div class="field"><label for="b-refund">Genau erstattet (€) <span class="field__hint" style="font-weight:400">(optional)</span></label><input id="b-refund" type="text" name="refunded" inputmode="decimal" maxlength="14" placeholder="wie Betrag" autocomplete="off" value="${e && e.refunded !== null ? amountText(e.refunded) : ''}">
+          <p class="field__hint">Nur ausfüllen, wenn auf- oder abgerundet wurde. Genau dieser Betrag geht aus der Kasse.</p></div>` : ''}
         <div class="field"><label for="b-text">${dep ? 'Notiz (optional)' : 'Was?'}</label><input id="b-text" type="text" name="text" maxlength="150" ${dep ? '' : 'required'} placeholder="${dep ? 'z. B. Anteil für die erste Woche' : 'z. B. Einkauf bei Edeka'}" value="${esc(e?.text || '')}"></div>
         <div class="grid-2">
           <div class="field"><label for="b-who">Wer?</label><select id="b-who" name="person">${names.map((n) => `<option ${n === cur ? 'selected' : ''}>${esc(n)}</option>`).join('')}<option value="" ${cur ? '' : 'selected'}>${esc(budgetFam(fid).name)} (ohne Person)</option></select></div>
@@ -1595,6 +1599,24 @@
       if (!window.confirm(`„${e.text || 'Einzahlung'}“ über ${priceFmt.format(e.amount)} löschen?`)) return;
       try { t.budget = (await api('budget.delete', { id: e.id })).budget; dialog.close(); renderTab(false); } catch (err) { dialogError(err.message); }
     };
+  }
+  /** A proposed payment was made – often rounded. */
+  function budgetSettleDialog(x) {
+    const t = state.trip;
+    openDialog({
+      title: 'Ausgleich bezahlt', lead: `${budgetFam(x.from).name} an ${budgetFam(x.to).name} – offen sind ${priceFmt.format(x.amount)}.`, submitLabel: 'Bezahlt',
+      body: `<div class="grid-2">
+          <div class="field"><label for="b-paid">Genau gezahlt (€)</label><input id="b-paid" type="text" name="paid" inputmode="decimal" maxlength="14" autocomplete="off" required value="${amountText(x.amount)}"></div>
+          <div class="field"><label for="b-paid-on">Wann?</label><input id="b-paid-on" type="date" name="spent_on" required value="${isoD(today())}"></div>
+        </div>
+        <label class="check-row"><input type="checkbox" name="even" value="1" checked><span class="check-row__box">${icon('check', 'icon icon--xs')}</span>
+          <span>Damit seid ihr quitt – eine Differenz ist nur gerundet. Ohne Häkchen bleibt sie offen.</span></label>`,
+      onSubmit: async (fd) => {
+        t.budget = (await api('budget.settle', { trip_id: t.id, ...x, paid: fd.get('paid'), spent_on: fd.get('spent_on'), keep_rest: !fd.get('even') })).budget;
+        if (state.trip === t) renderTab(false);
+        toast('Ausgleich gespeichert', { type: 'ok' });
+      },
+    });
   }
   function budgetSharesDialog() {
     const t = state.trip;
@@ -3094,6 +3116,10 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.8.0', items: [
+      'Haushaltskasse: „Genau erstattet“ hält fest, wie viel wirklich aus der Kasse ging, wenn auf- oder abgerundet wurde',
+      'Kosten teilen: Bei „Bezahlt“ lässt sich der genau gezahlte Betrag eintragen – die Differenz gilt als gerundet oder bleibt offen',
+    ] },
     { v: '2.7.0', items: [
       'WLAN der Unterkunft: einmal eintragen, dann per QR-Code verbinden – aus jedem Bereich mit einem Tipp erreichbar',
       'iPhone, iPad und Mac: „WLAN hinzufügen“ richtet das Netz ein, auch schon vor der Abreise',
@@ -4748,15 +4774,15 @@
       case 'budget-new': budgetDialog(null, t.dataset.kind); break;
       case 'budget-edit': { const x = state.trip.budget.entries.find((y) => y.id === Number(t.closest('[data-budget]').dataset.budget)); if (x) budgetDialog(x); break; }
       case 'budget-shares': budgetSharesDialog(); break;
-      case 'budget-mode': case 'budget-del': case 'budget-settle': {
+      case 'budget-settle': budgetSettleDialog(state.trip.budget.transfers[Number(t.dataset.n)]); break;
+      case 'budget-mode': case 'budget-del': {
         const tr = state.trip;
         if (a === 'budget-mode' && t.dataset.mode === tr.budget.mode) break;
         if (a === 'budget-del' && !window.confirm('Diese Ausgleichszahlung löschen? Der Betrag ist dann wieder offen.')) break;
         t.disabled = true;
         try {
           tr.budget = (await (a === 'budget-mode' ? api('budget.mode', { trip_id: tr.id, mode: t.dataset.mode })
-            : a === 'budget-del' ? api('budget.delete', { id: Number(t.closest('[data-budget]').dataset.budget) })
-              : api('budget.settle', { trip_id: tr.id, ...tr.budget.transfers[Number(t.dataset.n)], spent_on: isoD(today()) }))).budget;
+            : api('budget.delete', { id: Number(t.closest('[data-budget]').dataset.budget) }))).budget;
           if (state.trip === tr) renderTab(false);
         } catch (err) { fail(err); t.disabled = false; }
         break;

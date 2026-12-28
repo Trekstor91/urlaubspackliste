@@ -135,6 +135,16 @@ $steps = [
         ],
     ],
     [
+        'img' => 'help/07b-erstattung.png', 'icon' => 'piggy-bank',
+        'title' => 'Gerundet erstattet',
+        'lead' => 'Wird ausgelegtes Geld nicht auf den Cent genau zurückgezahlt, trägst du den echten Betrag ein. Bei „Kosten teilen“ geht das genauso: Dort fragt „Bezahlt“ in der Abrechnung nach dem genau gezahlten Betrag und ob ihr damit quitt seid.',
+        'co' => [
+            'Betrag: was der Einkauf gekostet hat. Er zählt als Ausgabe.',
+            'Genau erstattet (nur bei der Haushaltskasse): So viel geht aus der Kasse. Leer lassen, wenn der volle Betrag erstattet wurde.',
+            'Speichern. Über den Stift am Eintrag lässt sich der Betrag später ändern.',
+        ],
+    ],
+    [
         'img' => 'help/08-unterlagen.png', 'icon' => 'ticket',
         'title' => 'Unterlagen',
         'lead' => 'Beim jeweiligen Urlaub: Buchungen und Tickets – ohne Passwort, für alle mitreisenden Familien.',

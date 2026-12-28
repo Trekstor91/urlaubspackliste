@@ -41,7 +41,7 @@ function q(string $sql, array $params = []): PDOStatement
     return $st;
 }
 
-const SCHEMA_VERSION = 30;
+const SCHEMA_VERSION = 31;
 
 /**
  * Incremental migrations. Key = target schema version.
@@ -490,6 +490,10 @@ function migrations(string $prefix): array
         30 => [
             // Wi-Fi of the accommodation (see inc/wifi.php); password NULL = open network.
             "ALTER TABLE {$p('trips')} ADD COLUMN wifi_ssid VARCHAR(32) NULL, ADD COLUMN wifi_password VARCHAR(64) NULL, ADD COLUMN wifi_hidden TINYINT(1) NOT NULL DEFAULT 0",
+        ],
+        31 => [
+            // What was really paid back when the amount was rounded (see inc/budget.php); NULL = exactly the amount.
+            "ALTER TABLE {$p('budget_entries')} ADD COLUMN refunded DECIMAL(10,2) NULL AFTER amount",
         ],
     ];
 }

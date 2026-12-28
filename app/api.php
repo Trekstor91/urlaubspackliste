@@ -1169,11 +1169,14 @@ try {
             $kind = $old['kind'] ?? (($in['kind'] ?? '') === 'deposit' ? 'deposit' : 'expense');
             $on = date_in($in, 'spent_on') ?? throw new ApiError('Bitte ein Datum angeben.');
             $row = [str_in($in, 'person', 100, false, 'Der Name'), $on, str_in($in, 'text', 150, $kind === 'expense', $kind === 'expense' ? '„Was?“' : 'Die Notiz'), budget_amount_in($in, 'amount')];
+            // Only sent for the kitty; without it, a rounding stays as long as the amount does.
+            $row[] = $kind !== 'expense' ? null : (array_key_exists('refunded', $in) ? budget_refund_in($in, 'refunded', $row[3])
+                : ($old && budget_cents($old['amount']) === budget_cents($row[3]) ? $old['refunded'] : null));
             if ($old) {
-                q('UPDATE {budget_entries} SET person = ?, spent_on = ?, text = ?, amount = ? WHERE id = ?', [...$row, $old['id']]);
+                q('UPDATE {budget_entries} SET person = ?, spent_on = ?, text = ?, amount = ?, refunded = ? WHERE id = ?', [...$row, $old['id']]);
             } else {
                 $name = array_column(trip_families($tripId), 'name', 'id')[fid()];
-                q('INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, person, spent_on, text, amount) VALUES (?,?,?,?,?,?,?,?)', [$tripId, $kind, fid(), $name, ...$row]);
+                q('INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, person, spent_on, text, amount, refunded) VALUES (?,?,?,?,?,?,?,?,?)', [$tripId, $kind, fid(), $name, ...$row]);
             }
             out(['budget' => budget_for($tripId, fid())]);
         }
@@ -1201,8 +1204,13 @@ try {
             if ($from !== fid() && $to !== fid() && !($organizer && $fams[$from]['gone'] && $fams[$to]['gone'])) {
                 throw new ApiError('Das kann nur eine der beiden Familien bestätigen.', 403);
             }
-            q("INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, to_family_id, to_family_name, spent_on, amount) VALUES (?,'settlement',?,?,?,?,?,?)",
-                [$tripId, $from, $fams[$from]['name'], $to, $fams[$to]['name'], $on, number_format($open['amount'], 2, '.', '')]);
+            // Paid a rounded amount: the debt is cleared nevertheless, unless the rest is to stay open.
+            $amount = number_format($open['amount'], 2, '.', '');
+            $paid = budget_refund_in($in, 'paid', $amount);
+            if ($paid !== null && budget_cents($paid) === 0) throw new ApiError('Der Betrag muss größer als 0 sein.');
+            if ($paid !== null && !empty($in['keep_rest'])) [$amount, $paid] = [$paid, null];
+            q("INSERT INTO {budget_entries} (trip_id, kind, family_id, family_name, to_family_id, to_family_name, spent_on, amount, refunded) VALUES (?,'settlement',?,?,?,?,?,?,?)",
+                [$tripId, $from, $fams[$from]['name'], $to, $fams[$to]['name'], $on, $amount, $paid]);
             db()->commit();
             out(['budget' => budget_for($tripId, fid())]);
         }

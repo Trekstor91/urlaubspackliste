@@ -8,6 +8,9 @@ declare(strict_types=1);
  *                 Payments between families that settle the balance are entries of kind 'settlement'.
  *   mode 'kitty'  families pay into a common kitty (kind 'deposit'), every expense is paid back from it at once.
  *
+ * Money is often paid back rounded: 'refunded' is what was really handed over (NULL = exactly the amount). The kitty goes down
+ * by it; a settlement clears its full amount all the same, so that no cents stay open.
+ *
  * Entries keep the id and name of their family without a foreign key: if a family leaves the trip, what it paid must
  * stay in the calculation. All amounts are calculated in cents.
  */
@@ -82,18 +85,23 @@ function budget_for(int $tripId, int $fid): array
     $zero = array_map(fn() => 0, $fams);
     $paid = $deposit = $settled = $zero;
     $entries = [];
+    $refunded = 0;
     foreach ($rows as $r) {
         $c = budget_cents($r['amount']);
         $f = (int) $r['family_id'];
         $to = (int) $r['to_family_id'];
-        if ($r['kind'] === 'expense') $paid[$f] += $c;
+        $back = $r['refunded'] === null ? null : budget_cents($r['refunded']);
+        if ($r['kind'] === 'expense') {
+            $paid[$f] += $c;
+            $refunded += $back ?? $c;
+        }
         elseif ($r['kind'] === 'deposit') $deposit[$f] += $c;
         else {
             $settled[$f] += $c;
             $settled[$to] -= $c;
         }
         $entries[] = ['id' => (int) $r['id'], 'kind' => $r['kind'], 'family_id' => $f, 'to_family_id' => $to ?: null, 'person' => $r['person'],
-            'spent_on' => $r['spent_on'], 'text' => $r['text'], 'amount' => $c / 100,
+            'spent_on' => $r['spent_on'], 'text' => $r['text'], 'amount' => $c / 100, 'refunded' => $back === null ? null : $back / 100,
             'own' => budget_may_edit($r, $fid, (int) $t['family_id'] === $fid, $onBoard)];
     }
 
@@ -114,7 +122,8 @@ function budget_for(int $tripId, int $fid): array
         ], $fams)),
         'transfers' => $mode === 'split' ? array_map(fn($x) => ['from' => $x[0], 'to' => $x[1], 'amount' => $x[2] / 100], budget_transfers($balance)) : [],
         'deposits' => $in / 100,
-        'kitty' => ($in - $total) / 100,
+        'refunded' => $refunded / 100,
+        'kitty' => ($in - $refunded) / 100,
         'entries' => $entries,
     ];
 }
@@ -127,14 +136,22 @@ function budget_may_edit(array $row, int $fid, bool $organizer, array $onBoard):
 }
 
 /** Amount such as "23,5", "1.500,50", "1.500" or "12.99". */
-function budget_amount_in(array $in, string $key): string
+function budget_amount_in(array $in, string $key, bool $zero = false): string
 {
     $v = preg_replace('/\s|€/u', '', (string) ($in[$key] ?? ''));
     if (preg_match('/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/', $v)) $v = str_replace('.', '', $v); // thousands separators
     if (!preg_match('/^\d{1,6}([.,]\d{1,2})?$/', $v)) throw new ApiError('Bitte den Betrag so eingeben: 23,50');
     $v = str_replace(',', '.', $v);
-    if (budget_cents($v) <= 0) throw new ApiError('Der Betrag muss größer als 0 sein.');
+    if (!$zero && budget_cents($v) <= 0) throw new ApiError('Der Betrag muss größer als 0 sein.');
     return $v;
+}
+
+/** What was really paid back, or null if it is exactly $amount (or the field is empty). */
+function budget_refund_in(array $in, string $key, string $amount): ?string
+{
+    if (trim((string) ($in[$key] ?? '')) === '') return null;
+    $v = budget_amount_in($in, $key, true);
+    return budget_cents($v) === budget_cents($amount) ? null : $v;
 }
 
 /** An entry the family may change (404/403 otherwise). */
