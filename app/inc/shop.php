@@ -78,13 +78,13 @@ function stores_for(int $tripId): array
         q('SELECT id, name FROM {stores} WHERE trip_id = ? ORDER BY name, id', [$tripId])->fetchAll());
 }
 
-/** Offers a family has noted for a trip, not (yet) on a shopping list. */
-function offers_for(int $tripId, int $fid): array
+/** Offers noted for a trip, not (yet) on a shopping list. They are common to all families taking part. */
+function offers_for(int $tripId): array
 {
     return array_map(fn($r) => [
         'id' => (int) $r['id'], 'text' => $r['text'], 'store_id' => $r['store_id'] !== null ? (int) $r['store_id'] : null,
         'offer' => ['price' => $r['offer_price'] !== null ? (float) $r['offer_price'] : null, 'from' => $r['offer_from'], 'until' => $r['offer_until']],
-    ], q('SELECT * FROM {offers} WHERE trip_id = ? AND family_id = ? ORDER BY id', [$tripId, $fid])->fetchAll());
+    ], q('SELECT * FROM {offers} WHERE trip_id = ? ORDER BY id', [$tripId])->fetchAll());
 }
 
 /** Store, offer and archive dates of an entry of {local_shop} or {items}, as sent to the app. */
