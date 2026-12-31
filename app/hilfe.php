@@ -28,7 +28,7 @@ $steps = [
     [
         'img' => 'help/02-packliste.png', 'icon' => 'luggage',
         'title' => 'Packliste',
-        'lead' => 'Jede Person bekommt ihre eigene Liste, dazu gibt es Sachen für alle. Listen lassen sich zuklappen, damit du weniger scrollen musst.',
+        'lead' => 'Jede Person bekommt ihre eigene Liste, dazu gibt es Sachen für alle. Listen lassen sich zuklappen, damit du weniger scrollen musst. Darüber zeigt „Eure Urlaubstage“ Wetter, Essen und Programm pro Tag – während des Urlaubs ab dem aktuellen Tag.',
         'co' => [
             'Zeigt, in welchem Bereich du gerade bist.',
             'Liste auf- oder zuklappen: auf den Kopf tippen. Das Gerät merkt sich, was zu ist; bei der Suche sind alle Listen offen.',
