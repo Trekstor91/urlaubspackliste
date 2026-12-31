@@ -498,7 +498,9 @@
     else if (state.tab === 'budget') panel.innerHTML = budgetHtml();
     else if (state.tab === 'docs') panel.innerHTML = tripDocsHtml(t);
     else {
+      const at = $('.dayhub__cards', panel)?.scrollLeft;
       panel.innerHTML = state.tab === 'common' ? commonHtml(animate) : packHtml(animate);
+      scrollDayHub(at);
       applyFilter();
       loadWeather();
     }
@@ -1050,6 +1052,20 @@
     </div>`;
   }
 
+  /** Day hub: back to where it was, or – when it has just been opened – today's card first. */
+  function scrollDayHub(at) {
+    const row = $('.dayhub__cards'), card = row && $('.dcard.is-today', row);
+    if (!row) return;
+    if (at !== undefined) row.scrollLeft = at;
+    else if (card) row.scrollLeft += card.getBoundingClientRect().left - row.getBoundingClientRect().left - 2;
+  }
+  function refreshDayHub() {
+    const el = $('#weather'); if (!el) return;
+    const at = $('.dayhub__cards', el)?.scrollLeft;
+    el.innerHTML = dayHubHtml();
+    scrollDayHub(at);
+  }
+
   async function loadWeather(force = false) {
     const t = state.trip;
     if (!t?.start_date) return;
@@ -1061,7 +1077,7 @@
       state.weather = weather; state.weatherFor = t.id;
     } catch (err) { state.weather = { status: 'error', error: err.message }; state.weatherFor = t.id; }
     state.weatherLoading = null;
-    const el = $('#weather'); if (el && state.trip?.id === t.id) el.innerHTML = dayHubHtml();
+    if (state.trip?.id === t.id) refreshDayHub();
     const se = $('#season'); if (se && state.trip?.id === t.id) se.innerHTML = seasonHtml();
     if (state.tab === 'plan' && state.trip?.id === t.id && !dialog.open && !state.dragging && !$('#tab-panel')?.contains(document.activeElement)) renderTab(false);
   }
@@ -3219,6 +3235,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.12.2', items: ['Eure Urlaubstage: Die Karten beginnen beim Öffnen beim aktuellen Tag'] },
     { v: '2.12.1', items: ['Tagesplan: Springt beim Öffnen direkt zum aktuellen Tag, in der Tages- und Wochenansicht'] },
     { v: '2.12.0', items: ['Budget: „Kassenzettel als PDF“ zeigt den aktuellen Stand der Abrechnung im Stil eines Kassenbons'] },
     { v: '2.11.0', items: [
@@ -4935,7 +4952,7 @@
       case 'tips-toggle': {
         const key = `pl-tips-off-${t.dataset.kind}-${state.trip.id}`;
         try { if (localStorage.getItem(key)) localStorage.removeItem(key); else localStorage.setItem(key, '1'); } catch { toast('Dieser Browser kann sich das nicht merken.'); }
-        $('#weather').innerHTML = dayHubHtml(); $('#season').innerHTML = seasonHtml();
+        refreshDayHub(); $('#season').innerHTML = seasonHtml();
         break;
       }
       case 'season-hide': {
