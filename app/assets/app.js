@@ -3219,6 +3219,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.12.1', items: ['Tagesplan: Springt beim Öffnen direkt zum aktuellen Tag, in der Tages- und Wochenansicht'] },
     { v: '2.12.0', items: ['Budget: „Kassenzettel als PDF“ zeigt den aktuellen Stand der Abrechnung im Stil eines Kassenbons'] },
     { v: '2.11.0', items: [
       'Zeitplan am Handy: Einträge sind gegen versehentliches Verschieben gesperrt – erst „Bearbeiten“ antippen, dann ziehen',
