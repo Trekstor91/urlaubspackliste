@@ -489,7 +489,8 @@
     if (state.tab === 'plan') {
       const at = ['.daystrip', '.tt__scroll'].map((q) => $(q, panel)?.scrollLeft);
       panel.innerHTML = scopeHtml(true, 'Den Tagesplan mit Essen und allen Terminen macht ihr mit allen Familien zusammen.') + planHtml();
-      ['.daystrip', '.tt__scroll'].forEach((q, i) => { const el = $(q, panel); if (el && at[i]) el.scrollLeft = at[i]; });
+      if (at.every((x) => x === undefined)) showPlanDay(); // plan just opened: start at the current day
+      else ['.daystrip', '.tt__scroll'].forEach((q, i) => { const el = $(q, panel); if (el && at[i]) el.scrollLeft = at[i]; });
       loadWeather();
     }
     else if (state.tab === 'shop') panel.innerHTML = shopHtml();
@@ -2247,10 +2248,14 @@
     */
   }
 
-  /** Scrolls the day strip and – on phones – the week to the selected day. */
+  /** Scrolls the day strip and – on phones – the week to the selected day; sideways only, the page itself stays put. */
   function showPlanDay() {
-    $('.dchip[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-    const sc = $('.tt__scroll'), col = $(`[data-ttcol="${currentPlanDay(state.trip)}"]`);
+    const strip = $('.daystrip'), chip = $('.dchip[aria-selected="true"]', strip || undefined);
+    if (strip && chip) {
+      const s = strip.getBoundingClientRect(), c = chip.getBoundingClientRect();
+      strip.scrollLeft += c.left + c.width / 2 - (s.left + s.width / 2);
+    }
+    const sc = $('.tt__scroll'), col = sc && $(`[data-ttcol="${currentPlanDay(state.trip)}"]`, sc);
     if (sc && col) sc.scrollLeft = col.offsetLeft - 52;
   }
 
@@ -3214,6 +3219,7 @@
   // Änderungsprotokoll – beim Klick auf die Versionsnummer. Neueste Version oben.
   // Bei jedem Release hier einen Eintrag ergänzen (kleine Korrekturen dürfen knapp zusammengefasst werden).
   const CHANGELOG = [
+    { v: '2.12.1', items: ['Tagesplan: Springt beim Öffnen direkt zum aktuellen Tag, in der Tages- und Wochenansicht'] },
     { v: '2.12.0', items: ['Budget: „Kassenzettel als PDF“ zeigt den aktuellen Stand der Abrechnung im Stil eines Kassenbons'] },
     { v: '2.11.0', items: [
       'Zeitplan am Handy: Einträge sind gegen versehentliches Verschieben gesperrt – erst „Bearbeiten“ antippen, dann ziehen',

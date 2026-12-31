@@ -63,7 +63,7 @@ $steps = [
         'lead' => 'Plant Essen und Programm pro Tag – als Tag oder ganze Woche. Teilnehmer erscheinen überall als runde Icons.',
         'co' => [
             'Bereich Tagesplan.',
-            'Tag auswählen – die Punkte zeigen, wo schon etwas geplant ist.',
+            'Tag auswählen – die Punkte zeigen, wo schon etwas geplant ist. Während des Urlaubs öffnet sich der Plan beim aktuellen Tag.',
             'Zwischen Tag- und Wochenansicht wechseln. Termine lassen sich ziehen (verschieben) und an den Rändern länger oder kürzer ziehen – am Handy erst nach Tippen auf „Bearbeiten“.',
             'Essen und Programm: auch zum Essen lassen sich Teilnehmer markieren (Standard: alle), Zutaten landen automatisch auf der Einkaufsliste.',
         ],
